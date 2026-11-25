@@ -1,0 +1,9 @@
+# Les vidéos restent sur le PC : C:\Users\Aurelien\Parallaxes\references\<nom>\
+*.mkv
+*.mp4
+*.mov
+*.webm
+*.avi
+*.m4v
+*.flv
+*.wmv

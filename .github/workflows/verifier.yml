@@ -1,0 +1,9 @@
+name: Vérifier le dépôt
+on: [push, pull_request]
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node verifier.mjs
+      - run: node --test test/verifier.test.mjs

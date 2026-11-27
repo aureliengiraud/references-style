@@ -1,0 +1,13 @@
+#!/bin/sh
+# Faux ffmpeg pour les tests de transcription : le filtre whisper est joué (il écrit un SRT à la destination demandée
+# et note la commande reçue), tout le reste part au vrai ffmpeg.
+for a in "$@"; do
+  case "$a" in
+    whisper=*)
+      printf '%s\n' "$@" > commande-whisper.txt
+      dest=$(printf '%s' "$a" | sed "s/.*destination='\([^']*\)'.*/\1/")
+      printf '1\n00:00:00.000 --> 00:00:02.500\n Bonjour à tous.\n\n2\n00:01:02.000 --> 00:01:04.000\n On roule.\n\n' > "$dest"
+      exit 0 ;;
+  esac
+done
+exec ffmpeg "$@"

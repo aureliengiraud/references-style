@@ -1,0 +1,20 @@
+#!/bin/sh
+# Faux yt-dlp pour les tests : il écrit ce que le vrai écrirait, sans réseau.
+# FAUX_FILM : le film à « télécharger ». FAUX_ERREUR : échouer avec ce message. FAUX_SANS_SOUS_TITRES : ne pas écrire de sous-titres.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) modele="$2"; shift ;;
+    --) lien="$2"; shift ;;
+  esac
+  shift
+done
+if [ -z "$modele" ]; then echo "2026.11.01 (faux)"; exit 0; fi # --version
+dir=$(dirname "$modele")
+if [ -n "$FAUX_ERREUR" ]; then echo "$FAUX_ERREUR" >&2; exit 1; fi
+echo "[download] Destination: $dir/video.mkv"
+cp "$FAUX_FILM" "$dir/video.mkv"
+printf '{"id":"abc","title":"Comment les cartes mentent","uploader":"Vox","language":"en","duration":6,"webpage_url":"%s"}' "$lien" > "$dir/video.info.json"
+if [ -z "$FAUX_SANS_SOUS_TITRES" ]; then
+  printf 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nbonjour tout le monde\n' > "$dir/video.fr.vtt"
+  printf 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhello everyone\n\n00:01:01.000 --> 00:01:03.000\nmaps lie\n' > "$dir/video.en.vtt"
+fi

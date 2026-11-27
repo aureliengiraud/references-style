@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Références de style</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2f6fed; --bord: color-mix(in srgb, CanvasText 18%, Canvas); --doux: color-mix(in srgb, CanvasText 62%, Canvas); --fond2: color-mix(in srgb, CanvasText 5%, Canvas); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; background: Canvas; color: CanvasText; }
+  header, main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  header { padding-bottom: 0; }
+  h1 { font-size: 1.4rem; margin: 0; }
+  h1 a { color: inherit; text-decoration: none; }
+  h2 { font-size: 1.3rem; margin: 12px 0 0; }
+  a { color: var(--accent); }
+  .doux { color: var(--doux); margin: 2px 0 0; }
+  button, input, textarea { font: inherit; }
+  button { padding: 8px 14px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond2); color: inherit; cursor: pointer; }
+  button.fort { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  input, textarea { padding: 8px 10px; border: 1px solid var(--bord); border-radius: 8px; background: Canvas; color: inherit; width: 100%; }
+  label { display: grid; gap: 4px; font-size: .9rem; color: var(--doux); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  #ajout { display: grid; grid-template-columns: 2fr 2fr auto; gap: 12px; align-items: end; padding: 16px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond2); }
+  #avancement { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 8px; background: var(--fond2); font: .85rem/1.5 ui-monospace, Consolas, monospace; max-height: 14rem; overflow: auto; }
+  #etat { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; }
+  #etat li { padding: 8px 12px; border-left: 4px solid #d9822b; background: var(--fond2); border-radius: 4px; font-size: .9rem; }
+  #etat code { user-select: all; }
+
+  .cartes { list-style: none; padding: 0; margin: 20px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .cartes a { display: grid; gap: 4px; color: inherit; text-decoration: none; border: 1px solid var(--bord); border-radius: 12px; overflow: hidden; padding-bottom: 10px; }
+  .cartes img, .cartes .vide { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--fond2); }
+  .cartes strong, .cartes span { padding: 0 12px; }
+  .cartes span { color: var(--doux); font-size: .85rem; }
+
+  .deux { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; margin-top: 12px; }
+  .deux > div { display: grid; gap: 12px; align-content: start; }
+  video { width: 100%; max-height: 60vh; background: #000; border-radius: 8px; }
+  #transcript { max-height: 70vh; overflow: auto; padding: 0 12px; border: 1px solid var(--bord); border-radius: 8px; }
+  #transcript p { margin: 12px 0; }
+  #transcript button { padding: 0 6px; margin-right: 6px; font-size: .85rem; }
+  .barre { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 0; margin-top: 16px; background: Canvas; border-bottom: 1px solid var(--bord); }
+  .barre .droite { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .barre input { width: 5.5rem; }
+  .barre label { display: flex; align-items: center; gap: 8px; }
+  .plans { list-style: none; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .plans li { border: 2px solid var(--bord); border-radius: 8px; overflow: hidden; }
+  .plans li:has(:checked) { border-color: var(--accent); }
+  .plans button { display: block; padding: 0; border: 0; border-radius: 0; width: 100%; }
+  .plans img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+  .plans label { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: inherit; cursor: pointer; }
+  .plans input { width: auto; }
+  @media (max-width: 800px) { #ajout, .deux { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="#">Références de style</a></h1>
+  <p class="doux">Les vidéos restent sur ce PC. La fiche, le transcript et dix images au plus vont dans le dépôt, prêts à être donnés à une IA.</p>
+</header>
+<main>
+  <section id="accueil">
+    <form id="ajout">
+      <label>Lien de la vidéo <input id="lien" type="url" required placeholder="https://www.youtube.com/watch?v=… ou https://www.instagram.com/reel/…"></label>
+      <label>Pourquoi cette vidéo <input id="pourquoi-ajout" placeholder="facultatif : ce que j'aime dans son style"></label>
+      <button class="fort">Ajouter</button>
+    </form>
+    <pre id="avancement" role="status" hidden></pre>
+    <ul id="etat"></ul>
+    <ul id="liste" class="cartes"></ul>
+  </section>
+
+  <section id="detail" hidden>
+    <a href="#">Toutes les références</a>
+    <h2 id="titre"></h2>
+    <p id="meta" class="doux"></p>
+    <div class="deux">
+      <div>
+        <video controls preload="metadata"></video>
+        <p id="sans-video" class="doux" hidden>La vidéo n'est pas sur ce PC : seules les images gardées dans le dépôt sont montrées.</p>
+        <div><button id="capturer">Capturer cette image</button></div>
+        <label>Ce que j'aime dans ce style <textarea id="pourquoi" rows="3"></textarea></label>
+      </div>
+      <div>
+        <section id="transcript" aria-label="Transcript"></section>
+        <div><button id="retranscrire">Refaire le transcript</button></div>
+      </div>
+    </div>
+    <div class="barre">
+      <strong id="compte"></strong>
+      <button id="enregistrer" class="fort">Enregistrer les images</button>
+      <span id="message" role="status"></span>
+      <span class="droite">
+        <label>Seuil de découpage <input id="seuil" type="number" min="0.05" max="1" step="0.05" value="0.3" title="Plus bas : plus d'images. Plus haut : moins d'images."></label>
+        <button id="redecouper" title="Refait toutes les images et en regarde dix, réparties sur la vidéo">Redécouper</button>
+      </span>
+    </div>
+    <ul id="plans" class="plans"></ul>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const MAX = 10;
+/** Crée un élément. Les textes venus des vidéos (titres, transcript) passent toujours par textContent, jamais par du HTML. */
+const el = (balise, proprietes = {}, ...enfants) => {
+  const e = Object.assign(document.createElement(balise), proprietes);
+  e.append(...enfants);
+  return e;
+};
+const secondes = (fichier) => { const [, m, s] = fichier.match(/^(\d+)m(\d\d)s/); return m * 60 + +s; };
+const minute = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+async function api(methode, chemin, corps) {
+  const r = await fetch(chemin, { method: methode, headers: { 'content-type': 'application/json' }, body: methode === 'GET' ? undefined : JSON.stringify(corps ?? {}) });
+  const j = await r.json();
+  if (!r.ok) throw new Error([j.erreur, j.geste].filter(Boolean).join(' '));
+  return j;
+}
+const dire = (texte) => { $('#message').textContent = texte; };
+/** Lance une action longue : les boutons se grisent, une panne s'affiche au lieu de disparaître. */
+async function pendant(bouton, texte, action) {
+  bouton.disabled = true;
+  dire(texte);
+  try { dire(await action() ?? ''); } catch (e) { dire(e.message); } finally { bouton.disabled = false; }
+}
+
+// ---- Accueil : ajouter un lien, voir ce qui manque, la liste ----
+async function accueil() {
+  const [liste, etat] = await Promise.all([api('GET', '/api/references'), api('GET', '/api/etat')]);
+  $('#liste').replaceChildren(...liste.map((r) => el('li', {}, el('a', { href: `#${r.nom}` },
+    r.images[0] ? el('img', { src: `/image/${r.nom}/${r.images[0]}`, alt: '', loading: 'lazy' }) : el('div', { className: 'vide' }),
+    el('strong', {}, r.titre ?? r.nom), el('span', {}, [r.auteur, `${r.images.length} image${r.images.length > 1 ? 's' : ''}`].filter(Boolean).join(' · '))))));
+  $('#etat').replaceChildren(...etat.filter((l) => !l.ok).map((l) => el('li', {}, `${l.quoi} : manque${l.facultatif ? ' (facultatif)' : ''}. `, el('code', {}, l.geste))));
+}
+
+$('#ajout').onsubmit = async (evenement) => {
+  evenement.preventDefault();
+  const bouton = $('#ajout button'), journal = $('#avancement');
+  bouton.disabled = true;
+  journal.hidden = false;
+  journal.textContent = 'Je commence…\n';
+  let texte = '';
+  try {
+    const r = await fetch('/api/references', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lien: $('#lien').value, pourquoi: $('#pourquoi-ajout').value }) });
+    const lecteur = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let m; !(m = await lecteur.read()).done;) {
+      texte += m.value;
+      journal.textContent = texte.replace(/^\{.*\}$/m, '');
+      journal.scrollTop = journal.scrollHeight;
+    }
+    const fin = JSON.parse(texte.trim().split('\n').at(-1));
+    if (fin.erreur) { journal.textContent += `\n${fin.erreur}\n${fin.geste}`; return; }
+    journal.hidden = true;
+    $('#ajout').reset();
+    location.hash = fin.nom;
+  } catch (e) {
+    journal.textContent += `\nLa page a perdu le fil : ${e.message}`;
+  } finally {
+    bouton.disabled = false;
+  }
+};
+
+// ---- Une référence : lire, capturer, choisir les images ----
+let fiche, choisies;
+const video = $('video');
+const aller = (t) => { video.currentTime = t; video.scrollIntoView({ block: 'nearest' }); };
+
+function compter() {
+  $('#compte').textContent = `${choisies.size} image${choisies.size > 1 ? 's' : ''} gardée${choisies.size > 1 ? 's' : ''} sur ${MAX}`;
+  for (const c of document.querySelectorAll('#plans input')) c.disabled = !c.checked && choisies.size >= MAX;
+}
+
+function montrer(nouvelle) {
+  fiche = nouvelle;
+  choisies = new Set(fiche.images);
+  $('#titre').textContent = fiche.titre ?? fiche.nom;
+  $('#meta').replaceChildren([fiche.auteur, fiche.plateforme, fiche.duree && minute(fiche.duree)].filter(Boolean).join(' · '), ' · ', el('a', { href: fiche.url, target: '_blank', rel: 'noreferrer' }, 'ouvrir la vidéo en ligne'));
+  $('#pourquoi').value = fiche.pourquoi ?? '';
+  video.hidden = $('#capturer').hidden = !fiche.video;
+  $('#sans-video').hidden = fiche.video;
+  if (fiche.video && !video.src.endsWith(`/video/${fiche.nom}`)) video.src = `/video/${fiche.nom}`;
+  // Le transcript : le titre et le lien du fichier sautent ; « **3:00** texte » devient un bouton minute et son texte.
+  $('#transcript').replaceChildren(...fiche.transcript.split(/\n\n+/).slice(2).filter((p) => p.trim()).map((p) => {
+    const m = p.match(/^\*\*(\d+):00\*\* ([\s\S]*)$/);
+    return m ? el('p', {}, el('button', { onclick: () => aller(m[1] * 60) }, `${m[1]}:00`), m[2]) : el('p', {}, p);
+  }));
+  plans();
+}
+
+function plans() {
+  $('#plans').replaceChildren(...fiche.plans.map((f) => {
+    const t = minute(secondes(f));
+    const coche = el('input', { type: 'checkbox', checked: choisies.has(f), ariaLabel: `Garder l'image ${t}`, onchange: () => { coche.checked ? choisies.add(f) : choisies.delete(f); compter(); } });
+    return el('li', {},
+      el('button', { ariaLabel: `Aller à ${t}`, onclick: () => aller(secondes(f)) }, el('img', { src: `/image/${fiche.nom}/${f}`, alt: `Image à ${t}`, loading: 'lazy' })),
+      el('label', {}, coche, t));
+  }));
+  compter();
+}
+
+const reference = (suite = '') => `/api/references/${fiche.nom}${suite}`;
+$('#enregistrer').onclick = (e) => pendant(e.target, 'J\'enregistre…', async () => { montrer(await api('PUT', reference('/images'), { images: [...choisies] })); return 'Images enregistrées dans le dépôt.'; });
+$('#capturer').onclick = (e) => pendant(e.target, 'Je capture…', async () => {
+  const { fichier } = await api('POST', reference('/capture'), { t: video.currentTime });
+  fiche.plans = [...new Set([...fiche.plans, fichier])].sort();
+  if (choisies.size < MAX) choisies.add(fichier);
+  plans();
+  return `Image ${minute(secondes(fichier))} ajoutée. Pense à enregistrer.`;
+});
+$('#redecouper').onclick = (e) => pendant(e.target, 'Je redécoupe la vidéo, ça peut prendre une minute…', async () => { montrer(await api('POST', reference('/decoupe'), { seuil: $('#seuil').value })); return `${fiche.plans.length} images découpées.`; });
+$('#retranscrire').onclick = (e) => pendant(e.target, 'Je refais le transcript…', async () => { montrer(await api('POST', reference('/transcript'))); return 'Transcript refait.'; });
+$('#pourquoi').onchange = () => api('PUT', reference(), { pourquoi: $('#pourquoi').value }).then(() => dire('Noté.'), (e) => dire(e.message));
+
+async function afficher() {
+  const nom = decodeURIComponent(location.hash.slice(1));
+  $('#accueil').hidden = !!nom;
+  $('#detail').hidden = !nom;
+  dire('');
+  if (!nom) { video.pause(); return accueil(); }
+  try { montrer(await api('GET', `/api/references/${encodeURIComponent(nom)}`)); } catch (e) { location.hash = ''; }
+}
+window.onhashchange = afficher;
+afficher();
+</script>
+</body>
+</html>

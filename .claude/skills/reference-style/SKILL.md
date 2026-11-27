@@ -25,6 +25,12 @@ La dernière ligne donne le dossier de la référence. En cas de panne, elle dit
 
 Pour reprendre un style ailleurs, donner à l'autre outil `style.md` et les images, pas la vidéo.
 
+## Économiser les tokens
+
+- Lire `style.md` d'abord. N'ouvrir les images et le transcript que si la fiche est encore le modèle, ou s'il faut un détail qu'elle ne donne pas : regarder dix images coûte bien plus cher que lire la fiche.
+- Plusieurs liens : les traiter dans un seul programme qui boucle sur la commande et ne rend qu'un résumé (nom, nombre de lignes, nombre d'images, pannes), au lieu de lire la sortie de chaque appel. Les fonctions s'importent aussi : `import { ajouter, references } from './outil/reference.mjs'`.
+- Un ajout peut dépasser dix minutes (longue vidéo, transcription Whisper) : le lancer en arrière-plan plutôt que d'attendre.
+
 ## Autres commandes
 
 - `node outil/reference.mjs decouper <nom> --seuil 0.2` : refaire les images (seuil plus bas, plus d'images).

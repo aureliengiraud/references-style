@@ -428,3 +428,8 @@ test('page dans le navigateur : coller un lien, lire, capturer une image, choisi
 test("un seuil de découpage qui n'est pas un nombre est refusé avant de lancer ffmpeg", async () => {
   for (const seuil of ['0.3)+1', NaN, 0, -1]) await assert.rejects(outil.decouper('video.mkv', join(ici(), 'plans'), { seuil }), /Seuil refusé/, String(seuil));
 });
+
+test("sous Windows la page s'ouvre dans sa propre fenêtre, comme une application ; ailleurs rien n'est lancé", () => {
+  assert.deepEqual(outil.fenetre('http://127.0.0.1:5199', 'win32'), ['cmd', ['/c', 'start', '', 'msedge', '--app=http://127.0.0.1:5199']]);
+  assert.equal(outil.fenetre('http://127.0.0.1:5199', 'linux'), null);
+});

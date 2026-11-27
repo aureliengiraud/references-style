@@ -454,6 +454,11 @@ export async function etat({ videos = VIDEOS, outils = {} } = {}) {
   ];
 }
 
+/** De quoi ouvrir la page dans sa propre fenêtre, sans barre d'adresse, comme une application : Edge, livré avec Windows, en mode « app ». */
+export function fenetre(url, plateforme = process.platform) {
+  return plateforme === 'win32' ? ['cmd', ['/c', 'start', '', 'msedge', `--app=${url}`]] : null;
+}
+
 const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devient une fiche, un transcript et des images.
 
   node outil/reference.mjs ajouter <lien> [--nom vox-cartes] [--pourquoi "ce que j'aime"]
@@ -466,7 +471,7 @@ const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devi
   node outil/reference.mjs etat
       ce qui est installé, ce qui manque
   node outil/reference.mjs ui [--port 5199]
-      la page locale : coller un lien, lire la vidéo, choisir les images à garder
+      la page, dans sa propre fenêtre : coller un lien, lire la vidéo, choisir les images à garder
 
 Vidéos : ${VIDEOS}
 Dépôt  : ${DEPOT}`;
@@ -495,7 +500,8 @@ async function main() {
     serveur().on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `${url} est déjà pris : la page tourne sans doute déjà.` : e); process.exitCode = 1; })
       .listen(Number(values.port ?? 5199), '127.0.0.1', () => {
         dire(`La page est ouverte sur ${url} (Ctrl+C pour l'arrêter).`);
-        if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+        const [programme, args] = fenetre(url) ?? [];
+        if (programme) spawn(programme, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       });
   } else {
     dire(MODE_D_EMPLOI);

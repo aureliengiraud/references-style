@@ -42,3 +42,8 @@ test('une référence sans fiche ou sans lien est refusée', () => {
   assert.match(depot({ 'references/demo/style.md': 'x' }).stderr, /demo.*reference\.json/);
   assert.match(depot({ 'references/demo/reference.json': '{"plateforme":"youtube"}' }).stderr, /demo.*url/);
 });
+
+test("une collection d'images n'a pas de lien, un groupe n'est pas une référence : ils passent", () => {
+  const r = depot({ 'references/jamie-jones/reference.json': JSON.stringify({ plateforme: 'images', titre: 'Jamie Jones' }), 'references/jamie-jones/images/halo.jpg': 'x', 'groupes/brume.json': '{}' });
+  assert.equal(r.status, 0, r.stderr);
+});

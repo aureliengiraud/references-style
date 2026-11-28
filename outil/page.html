@@ -7,6 +7,7 @@
 <style>
   :root { color-scheme: light dark; --accent: #2f6fed; --bord: color-mix(in srgb, CanvasText 18%, Canvas); --doux: color-mix(in srgb, CanvasText 62%, Canvas); --fond2: color-mix(in srgb, CanvasText 5%, Canvas); }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; } /* « hidden » gagne toujours, même sur une grille */
   body { margin: 0; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; background: Canvas; color: CanvasText; }
   header, main { max-width: 1200px; margin: 0 auto; padding: 16px; }
   header { padding-bottom: 0; }
@@ -52,13 +53,40 @@
   .plans img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
   .plans label { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: inherit; cursor: pointer; }
   .plans input { width: auto; }
-  @media (max-width: 800px) { #ajout, .deux { grid-template-columns: 1fr; } }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-weight: 600; }
+  nav a[aria-current] { color: inherit; text-decoration: none; border-bottom: 2px solid var(--accent); }
+  select { font: inherit; padding: 8px 10px; border: 1px solid var(--bord); border-radius: 8px; background: Canvas; color: inherit; width: 100%; }
+  input[type=checkbox] { width: auto; }
+  fieldset { border: 1px solid var(--bord); border-radius: 8px; margin: 0; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  legend { font-size: .9rem; color: var(--doux); padding: 0 4px; }
+  label.ligne { display: flex; align-items: center; gap: 8px; color: inherit; cursor: pointer; }
+  h3 { font-size: 1.05rem; margin: 20px 0 0; }
+  [role=status] { font-size: .9rem; }
+
+  #collection { display: grid; grid-template-columns: 2fr 1fr auto; gap: 12px; align-items: end; padding: 16px; margin-top: 12px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond2); }
+  #collection p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+  .filtres { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; align-items: end; margin-top: 12px; }
+  #groupe-fiche { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond2); }
+  #groupe-fiche h3 { margin: 0; }
+  .cartes span.texte { color: inherit; }
+  #bib-images { list-style: none; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  #bib-images li { display: grid; gap: 4px; align-content: start; border: 2px solid var(--bord); border-radius: 8px; overflow: hidden; padding-bottom: 6px; }
+  #bib-images li:has(:checked) { border-color: var(--accent); }
+  #bib-images img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--fond2); }
+  #bib-images label, #bib-images small { padding: 0 10px; }
+  #bib-images small { color: var(--doux); }
+  #choix-barre input { width: 14rem; }
+  #image-grande { width: 100%; max-height: 70vh; object-fit: contain; background: var(--fond2); border-radius: 8px; }
+  #prompt { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 12px; border-radius: 8px; background: var(--fond2); font: .85rem/1.5 ui-monospace, Consolas, monospace; min-height: 3rem; user-select: all; }
+  #nouveau-groupe { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; max-width: 520px; margin-top: 12px; }
+  @media (max-width: 800px) { #ajout, #collection, .deux, .filtres { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <h1><a href="#">Références de style</a></h1>
-  <p class="doux">Les vidéos restent sur ce PC. La fiche, le transcript et dix images au plus vont dans le dépôt, prêts à être donnés à une IA.</p>
+  <nav aria-label="Rubriques"><a href="#">Références</a><a href="#/bibliotheque">Bibliothèque</a><a href="#/groupes">Groupes</a></nav>
+  <p class="doux">Les vidéos et les images d'origine restent sur ce PC. Les fiches, les textes et des images légères vont dans le dépôt, prêts à être donnés à une IA.</p>
 </header>
 <main>
   <section id="accueil">
@@ -68,6 +96,14 @@
       <button class="fort">Ajouter</button>
     </form>
     <pre id="avancement" role="status" hidden></pre>
+    <form id="collection">
+      <label>Nom de la collection ou de l'artiste <input id="nom-collection" required placeholder="Jamie Jones, brume du matin…"></label>
+      <label>Elles viennent de <select id="source-collection"></select></label>
+      <button class="fort">Ranger les images du dossier à trier</button>
+      <p id="chercher-artiste" class="doux" hidden>Chercher ses images : <a id="lien-google" target="_blank" rel="noreferrer">Google Images</a> · <a id="lien-pinterest" target="_blank" rel="noreferrer">Pinterest</a> · <a id="lien-artstation" target="_blank" rel="noreferrer">ArtStation</a>. Enregistre celles qui te plaisent dans le dossier à trier, puis range-les.</p>
+      <p id="attente" class="doux"></p>
+      <p id="message-collection" role="status"></p>
+    </form>
     <ul id="etat"></ul>
     <ul id="liste" class="cartes"></ul>
   </section>
@@ -76,6 +112,7 @@
     <a href="#">Toutes les références</a>
     <h2 id="titre"></h2>
     <p id="meta" class="doux"></p>
+    <p><a id="vers-images">Décrire et regrouper ses images</a></p>
     <div class="deux">
       <div>
         <video controls preload="metadata"></video>
@@ -98,6 +135,71 @@
       </span>
     </div>
     <ul id="plans" class="plans"></ul>
+  </section>
+
+  <section id="bibliotheque" hidden>
+    <h2>Bibliothèque</h2>
+    <div class="filtres">
+      <label>Chercher <input id="f-q" type="search" placeholder="un sujet, un style, un artiste…"></label>
+      <label>Catégorie <select id="f-categorie"></select></label>
+      <label>Pour quoi <select id="f-pour"></select></label>
+      <label>Source <select id="f-source"></select></label>
+    </div>
+    <p class="doux"><strong id="compte-bib"></strong> <a id="tout-voir" href="#/bibliotheque" hidden>Tout voir</a></p>
+    <section id="groupe-fiche" hidden aria-label="Le groupe">
+      <h3 id="groupe-titre"></h3>
+      <label>Catégorie du groupe <select id="groupe-categorie"></select></label>
+      <fieldset id="groupe-pour"><legend>Le groupe sert pour</legend></fieldset>
+      <label>Texte du groupe <textarea id="groupe-texte" rows="4"></textarea></label>
+      <div><button id="groupe-enregistrer" class="fort">Enregistrer le groupe</button> <button id="groupe-retirer">Retirer le groupe</button></div>
+    </section>
+    <ul id="bib-groupes" class="cartes"></ul>
+    <div class="barre" id="choix-barre">
+      <strong id="choix-compte"></strong>
+      <label>Titre du groupe <input id="titre-groupe" list="groupes-connus" placeholder="nouveau ou existant"></label>
+      <datalist id="groupes-connus"></datalist>
+      <button id="regrouper" class="fort">Regrouper</button>
+      <button id="sortir" hidden>Retirer du groupe</button>
+      <button id="lacher">Tout désélectionner</button>
+      <span id="message-bib" role="status"></span>
+    </div>
+    <ul id="bib-images"></ul>
+  </section>
+
+  <section id="groupes" hidden>
+    <h2>Groupes</h2>
+    <p class="doux">Un groupe réunit des images et un texte qui vont ensemble. Sans image, c'est un thème. Ils sont rangés par catégorie.</p>
+    <form id="nouveau-groupe">
+      <label>Titre d'un nouveau thème <input id="nouveau-titre" required></label>
+      <button>Créer</button>
+    </form>
+    <div id="liste-groupes"></div>
+  </section>
+
+  <section id="image" hidden>
+    <button id="retour">Retour</button>
+    <h2 id="image-titre"></h2>
+    <p id="image-meta" class="doux"></p>
+    <div class="deux">
+      <div>
+        <img id="image-grande" alt="">
+        <p id="image-groupes" class="doux"></p>
+      </div>
+      <div>
+        <label>Sujet <textarea id="t-sujet" rows="2"></textarea></label>
+        <label>Composition <textarea id="t-composition" rows="2"></textarea></label>
+        <label>Style <textarea id="t-style" rows="2"></textarea></label>
+        <label>Art digital (la technique) <textarea id="t-art" rows="2"></textarea></label>
+        <fieldset id="t-categories"><legend>Catégorie</legend></fieldset>
+        <fieldset id="t-pour"><legend>Pour quoi</legend></fieldset>
+        <label>Lien d'origine <input id="t-lien" type="url" placeholder="https://… la page d'où vient l'image"></label>
+        <label class="ligne"><input id="t-relu" type="checkbox"> Relu par moi</label>
+        <div><button id="t-enregistrer" class="fort">Enregistrer le texte</button> <span id="message-image" role="status"></span></div>
+        <label>Format du prompt <select id="format"><option value="phrases">Phrases</option><option value="midjourney">Midjourney (mots séparés par des virgules)</option></select></label>
+        <pre id="prompt"></pre>
+        <div><button id="copier">Copier le prompt</button></div>
+      </div>
+    </div>
   </section>
 </main>
 <script>
@@ -128,8 +230,10 @@ async function pendant(bouton, texte, action) {
 
 // ---- Accueil : ajouter un lien, voir ce qui manque, la liste ----
 async function accueil() {
-  const [liste, etat] = await Promise.all([api('GET', '/api/references'), api('GET', '/api/etat')]);
-  $('#liste').replaceChildren(...liste.map((r) => el('li', {}, el('a', { href: `#${r.nom}` },
+  const [liste, etat, aTrier] = await Promise.all([api('GET', '/api/references'), api('GET', '/api/etat'), api('GET', '/api/import')]);
+  $('#attente').replaceChildren(aTrier.attente ? `${pluriel(aTrier.attente, 'image')} ${aTrier.attente > 1 ? 'attendent' : 'attend'} dans ` : "Aucune image n'attend dans ", el('code', {}, aTrier.dossier));
+  // Une collection d'images s'ouvre dans la bibliothèque ; une vidéo, sur sa fiche.
+  $('#liste').replaceChildren(...liste.map((r) => el('li', {}, el('a', { href: r.plateforme === 'images' ? `#/bibliotheque?ref=${r.nom}` : `#${r.nom}` },
     r.images[0] ? el('img', { src: `/image/${r.nom}/${r.images[0]}`, alt: '', loading: 'lazy' }) : el('div', { className: 'vide' }),
     el('strong', {}, r.titre ?? r.nom), el('span', {}, [r.auteur, `${r.images.length} image${r.images.length > 1 ? 's' : ''}`].filter(Boolean).join(' · '))))));
   $('#etat').replaceChildren(...etat.filter((l) => !l.ok).map((l) => el('li', {}, `${l.quoi} : manque${l.facultatif ? ' (facultatif)' : ''}. `, el('code', {}, l.geste))));
@@ -178,6 +282,7 @@ function montrer(nouvelle) {
   $('#titre').textContent = fiche.titre ?? fiche.nom;
   $('#meta').replaceChildren([fiche.auteur, fiche.plateforme, fiche.duree && minute(fiche.duree)].filter(Boolean).join(' · '), ' · ', el('a', { href: fiche.url, target: '_blank', rel: 'noreferrer' }, 'ouvrir la vidéo en ligne'));
   $('#pourquoi').value = fiche.pourquoi ?? '';
+  $('#vers-images').href = `#/bibliotheque?ref=${fiche.nom}`;
   video.hidden = $('#capturer').hidden = !fiche.video;
   $('#sans-video').hidden = fiche.video;
   if (fiche.video && !video.src.endsWith(`/video/${fiche.nom}`)) video.src = `/video/${fiche.nom}`;
@@ -213,13 +318,198 @@ $('#redecouper').onclick = (e) => pendant(e.target, 'Je redécoupe la vidéo, ç
 $('#retranscrire').onclick = (e) => pendant(e.target, 'Je refais le transcript…', async () => { montrer(await api('POST', reference('/transcript'))); return 'Transcript refait.'; });
 $('#pourquoi').onchange = () => api('PUT', reference(), { pourquoi: $('#pourquoi').value }).then(() => dire('Noté.'), (e) => dire(e.message));
 
+// ---- La bibliothèque : chercher, choisir, regrouper ----
+const LIBELLES = {
+  categorie: { style: 'Style', composition: 'Composition', 'art-digital': 'Art digital' },
+  pour: { storyboard: 'Storyboard', parallaxe: 'Parallaxe', 'texte-video': 'Texte vidéo' },
+  source: { video: 'Vidéo', pinterest: 'Pinterest', midjourney: 'Midjourney', web: 'Web', fichier: 'Fichier' },
+};
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+const options = (select, libelles, vide) => select.replaceChildren(...(vide ? [el('option', { value: '' }, vide)] : []), ...Object.entries(libelles).map(([value, texte]) => el('option', { value }, texte)));
+const cases = (fieldset, libelles) => fieldset.append(...Object.entries(libelles).map(([value, texte]) => el('label', { className: 'ligne' }, el('input', { type: 'checkbox', value }), texte)));
+const cochees = (fieldset) => [...fieldset.querySelectorAll(':checked')].map((c) => c.value);
+const cocher = (fieldset, valeurs) => { for (const c of fieldset.querySelectorAll('input')) c.checked = valeurs.includes(c.value); };
+options($('#f-categorie'), LIBELLES.categorie, 'Toutes');
+options($('#f-pour'), LIBELLES.pour, 'Tous les usages');
+options($('#f-source'), LIBELLES.source, 'Toutes');
+options($('#groupe-categorie'), LIBELLES.categorie, 'Aucune');
+options($('#source-collection'), { fichier: 'Fichier', pinterest: 'Pinterest', midjourney: 'Midjourney', web: "Web (recherche d'images)" });
+cases($('#groupe-pour'), LIBELLES.pour);
+cases($('#t-categories'), LIBELLES.categorie);
+cases($('#t-pour'), LIBELLES.pour);
+
+const choix = new Set(); // les images choisies, gardées d'une recherche à l'autre
+let bib = { images: [], groupes: [] }, groupe = null, tour = 0;
+const direBib = (texte) => { $('#message-bib').textContent = texte; };
+const carteGroupe = (g) => el('li', {}, el('a', { href: `#/bibliotheque?groupe=${g.nom}` },
+  g.images[0] ? el('img', { src: `/image/${g.images[0]}`, alt: '', loading: 'lazy' }) : el('div', { className: 'vide' }),
+  el('strong', {}, g.titre),
+  el('span', {}, [LIBELLES.categorie[g.categorie], ...g.pour.map((u) => LIBELLES.pour[u]), pluriel(g.images.length, 'image')].filter(Boolean).join(' · ')),
+  el('span', { className: 'texte' }, g.texte.length > 140 ? `${g.texte.slice(0, 140)}…` : g.texte)));
+
+function compterChoix() {
+  $('#choix-compte').textContent = `${pluriel(choix.size, 'image')} choisie${choix.size > 1 ? 's' : ''}`;
+  $('#sortir').hidden = !groupe;
+  for (const b of [$('#regrouper'), $('#sortir'), $('#lacher')]) b.disabled = !choix.size;
+}
+
+async function voirBibliotheque(requete) {
+  const filtres = new URLSearchParams(requete), moi = ++tour;
+  for (const cle of ['q', 'categorie', 'pour', 'source']) if ($(`#f-${cle}`).value !== (filtres.get(cle) ?? '')) $(`#f-${cle}`).value = filtres.get(cle) ?? '';
+  const [resultat, tous] = await Promise.all([api('GET', `/api/bibliotheque?${filtres}`), api('GET', '/api/groupes')]);
+  if (moi !== tour) return; // une recherche plus récente est partie entre-temps
+  bib = resultat;
+  groupe = filtres.get('groupe') ? bib.groupes.find((g) => g.nom === filtres.get('groupe')) ?? null : null;
+  $('#compte-bib').textContent = `${pluriel(bib.images.length, 'image')} · ${pluriel(bib.groupes.length, 'groupe')}`;
+  $('#tout-voir').hidden = !filtres.get('groupe') && !filtres.get('ref');
+  $('#groupes-connus').replaceChildren(...tous.map((g) => el('option', { value: g.titre })));
+
+  $('#groupe-fiche').hidden = !groupe;
+  $('#bib-groupes').hidden = !!groupe;
+  if (groupe) {
+    $('#groupe-titre').textContent = groupe.titre;
+    $('#groupe-categorie').value = groupe.categorie;
+    cocher($('#groupe-pour'), groupe.pour);
+    $('#groupe-texte').value = groupe.texte;
+  } else {
+    $('#bib-groupes').replaceChildren(...bib.groupes.map(carteGroupe));
+  }
+
+  $('#bib-images').replaceChildren(...bib.images.map((i) => {
+    const coche = el('input', { type: 'checkbox', checked: choix.has(i.id), ariaLabel: `Choisir ${i.id}`, onchange: () => { coche.checked ? choix.add(i.id) : choix.delete(i.id); compterChoix(); } });
+    return el('li', {},
+      el('a', { href: `#/image/${i.id}`, ariaLabel: `Ouvrir ${i.id}` }, el('img', { src: `/image/${i.id}`, alt: i.sujet || i.titre, loading: 'lazy' })),
+      el('label', { className: 'ligne' }, coche, i.sujet || i.titre),
+      el('small', {}, [LIBELLES.source[i.source], i.relu ? 'relu' : i.sujet ? 'à relire' : 'sans texte'].join(' · ')));
+  }));
+  compterChoix();
+}
+
+/** Un filtre change : l'adresse change, et l'adresse recharge la liste (le groupe ou la collection ouverts restent). */
+function filtrer() {
+  const filtres = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  for (const cle of ['q', 'categorie', 'pour', 'source']) { const v = $(`#f-${cle}`).value.trim(); v ? filtres.set(cle, v) : filtres.delete(cle); }
+  location.replace(`#/bibliotheque?${filtres}`);
+}
+for (const cle of ['q', 'categorie', 'pour', 'source']) $(`#f-${cle}`).oninput = filtrer;
+const recharger = () => voirBibliotheque(location.hash.split('?')[1] ?? '');
+const essayer = async (dire, action) => { try { dire(await action() ?? ''); } catch (e) { dire(e.message); } };
+
+$('#lacher').onclick = () => { choix.clear(); recharger(); };
+$('#regrouper').onclick = () => essayer(direBib, async () => {
+  if (!$('#titre-groupe').value.trim()) { $('#titre-groupe').focus(); return 'Donne un titre au groupe.'; }
+  const g = await api('POST', '/api/groupes', { titre: $('#titre-groupe').value, images: [...choix] });
+  choix.clear();
+  $('#titre-groupe').value = '';
+  await recharger();
+  return `Groupe « ${g.titre} » : ${pluriel(g.images.length, 'image')}.`;
+});
+$('#sortir').onclick = () => essayer(direBib, async () => {
+  await api('PUT', `/api/groupes/${groupe.nom}`, { images: groupe.images.filter((id) => !choix.has(id)) });
+  choix.clear();
+  await recharger();
+  return 'Images retirées du groupe.';
+});
+$('#groupe-enregistrer').onclick = () => essayer(direBib, async () => {
+  await api('PUT', `/api/groupes/${groupe.nom}`, { categorie: $('#groupe-categorie').value, pour: cochees($('#groupe-pour')), texte: $('#groupe-texte').value });
+  await recharger();
+  return 'Groupe enregistré.';
+});
+$('#groupe-retirer').onclick = () => essayer(direBib, async () => {
+  if (!confirm(`Retirer le groupe « ${groupe.titre} » ? Ses images restent dans la bibliothèque.`)) return '';
+  await api('DELETE', `/api/groupes/${groupe.nom}`);
+  location.hash = '/groupes';
+});
+
+// ---- Les groupes, rangés par catégorie ----
+async function voirGroupes() {
+  const groupes = await api('GET', '/api/groupes');
+  $('#liste-groupes').replaceChildren(...[...Object.entries(LIBELLES.categorie), ['', 'Sans catégorie']].flatMap(([cle, titre]) => {
+    const siens = groupes.filter((g) => g.categorie === cle);
+    return siens.length ? [el('h3', {}, titre), el('ul', { className: 'cartes' }, ...siens.map(carteGroupe))] : [];
+  }));
+  if (!groupes.length) $('#liste-groupes').replaceChildren(el('p', { className: 'doux' }, 'Aucun groupe pour le moment. Choisis des images dans la bibliothèque, ou crée un thème ci-dessus.'));
+}
+$('#nouveau-groupe').onsubmit = async (evenement) => {
+  evenement.preventDefault();
+  try {
+    const g = await api('POST', '/api/groupes', { titre: $('#nouveau-titre').value });
+    $('#nouveau-groupe').reset();
+    location.hash = `/bibliotheque?groupe=${g.nom}`;
+  } catch (e) { alert(e.message); }
+};
+
+// ---- Une image et son texte ----
+let imageOuverte;
+const PARTIES = ['sujet', 'composition', 'style', 'art'];
+function prompt() {
+  const parties = PARTIES.map((c) => $(`#t-${c}`).value.trim()).filter(Boolean);
+  $('#prompt').textContent = $('#format').value === 'midjourney'
+    ? parties.map((x) => x.replace(/[.!?\s]+$/, '')).join(', ')
+    : parties.map((x) => (/[.!?]$/.test(x) ? x : `${x}.`)).join(' ');
+}
+async function voirImage(id) {
+  const { images, groupes } = await api('GET', `/api/bibliotheque?ref=${encodeURIComponent(id.split('/')[0])}`);
+  const i = images.find((x) => x.id === id);
+  if (!i) { location.hash = '/bibliotheque'; return; }
+  imageOuverte = i;
+  $('#image-titre').textContent = i.sujet || i.fichier;
+  $('#image-meta').replaceChildren([i.titre, i.auteur, LIBELLES.source[i.source]].filter(Boolean).join(' · '), ...(/^https?:\/\//.test(i.lien) ? [' · ', el('a', { href: i.lien, target: '_blank', rel: 'noreferrer' }, "ouvrir la page d'origine")] : []));
+  $('#image-grande').src = `/image/${i.id}`;
+  $('#image-grande').alt = i.sujet || i.titre;
+  const siens = groupes.filter((g) => i.groupes.includes(g.nom));
+  $('#image-groupes').replaceChildren(siens.length ? 'Dans : ' : "Dans aucun groupe pour l'instant.", ...siens.flatMap((g, n) => [n ? ', ' : '', el('a', { href: `#/bibliotheque?groupe=${g.nom}` }, g.titre)]));
+  for (const c of [...PARTIES, 'lien']) $(`#t-${c}`).value = i[c];
+  cocher($('#t-categories'), i.categories);
+  cocher($('#t-pour'), i.pour);
+  $('#t-relu').checked = i.relu;
+  $('#message-image').textContent = '';
+  prompt();
+}
+for (const c of PARTIES) $(`#t-${c}`).oninput = prompt;
+$('#format').onchange = prompt;
+$('#retour').onclick = () => (history.length > 1 ? history.back() : (location.hash = '/bibliotheque'));
+const direImage = (texte) => { $('#message-image').textContent = texte; };
+$('#t-enregistrer').onclick = () => essayer(direImage, async () => {
+  await api('PUT', `/api/textes/${imageOuverte.id}`, { ...Object.fromEntries([...PARTIES, 'lien'].map((c) => [c, $(`#t-${c}`).value])), categories: cochees($('#t-categories')), pour: cochees($('#t-pour')), relu: $('#t-relu').checked });
+  return 'Texte enregistré.';
+});
+$('#copier').onclick = () => essayer(direImage, async () => { await navigator.clipboard.writeText($('#prompt').textContent); return 'Prompt copié.'; });
+
+// ---- Accueil : la collection d'images d'un artiste ou d'un thème ----
+$('#nom-collection').oninput = () => {
+  const q = encodeURIComponent($('#nom-collection').value.trim());
+  $('#chercher-artiste').hidden = !q;
+  $('#lien-google').href = `https://www.google.com/search?udm=2&q=${q}`;
+  $('#lien-pinterest').href = `https://www.pinterest.com/search/pins/?q=${q}`;
+  $('#lien-artstation').href = `https://www.artstation.com/search?sort_by=relevance&query=${q}`;
+};
+$('#collection').onsubmit = async (evenement) => {
+  evenement.preventDefault();
+  const direCollection = (texte) => { $('#message-collection').textContent = texte; };
+  await essayer(direCollection, async () => {
+    const r = await api('POST', '/api/import', { nom: $('#nom-collection').value, source: $('#source-collection').value });
+    $('#collection').reset();
+    $('#chercher-artiste').hidden = true;
+    if (r.refusees.length) { accueil(); return `${pluriel(r.images.length, 'image')} rangée${r.images.length > 1 ? 's' : ''} dans ${r.nom}. Refusées : ${r.refusees.map((x) => `${x.fichier} (${x.raison})`).join(', ')}.`; }
+    location.hash = `/bibliotheque?ref=${r.nom}`;
+  });
+};
+
 async function afficher() {
-  const nom = decodeURIComponent(location.hash.slice(1));
-  $('#accueil').hidden = !!nom;
-  $('#detail').hidden = !nom;
+  const brut = location.hash.slice(1);
+  const [chemin, requete = ''] = brut.split('?');
+  const vue = !brut ? 'accueil' : chemin === '/bibliotheque' ? 'bibliotheque' : chemin === '/groupes' ? 'groupes' : chemin.startsWith('/image/') ? 'image' : 'detail';
+  for (const v of ['accueil', 'detail', 'bibliotheque', 'groupes', 'image']) $(`#${v}`).hidden = v !== vue;
+  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === (vue === 'accueil' || vue === 'detail' ? '#' : vue === 'image' ? '#/bibliotheque' : `#/${vue}`));
   dire('');
-  if (!nom) { video.pause(); return accueil(); }
-  try { montrer(await api('GET', `/api/references/${encodeURIComponent(nom)}`)); } catch (e) { location.hash = ''; }
+  direBib('');
+  if (vue !== 'detail') video.pause();
+  if (vue === 'accueil') return accueil();
+  if (vue === 'bibliotheque') return voirBibliotheque(requete);
+  if (vue === 'groupes') return voirGroupes();
+  if (vue === 'image') return voirImage(decodeURIComponent(chemin.slice('/image/'.length)));
+  try { montrer(await api('GET', `/api/references/${encodeURIComponent(decodeURIComponent(brut))}`)); } catch (e) { location.hash = ''; }
 }
 window.onhashchange = afficher;
 afficher();

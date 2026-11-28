@@ -157,7 +157,7 @@ const LIEN = 'https://www.youtube.com/watch?v=abc';
 function banc(faux = {}) {
   const depot = ici();
   cpSync(MODELE, join(depot, 'references/_modele'), { recursive: true });
-  for (const cle of ['FAUX_ERREUR', 'FAUX_SANS_SOUS_TITRES']) delete process.env[cle];
+  for (const cle of ['FAUX_ERREUR', 'FAUX_SANS_SOUS_TITRES', 'FAUX_FICHE']) delete process.env[cle];
   Object.assign(process.env, { FAUX_FILM: film(TROIS_PLANS) }, faux);
   return { depot, videos: join(ici(), 'references'), outils: { ytDlp: FAUX } };
 }
@@ -202,6 +202,14 @@ test('ajouter : un nom déjà pris est refusé, un titre déjà pris reçoit un 
   await assert.rejects(outil.ajouter('https://youtu.be/autre', { ...b, nom: 'vox-cartes' }), /porte déjà ce nom/);
   assert.equal((await outil.ajouter('https://youtu.be/autre', b)).nom, 'comment-les-cartes-mentent');
   assert.equal((await outil.ajouter('https://youtu.be/encore', b)).nom, 'comment-les-cartes-mentent-2');
+});
+
+test('ajouter : un reel Instagram sans vrai titre prend le début de sa légende ; une durée absente est lue dans la vidéo', UNIX, async () => {
+  const b = banc({ FAUX_FICHE: JSON.stringify({ id: 'x', title: 'Video by harvath.art', uploader: 'Logan Harvath', description: '\nThis artist uses hundred-year-old painting techniques in Photoshop.\n\n#art #conceptart' }) });
+  const r = await outil.ajouter('https://www.instagram.com/reel/abc/', b);
+  assert.equal(r.nom, 'this-artist-uses-hundred-year-old-painting-techniques-in-pho');
+  const fiche = JSON.parse(lire(r.dossier, 'reference.json'));
+  assert.deepEqual([fiche.titre, fiche.auteur, fiche.duree], ['This artist uses hundred-year-old painting techniques in Photoshop.', 'Logan Harvath', 6]);
 });
 
 test('ajouter : quand yt-dlp échoue, le message est traduit et rien ne reste', UNIX, async () => {

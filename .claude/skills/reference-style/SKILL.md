@@ -1,6 +1,6 @@
 ---
 name: reference-style
-description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés), ou relit une référence pour en décrire ou en reprendre le style. À utiliser quand Aurelien donne le lien d'une vidéo dont il aime le style, ou demande de s'inspirer d'une référence.
+description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés), range des images dans une collection (un artiste, Pinterest, Midjourney, une image envoyée), écrit le texte d'une image, crée des groupes et des thèmes, cherche dans la bibliothèque. À utiliser quand Aurelien donne le lien d'une vidéo ou une image dont il aime le style, nomme un artiste, ou demande de s'inspirer d'une référence.
 ---
 
 # Références de style
@@ -25,9 +25,35 @@ La dernière ligne donne le dossier de la référence. En cas de panne, elle dit
 
 Pour reprendre un style ailleurs, donner à l'autre outil `style.md` et les images, pas la vidéo.
 
+## Ranger des images : la collection
+
+    node outil/reference.mjs importer <fichiers ou dossiers> --nom "Jamie Jones" --source web --auteur "Jamie Jones"
+
+Sources : `pinterest`, `midjourney`, `web`, `fichier`. Sans chemin, la commande prend les images du dossier
+`Parallaxes\references\_a-trier\` et le vide. Le dépôt reçoit un JPEG léger, l'original reste sur le PC.
+Une image qu'Aurelien envoie se range ainsi, dans la collection qu'il nomme (lui demander laquelle s'il ne le dit pas).
+L'outil ne télécharge aucune image en ligne : c'est Aurelien qui enregistre celles qu'il choisit.
+
+## Le texte d'une image, les groupes, la recherche
+
+    node outil/reference.mjs decrire <reference/image.jpg> --sujet "…" --composition "…" --style "…" --art "…" --categorie style,composition --pour parallaxe
+    node outil/reference.mjs grouper "<titre>" <reference/image.jpg…> --categorie style --pour storyboard --texte "…"
+    node outil/reference.mjs chercher <mots> [--categorie …] [--pour …] [--source …]
+    node outil/reference.mjs groupes
+
+- Le texte d'une image a quatre parties : `sujet` (ce qu'on voit), `composition` (cadrage, plans, lignes), `style`
+  (lumière, couleurs, ambiance), `art` (la technique : photo, peinture numérique, 3D, trait…). Une phrase courte chacune.
+- Catégories : `style`, `composition`, `art-digital`. Usages : `storyboard`, `parallaxe`, `texte-video`.
+- Un groupe relie des images et un texte ; sans image, c'est un thème tiré d'un transcript. Un thème par idée, rangé
+  dans une catégorie, avec le ou les usages auxquels il sert.
+- Ne jamais passer `--relu` : c'est la marque d'Aurelien, qu'il met lui-même dans la page. L'IA propose, il décide.
+- `chercher` rend une ligne par image (`image`, son nom, son sujet) ou par groupe : lire ces lignes, pas les fichiers.
+
 ## Économiser les tokens
 
 - Lire `style.md` d'abord. N'ouvrir les images et le transcript que si la fiche est encore le modèle, ou s'il faut un détail qu'elle ne donne pas : regarder dix images coûte bien plus cher que lire la fiche.
+- Plusieurs images à décrire ou plusieurs groupes : un seul programme qui importe `decrire`, `grouper`, `bibliotheque`
+  depuis `./outil/reference.mjs`, boucle, et ne rend qu'un compte (tant d'images décrites, tant de groupes).
 - Plusieurs liens : les traiter dans un seul programme qui boucle sur la commande et ne rend qu'un résumé (nom, nombre de lignes, nombre d'images, pannes), au lieu de lire la sortie de chaque appel. Les fonctions s'importent aussi : `import { ajouter, references } from './outil/reference.mjs'`.
 - Un ajout peut dépasser dix minutes (longue vidéo, transcription Whisper) : le lancer en arrière-plan plutôt que d'attendre.
 
@@ -36,7 +62,7 @@ Pour reprendre un style ailleurs, donner à l'autre outil `style.md` et les imag
 - `node outil/reference.mjs decouper <nom> --seuil 0.2` : refaire les images (seuil plus bas, plus d'images).
 - `node outil/reference.mjs transcrire <nom>` : refaire le transcript (sous-titres, sinon Whisper).
 - `node outil/reference.mjs etat` : ce qui est installé, ce qui manque.
-- `node outil/reference.mjs ui` : la page où Aurelien lit la vidéo et choisit lui-même les images. S'il a choisi, ne pas redécouper sans qu'il le demande.
+- `node outil/reference.mjs ui` : la page où Aurelien lit la vidéo, choisit lui-même les images, cherche, regroupe et relit les textes. S'il a choisi des images, ne pas redécouper sans qu'il le demande ; s'il a relu un texte, ne pas le réécrire.
 
 ## Règles
 

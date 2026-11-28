@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -42,10 +42,11 @@ export function plateforme(lien) {
   throw new Souci(`Lien refusé : ${l}`, 'Donne un seul lien https vers une vidéo YouTube (youtube.com, youtu.be) ou Instagram (instagram.com).');
 }
 
+const sansAccent = (texte) => String(texte ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
 /** Un nom de dossier : minuscules, chiffres et tirets, 60 caractères au plus. */
 export function slug(texte) {
-  const s = String(texte ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '');
+  const s = sansAccent(texte).replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '');
   return s || 'reference';
 }
 
@@ -177,14 +178,24 @@ export function references(depot = DEPOT) {
 }
 
 /** Récupère la vidéo dans dir avec yt-dlp (ses sous-titres et sa fiche arrivent à côté) ; rend son chemin et de quoi remplir la fiche. */
-export async function telecharger(lien, dir, { ytDlp = YT_DLP, dire = () => {} } = {}) {
+export async function telecharger(lien, dir, { ytDlp = YT_DLP, ffmpeg = FFMPEG, dire = () => {} } = {}) {
   const { code, sortie } = await lancer(ytDlp, argumentsYtDlp(lien, dir), {
     quoi: 'yt-dlp', surLigne: (l) => { if (/^(WARNING|ERROR)|^\[(download|Merger|VideoRemuxer)\]/.test(l)) dire(l); },
   });
   const video = join(dir, 'video.mkv');
   if (!existsSync(video)) throw erreurYtDlp(code, sortie.split(/\r?\n/).filter((l) => l.trim()).slice(-30));
   const fiche = lireJson(join(dir, 'video.info.json')) ?? {};
-  return { video, titre: fiche.title ?? '', auteur: fiche.uploader ?? fiche.channel ?? '', duree: Math.round(fiche.duration ?? 0) };
+  // Instagram ne donne pas de titre (« Video by compte ») : le début de la légende en tient lieu.
+  const legende = String(fiche.description ?? '').split('\n').map((l) => l.trim()).find(Boolean);
+  const titre = /^Video by /.test(fiche.title ?? '') && legende ? legende.slice(0, 80) : fiche.title ?? '';
+  return { video, titre, auteur: fiche.uploader ?? fiche.channel ?? '', duree: Math.round(fiche.duration ?? await duree(video, ffmpeg)) };
+}
+
+/** La durée d'une vidéo en secondes, lue par ffmpeg quand la plateforme ne la donne pas ; 0 s'il ne la dit pas non plus. */
+async function duree(video, ffmpeg) {
+  const { sortie } = await lancer(ffmpeg, ['-hide_banner', '-i', video], { quoi: 'ffmpeg' }).catch(() => ({ sortie: '' }));
+  const [, h, m, s] = sortie.match(/Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)/) ?? [];
+  return h === undefined ? 0 : h * 3600 + m * 60 + Number(s);
 }
 
 /** Les meilleurs sous-titres rapportés par yt-dlp : ceux de la langue de la vidéo (les autres sont des traductions automatiques), puis français, puis anglais. */
@@ -270,7 +281,7 @@ export async function decoupe(nom, { depot = DEPOT, videos = VIDEOS, outils = {}
   return { plans, images };
 }
 
-/** Renomme un dossier. Sous Windows, l'antivirus tient parfois un fichier tout neuf une seconde : on réessaie avant d'abandonner. */
+/** Renomme un dossier ou un fichier. Sous Windows, l'antivirus tient parfois un fichier tout neuf une seconde : on réessaie avant d'abandonner. */
 async function renommer(de, vers) {
   for (let essai = 1; ; essai++) {
     try { return renameSync(de, vers); } catch (e) {
@@ -295,7 +306,7 @@ export async function ajouter(lien, { nom, pourquoi = '', depot = DEPOT, videos 
   let t;
   try {
     dire('Je récupère la vidéo (yt-dlp)…');
-    t = await telecharger(lien, provisoire, { ytDlp: outils.ytDlp, dire });
+    t = await telecharger(lien, provisoire, { ytDlp: outils.ytDlp, ffmpeg: outils.ffmpeg, dire });
     nom = slug(nom || t.titre);
     for (let i = 2; pris(nom); i++) nom = `${slug(t.titre)}-${i}`;
     await renommer(provisoire, join(videos, nom));
@@ -339,6 +350,160 @@ export async function capturer(nom, t, { depot = DEPOT, videos = VIDEOS, outils 
   return fichier;
 }
 
+// ---- La bibliothèque : des images importées, un texte par image, des groupes, la recherche ----
+
+export const SOURCES = ['pinterest', 'midjourney', 'web', 'fichier'];
+const A_IMPORTER = /\.(jpe?g|png|webp)$/i;
+
+/**
+ * Des images (fichiers ou dossiers ; sans chemin, le dossier « _a-trier » du PC) entrent dans une collection : un JPEG léger
+ * dans le dépôt, l'original sur le PC. La collection est créée au besoin. Rend les images ajoutées et les fichiers refusés.
+ */
+export async function importer(chemins, { nom, source = 'fichier', auteur = '', depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
+  const titre = String(nom ?? '').trim();
+  if (!titre) throw new Souci('Il manque le nom de la collection.', 'Ajoute --nom "Jamie Jones" (un artiste ou un thème).');
+  if (!SOURCES.includes(source)) throw new Souci(`Source inconnue : ${source}`, `Choisis parmi : ${SOURCES.join(', ')}.`);
+  const cle = slug(titre);
+  const ref = join(depot, 'references', cle), fiche = join(ref, 'reference.json'), originaux = join(videos, cle, 'originaux');
+  const neuve = !existsSync(ref), neuveSurPc = !existsSync(join(videos, cle));
+  if (!neuve && lireJson(fiche)?.plateforme !== 'images') throw new Souci(`${cle} est déjà une vidéo de la bibliothèque.`, 'Donne un autre nom à la collection.');
+
+  const aTrier = join(videos, '_a-trier');
+  const deplacer = !chemins.length; // ce qui attend dans le dossier à trier le quitte ; un fichier désigné est seulement copié
+  if (deplacer) mkdirSync(aTrier, { recursive: true });
+  const fichiers = (deplacer ? [aTrier] : chemins).flatMap((c) => (statSync(c, { throwIfNoEntry: false })?.isDirectory()
+    ? readdirSync(c).filter((f) => A_IMPORTER.test(f)).sort().map((f) => join(c, f)) : [c]));
+
+  const images = [], refusees = [];
+  mkdirSync(join(ref, 'images'), { recursive: true });
+  mkdirSync(originaux, { recursive: true });
+  for (const f of fichiers) {
+    const base = slug(basename(f, extname(f)));
+    let image = `${base}.jpg`;
+    for (let i = 2; existsSync(join(ref, 'images', image)); i++) image = `${base}-${i}.jpg`;
+    const legere = join(ref, 'images', image);
+    const lue = A_IMPORTER.test(f) && (await lancer(outils.ffmpeg ?? FFMPEG, ['-hide_banner', '-nostats', '-i', f, '-frames:v', '1',
+      '-vf', "scale=-2:'min(720,ih)'", '-q:v', '3', '-y', legere], { quoi: 'ffmpeg' })).code === 0 && existsSync(legere);
+    if (!lue) { refusees.push({ fichier: basename(f), raison: A_IMPORTER.test(f) ? "ffmpeg n'a pas pu la lire" : "ce n'est pas une image jpg, png ou webp" }); continue; }
+    const original = join(originaux, existsSync(join(originaux, basename(f))) ? basename(image, '.jpg') + extname(f) : basename(f));
+    if (deplacer) await renommer(f, original); else copyFileSync(f, original);
+    images.push(image);
+  }
+
+  if (!images.length) {
+    if (neuve) rmSync(ref, { recursive: true, force: true });
+    if (neuveSurPc) rmSync(join(videos, cle), { recursive: true, force: true });
+    throw new Souci(`Aucune image importée${refusees.length ? ` (${refusees.map((r) => `${r.fichier} : ${r.raison}`).join(' ; ')})` : ''}.`,
+      deplacer ? `Pose des images (jpg, png, webp) dans ${aTrier}, puis relance.` : 'Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.');
+  }
+  if (!existsSync(fiche)) writeFileSync(fiche, `${JSON.stringify({ plateforme: 'images', titre, auteur, source, ajoute_le: new Date().toLocaleDateString('sv'), pourquoi: '' }, null, 2)}\n`);
+  return { nom: cle, images: images.sort(), refusees };
+}
+
+export const CATEGORIES = ['style', 'composition', 'art-digital'];
+export const USAGES = ['storyboard', 'parallaxe', 'texte-video'];
+const IMAGE = /^[a-z0-9-]+\.jpg$/; // une image du dépôt : celle d'une vidéo (003m12s.jpg) comme une image importée
+const ecrireJson = (fichier, objet) => writeFileSync(fichier, `${JSON.stringify(objet, null, 2)}\n`);
+const court = (texte) => String(texte ?? '').trim().slice(0, 4000);
+
+/** Une liste de catégories ou d'usages, sans doublon ; une valeur hors de la liste permise est refusée. */
+function parmi(valeurs, permises, quoi) {
+  const liste = [...new Set([valeurs].flat().filter(Boolean).map(String))];
+  const inconnue = liste.find((v) => !permises.includes(v));
+  if (inconnue !== undefined) throw new Souci(`${quoi} : ${inconnue}`, `Choisis parmi : ${permises.join(', ')}.`);
+  return liste;
+}
+
+/** « reference/image.jpg » désigne une image du dépôt ; un chemin tordu ou une image absente sont refusés. */
+function imageDe(id, depot) {
+  const [ref, fichier, ...reste] = String(id).split('/');
+  const dir = dossier(depot, ref);
+  if (reste.length || !IMAGE.test(fichier ?? '') || !existsSync(join(dir, 'images', fichier)))
+    throw new Souci(`Image inconnue : ${id}`, 'Une image se désigne par « reference/image.jpg » ; la commande « chercher » les liste.', 404);
+  return { fichier, dir };
+}
+
+/** Écrit ou retouche le texte d'une image (sujet, composition, style, art digital), ses catégories, ses usages. Rend le texte complet. */
+export function decrire(id, champs = {}, { depot = DEPOT } = {}) {
+  const { fichier, dir } = imageDe(id, depot);
+  const textes = lireJson(join(dir, 'textes.json')) ?? {};
+  const t = { sujet: '', composition: '', style: '', art: '', categories: [], pour: [], lien: '', relu: false, ...textes[fichier] };
+  for (const partie of ['sujet', 'composition', 'style', 'art', 'lien']) if (champs[partie] !== undefined) t[partie] = court(champs[partie]);
+  if (t.lien && !/^https?:\/\//.test(t.lien)) throw new Souci(`Lien refusé : ${t.lien}`, "Donne l'adresse http ou https de la page d'où vient l'image.");
+  if (champs.categories !== undefined) t.categories = parmi(champs.categories, CATEGORIES, 'Catégorie inconnue');
+  if (champs.pour !== undefined) t.pour = parmi(champs.pour, USAGES, 'Usage inconnu');
+  if (champs.relu !== undefined) t.relu = champs.relu === true;
+  ecrireJson(join(dir, 'textes.json'), { ...textes, [fichier]: t });
+  return t;
+}
+
+/** Les groupes du dépôt : un fichier par groupe dans « groupes/ ». */
+export function groupes(depot = DEPOT) {
+  const dir = join(depot, 'groupes');
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => ({ nom: f.slice(0, -5), ...lireJson(join(dir, f)) })) : [];
+}
+
+/**
+ * Crée ou complète un groupe : des images et un texte qui vont ensemble (sans image, c'est un thème).
+ * Le refaire ajoute des images et retouche ce qui est donné ; « remplacer » fait de la liste d'images la liste exacte.
+ */
+export function grouper(titre, champs = {}, { depot = DEPOT } = {}) {
+  titre = String(titre ?? '').trim();
+  if (!titre) throw new Souci('Il manque le titre du groupe.', 'Donne un titre court, par exemple « Contre-jour doré ».');
+  const nom = slug(titre), fichier = join(depot, 'groupes', `${nom}.json`);
+  const g = { titre, categorie: '', pour: [], texte: '', images: [], ...lireJson(fichier) };
+  if (champs.categorie !== undefined) g.categorie = parmi(champs.categorie, CATEGORIES, 'Catégorie inconnue')[0] ?? '';
+  if (champs.pour !== undefined) g.pour = parmi(champs.pour, USAGES, 'Usage inconnu');
+  if (champs.texte !== undefined) g.texte = court(champs.texte);
+  if (champs.images !== undefined) {
+    const donnees = [champs.images].flat().map(String);
+    for (const id of donnees) imageDe(id, depot);
+    g.images = [...new Set([...(champs.remplacer ? [] : g.images), ...donnees])];
+  }
+  mkdirSync(join(depot, 'groupes'), { recursive: true });
+  ecrireJson(fichier, g);
+  return { nom, ...g };
+}
+
+/** Retire un groupe ; ses images et leurs textes restent. */
+export function retirerGroupe(nom, { depot = DEPOT } = {}) {
+  const fichier = join(depot, 'groupes', `${nom}.json`);
+  if (slug(nom) !== nom || !existsSync(fichier)) throw new Souci(`Groupe inconnu : ${nom}`, 'Les groupes sont listés par la commande « groupes ».', 404);
+  rmSync(fichier);
+}
+
+/**
+ * Toute la bibliothèque, filtrée : les images (avec leur texte et leurs groupes) et les groupes.
+ * q : tous les mots doivent se trouver, sans accent ni majuscule, dans le texte de l'image, le titre ou l'auteur de sa
+ * référence, ou le titre d'un de ses groupes. Une image hérite de la catégorie et des usages de ses groupes.
+ */
+export function bibliotheque({ q = '', categorie, pour, source, groupe, ref } = {}, { depot = DEPOT } = {}) {
+  const mots = sansAccent(q).split(/\s+/).filter(Boolean);
+  const dit = (...textes) => { const foin = sansAccent(textes.join(' ')); return mots.every((m) => foin.includes(m)); };
+  const tous = groupes(depot);
+  // ponytail: tout est relu à chaque recherche ; un index en mémoire si la bibliothèque dépasse quelques milliers d'images.
+  const images = references(depot).filter((r) => r.plateforme && slug(r.nom) === r.nom && (!ref || r.nom === ref)).flatMap((r) => {
+    const dir = join(depot, 'references', r.nom);
+    const textes = lireJson(join(dir, 'textes.json')) ?? {};
+    const fichiers = existsSync(join(dir, 'images')) ? readdirSync(join(dir, 'images')).filter((f) => IMAGE.test(f)) : [];
+    return fichiers.map((fichier) => ({
+      id: `${r.nom}/${fichier}`, ref: r.nom, fichier, titre: r.titre ?? r.nom, auteur: r.auteur ?? '', source: r.plateforme === 'images' ? r.source ?? 'fichier' : 'video',
+      sujet: '', composition: '', style: '', art: '', categories: [], pour: [], lien: '', relu: false, ...textes[fichier],
+      groupes: tous.filter((g) => g.images.includes(`${r.nom}/${fichier}`)).map((g) => g.nom),
+    }));
+  }).filter((i) => {
+    const siens = tous.filter((g) => i.groupes.includes(g.nom));
+    return (!source || i.source === source) && (!groupe || i.groupes.includes(groupe))
+      && (!categorie || i.categories.includes(categorie) || siens.some((g) => g.categorie === categorie))
+      && (!pour || i.pour.includes(pour) || siens.some((g) => g.pour.includes(pour)))
+      && dit(i.titre, i.auteur, i.sujet, i.composition, i.style, i.art, ...siens.map((g) => g.titre));
+  }).sort((a, b) => (a.id < b.id ? -1 : 1));
+  return {
+    images,
+    groupes: tous.filter((g) => (!groupe || g.nom === groupe) && (!categorie || g.categorie === categorie) && (!pour || g.pour.includes(pour)) && dit(g.titre, g.texte)),
+  };
+}
+
 /** Envoie un fichier, en entier ou par morceau (Range) : le lecteur vidéo en a besoin pour se déplacer dans la vidéo. */
 function envoyer(req, res, chemin, type) {
   const taille = statSync(chemin, { throwIfNoEntry: false })?.size;
@@ -358,13 +523,15 @@ function envoyer(req, res, chemin, type) {
  */
 export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
   const ou = { depot, videos, outils };
-  const images = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => Number.isFinite(secondes(f))).sort() : []);
   const fiche = (nom) => {
     const ref = dossier(depot, nom);
+    const donnees = lireJson(join(ref, 'reference.json'));
+    // Une vidéo ne montre que ses images nommées par leur seconde ; une collection montre toutes les siennes.
+    const images = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => (donnees.plateforme === 'images' ? IMAGE.test(f) : Number.isFinite(secondes(f)))).sort() : []);
     const gardees = images(join(ref, 'images'));
     const texte = join(ref, 'transcript.md');
     return {
-      ...lireJson(join(ref, 'reference.json')), nom, images: gardees, plans: [...new Set([...images(join(videos, nom, 'plans')), ...gardees])].sort(),
+      ...donnees, nom, images: gardees, plans: [...new Set([...images(join(videos, nom, 'plans')), ...gardees])].sort(),
       transcript: existsSync(texte) ? readFileSync(texte, 'utf8') : '', video: existsSync(join(videos, nom, 'video.mkv')),
     };
   };
@@ -376,20 +543,28 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
 
   async function repondre(req, res) {
     const json = (objet, statut = 200) => void res.writeHead(statut, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(objet));
-    const [a, b, nom, action] = new URL(req.url, 'http://x').pathname.split('/').slice(1).map(decodeURIComponent);
+    const adresse = new URL(req.url, 'http://x');
+    const [a, b, nom, action] = adresse.pathname.split('/').slice(1).map(decodeURIComponent);
     const api = a === 'api' && b === 'references';
+    const groupe = a === 'api' && b === 'groupes' && !action;
 
     if (req.method === 'GET') {
       if (!a) return envoyer(req, res, fileURLToPath(new URL('./page.html', import.meta.url)), 'text/html; charset=utf-8');
       if (a === 'video' && b && !nom) return envoyer(req, res, join(videos, basename(dossier(depot, b)), 'video.mkv'), 'video/webm');
       if (a === 'image' && nom && !action) {
         const ref = dossier(depot, b);
-        if (!Number.isFinite(secondes(nom))) throw new Souci(`Image inconnue : ${nom}`, '', 404);
+        if (!IMAGE.test(nom)) throw new Souci(`Image inconnue : ${nom}`, '', 404);
         const plan = join(videos, b, 'plans', nom);
         return envoyer(req, res, existsSync(plan) ? plan : join(ref, 'images', nom), 'image/jpeg');
       }
       if (a === 'api' && b === 'etat' && !nom) return json(await etat(ou));
-      if (api && !nom) return json(references(depot).filter((r) => r.url && slug(r.nom) === r.nom).map((r) => fiche(r.nom)));
+      if (a === 'api' && b === 'bibliotheque' && !nom) return json(bibliotheque(Object.fromEntries(adresse.searchParams), ou));
+      if (groupe && !nom) return json(groupes(depot));
+      if (a === 'api' && b === 'import' && !nom) {
+        const aTrier = join(videos, '_a-trier');
+        return json({ dossier: aTrier, attente: existsSync(aTrier) ? readdirSync(aTrier).filter((f) => A_IMPORTER.test(f)).length : 0 });
+      }
+      if (api && !nom) return json(references(depot).filter((r) => (r.url || r.plateforme === 'images') && slug(r.nom) === r.nom).map((r) => fiche(r.nom)));
       if (api && !action) return json(fiche(nom));
     } else if (api && req.method === 'POST' && !nom) {
       // L'ajout dure (téléchargement, découpage) : l'avancement part ligne par ligne, la dernière ligne est le résultat en JSON.
@@ -416,6 +591,22 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
     } else if (api && req.method === 'POST' && action === 'transcript') {
       await transcrit(nom, ou);
       return json(fiche(nom));
+    } else if (a === 'api' && b === 'textes' && req.method === 'PUT' && action) {
+      return json(decrire(`${nom}/${action}`, await corps(req), ou));
+    } else if (groupe && req.method === 'POST' && !nom) {
+      const champs = await corps(req);
+      return json(grouper(champs.titre, champs, ou));
+    } else if (groupe && req.method === 'PUT' && nom) {
+      const connu = groupes(depot).find((g) => g.nom === nom);
+      if (!connu) throw new Souci(`Groupe inconnu : ${nom}`, '', 404);
+      return json(grouper(connu.titre, { ...await corps(req), remplacer: true }, ou));
+    } else if (groupe && req.method === 'DELETE' && nom) {
+      retirerGroupe(nom, ou);
+      return json({});
+    } else if (a === 'api' && b === 'import' && req.method === 'POST' && !nom) {
+      // La page n'importe que le dossier à trier du PC : aucun chemin ne vient du navigateur.
+      const { nom: collection, source, auteur } = await corps(req);
+      return json(await importer([], { ...ou, nom: collection, source: source || undefined, auteur: String(auteur ?? '') }));
     }
     json({ erreur: 'Rien à cette adresse.' }, 404);
   }
@@ -467,6 +658,16 @@ const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devi
       refait les images ; un seuil plus bas donne plus d'images, plus haut en donne moins
   node outil/reference.mjs transcrire <nom>
       refait le transcript (sous-titres de la vidéo, sinon Whisper)
+  node outil/reference.mjs importer [fichiers ou dossiers…] --nom "Jamie Jones" [--source pinterest|midjourney|web|fichier] [--auteur "…"]
+      range des images dans une collection (un artiste, un thème) ; sans chemin, prend celles du dossier _a-trier
+  node outil/reference.mjs decrire <reference/image.jpg> [--sujet "…"] [--composition "…"] [--style "…"] [--art "…"]
+        [--categorie style,composition,art-digital] [--pour storyboard,parallaxe,texte-video] [--lien https://…] [--relu]
+      écrit ou retouche le texte d'une image
+  node outil/reference.mjs grouper "<titre>" [reference/image.jpg…] [--categorie style] [--pour parallaxe] [--texte "…"] [--remplacer]
+      crée ou complète un groupe : des images et un texte qui vont ensemble (sans image, c'est un thème)
+  node outil/reference.mjs chercher [mots…] [--categorie …] [--pour …] [--source video|pinterest|…]
+      une ligne par image ou par groupe trouvé
+  node outil/reference.mjs groupes
   node outil/reference.mjs liste
   node outil/reference.mjs etat
       ce qui est installé, ce qui manque
@@ -477,11 +678,16 @@ Vidéos : ${VIDEOS}
 Dépôt  : ${DEPOT}`;
 
 async function main() {
-  const { values, positionals: [commande, cible] } = parseArgs({
+  const texte = { type: 'string' }, oui = { type: 'boolean' };
+  const { values, positionals: [commande, ...cibles] } = parseArgs({
     allowPositionals: true,
-    options: { nom: { type: 'string' }, pourquoi: { type: 'string' }, seuil: { type: 'string' }, port: { type: 'string' } },
+    options: { nom: texte, pourquoi: texte, seuil: texte, port: texte, source: texte, auteur: texte, sujet: texte, composition: texte, style: texte, art: texte,
+      categorie: texte, pour: texte, texte, lien: texte, relu: oui, remplacer: oui },
   });
+  const [cible, ...autres] = cibles;
   const dire = (l) => console.log(l);
+  const liste = (v) => v?.split(',').map((x) => x.trim()).filter(Boolean);
+  const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
   if (commande === 'ajouter') {
     const r = await ajouter(cible, { nom: values.nom, pourquoi: values.pourquoi, dire });
     dire(`\nRéférence prête : ${r.dossier}\n  fiche, transcript (${r.lignes} lignes), ${r.images.length} images gardées sur ${r.plans.length} découpées\n  vidéo : ${r.video}`);
@@ -489,6 +695,21 @@ async function main() {
     await decoupe(cible, { seuil: values.seuil === undefined ? undefined : Number(values.seuil), dire });
   } else if (commande === 'transcrire') {
     await transcrit(cible, { dire });
+  } else if (commande === 'importer') {
+    const r = await importer(cibles, { nom: values.nom, source: values.source, auteur: values.auteur });
+    dire(`${r.nom} : ${pluriel(r.images.length, 'image')} ajoutée${r.images.length > 1 ? 's' : ''} (${r.images.join(', ')})`);
+    for (const x of r.refusees) dire(`refusée : ${x.fichier} (${x.raison})`);
+  } else if (commande === 'decrire') {
+    decrire(cible, { sujet: values.sujet, composition: values.composition, style: values.style, art: values.art, lien: values.lien,
+      categories: liste(values.categorie), pour: liste(values.pour), relu: values.relu });
+    dire(`Texte écrit : ${cible}`);
+  } else if (commande === 'grouper') {
+    const g = grouper(cible, { categorie: values.categorie, pour: liste(values.pour), texte: values.texte, images: autres.length ? autres : undefined, remplacer: values.remplacer });
+    dire(`${g.nom} : ${pluriel(g.images.length, 'image')}`);
+  } else if (commande === 'chercher' || commande === 'groupes') {
+    const r = bibliotheque(commande === 'groupes' ? {} : { q: cibles.join(' '), categorie: values.categorie, pour: values.pour, source: values.source });
+    const lignes = [...(commande === 'groupes' ? [] : r.images.map((i) => `image\t${i.id}\t${i.sujet}`)), ...r.groupes.map((g) => `groupe\t${g.nom}\t${g.titre}\t${pluriel(g.images.length, 'image')}`)];
+    dire(lignes.join('\n') || 'Rien trouvé.');
   } else if (commande === 'liste') {
     for (const r of references()) dire(`${r.nom}\t${r.titre ?? ''}\t${r.auteur ?? ''}\t${r.url ?? ''}`);
   } else if (commande === 'etat') {

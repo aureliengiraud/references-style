@@ -1,7 +1,7 @@
 # Références de style
 
-Les vidéos YouTube et Instagram dont le style sert de référence pour Studio Vidéo.
-Dépôt privé : les vidéos appartiennent à leurs auteurs, on s'inspire d'un style, on ne republie rien.
+Les vidéos YouTube et Instagram, et les images (Pinterest, Midjourney, recherche d'un artiste), dont le style sert de
+référence pour Studio Vidéo. Dépôt privé : tout appartient à ses auteurs, on s'inspire d'un style, on ne republie rien.
 
 ## Ce qui est ici, ce qui n'y est pas
 
@@ -10,7 +10,10 @@ Dépôt privé : les vidéos appartiennent à leurs auteurs, on s'inspire d'un s
 | `references/<nom>/reference.json` : lien, auteur, plateforme, date, pourquoi | `C:\Users\Aurelien\Parallaxes\references\<nom>\video.mkv` |
 | `references/<nom>/transcript.md` | |
 | `references/<nom>/style.md` : la fiche de style | |
-| `references/<nom>/images/` : dix images clés au plus, en JPEG | |
+| `references/<nom>/images/` : dix images clés au plus pour une vidéo, en JPEG | |
+| `references/<nom>/textes.json` : le texte de chaque image (sujet, composition, style, art digital), ses catégories, ses usages | |
+| `references/<collection>/` : une collection d'images (`plateforme: "images"`), en JPEG de 720 de haut au plus | `...\references\<collection>\originaux\` : les images d'origine |
+| `groupes/<nom>.json` : un groupe, des images et un texte qui vont ensemble | `...\references\_a-trier\` : les images qui attendent d'être rangées |
 
 Le lien de `reference.json` permet de retélécharger la vidéo.
 
@@ -33,6 +36,24 @@ Ce que fait `ajouter` :
 5. Copie dix images au plus dans `images/`. Leur nom dit l'instant : `003m12s.jpg` est à 3 min 12 s.
 
 Reste à faire à la main ou par une IA : remplir `style.md`, puis commit et push.
+
+## La bibliothèque : images, textes, groupes
+
+Dans la page : **Bibliothèque** (chercher, filtrer, choisir des images, les regrouper), **Groupes** (rangés par
+catégorie), et la fiche d'une image (son texte en quatre parties, le prompt prêt à copier).
+
+    node outil/reference.mjs importer image1.png dossier/ --nom "Jamie Jones" --source web --auteur "Jamie Jones"
+    node outil/reference.mjs importer --nom "Brume" --source midjourney       (prend le dossier _a-trier et le vide)
+    node outil/reference.mjs decrire jamie-jones/halo.jpg --sujet "…" --composition "…" --style "…" --art "…" --categorie style --pour parallaxe
+    node outil/reference.mjs grouper "Contre-jour doré" jamie-jones/halo.jpg --categorie style --pour parallaxe --texte "…"
+    node outil/reference.mjs chercher contre-jour --pour parallaxe
+
+- Catégories : `style`, `composition`, `art-digital`. Usages : `storyboard`, `parallaxe`, `texte-video`.
+- Sources d'une collection : `pinterest`, `midjourney`, `web`, `fichier`. Les images d'une vidéo ont la source `video`.
+- Un groupe sans image est un thème : un texte rangé par catégorie et par usage.
+- Une image hérite de la catégorie et des usages de ses groupes ; la recherche ignore accents et majuscules.
+- L'outil ne va chercher aucune image en ligne et n'en génère aucune : la page ouvre la recherche dans le navigateur
+  (Google Images, Pinterest, ArtStation), Aurelien enregistre ce qui lui plaît dans `_a-trier`, l'outil range.
 
 ### À installer une fois sur le PC
 
@@ -59,9 +80,10 @@ L'outil lui-même n'a aucune dépendance : Node seul. La page n'écoute que ce P
 
 ## Garde-fou
 
-`node verifier.mjs` refuse une vidéo, un fichier de plus de 2 Mo et une référence sans lien.
+`node verifier.mjs` refuse une vidéo, un fichier de plus de 2 Mo et une vidéo de référence sans lien.
 Il tourne sur GitHub à chaque push. Pour qu'il tourne aussi avant chaque commit sur le PC, une fois par clone :
 
     git config core.hooksPath hooks
 
-Tests : `node --test test/verifier.test.mjs test/reference.test.mjs` (il faut ffmpeg ; rien n'est téléchargé, yt-dlp est joué par un faux).
+Tests : `node --test "test/*.test.mjs"` (il faut ffmpeg ; rien n'est téléchargé, yt-dlp est joué par un faux ; les tests
+dans le navigateur ne tournent que si Playwright est installé).

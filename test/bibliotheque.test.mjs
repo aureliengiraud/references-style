@@ -1,0 +1,381 @@
+// La bibliothèque : des images importées (collections), un texte par image, des groupes, la recherche.
+// Le vrai ffmpeg allège les images ; rien ne vient du réseau.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import * as outil from '../outil/reference.mjs';
+
+const ici = () => mkdtempSync(join(tmpdir(), 'bib-'));
+const MODELE = fileURLToPath(new URL('../references/_modele', import.meta.url));
+const AUJOURDHUI = new Date().toLocaleDateString('sv');
+const lire = (...chemin) => readFileSync(join(...chemin), 'utf8');
+const json = (...chemin) => JSON.parse(lire(...chemin));
+
+/** Un dépôt et un dossier d'images jetables. */
+function banc() {
+  const depot = ici();
+  cpSync(MODELE, join(depot, 'references/_modele'), { recursive: true });
+  return { depot, videos: join(ici(), 'references') };
+}
+
+/** Une image d'essai fabriquée par ffmpeg, dans le dossier donné (ou un dossier jetable). */
+function image(nom, { taille = '320x200', couleur = 'red', dir = ici() } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${couleur}:s=${taille}`, '-frames:v', '1', '-y', join(dir, nom)], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return join(dir, nom);
+}
+const hauteur = (fichier) => Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=height', '-of', 'csv=p=0', fichier], { encoding: 'utf8' }).stdout);
+
+test('importer : des images deviennent une collection, légères dans le dépôt, les originaux sur le PC', async () => {
+  const b = banc();
+  const r = await outil.importer([image('Halo Concept 01.png', { taille: '640x1080' }), image('désert.png')], { ...b, nom: 'Jamie Jones', source: 'web', auteur: 'Jamie Jones' });
+  assert.deepEqual(r, { nom: 'jamie-jones', images: ['desert.jpg', 'halo-concept-01.jpg'], refusees: [] });
+
+  const ref = join(b.depot, 'references/jamie-jones');
+  assert.deepEqual(json(ref, 'reference.json'), { plateforme: 'images', titre: 'Jamie Jones', auteur: 'Jamie Jones', source: 'web', ajoute_le: AUJOURDHUI, pourquoi: '' });
+  assert.deepEqual(readdirSync(join(ref, 'images')), ['desert.jpg', 'halo-concept-01.jpg']);
+  assert.deepEqual([...readFileSync(join(ref, 'images/desert.jpg')).subarray(0, 2)], [0xff, 0xd8]); // un JPEG
+  assert.equal(hauteur(join(ref, 'images/halo-concept-01.jpg')), 720); // 720 de haut au plus
+  assert.equal(hauteur(join(ref, 'images/desert.jpg')), 200); // une petite image n'est pas agrandie
+  assert.deepEqual(readdirSync(join(b.videos, 'jamie-jones/originaux')).sort(), ['Halo Concept 01.png', 'désert.png']);
+});
+
+test("importer : une deuxième fois, les images s'ajoutent ; un nom d'image déjà pris reçoit un numéro, la fiche ne bouge pas", async () => {
+  const b = banc();
+  await outil.importer([image('halo.png')], { ...b, nom: 'Jamie Jones', source: 'web' });
+  const fiche = join(b.depot, 'references/jamie-jones/reference.json');
+  writeFileSync(fiche, JSON.stringify({ ...json(fiche), pourquoi: 'Ses grandes formes' }));
+  const r = await outil.importer([image('halo.png', { couleur: 'blue' })], { ...b, nom: 'jamie jones', source: 'pinterest' });
+  assert.deepEqual(r.images, ['halo-2.jpg']);
+  assert.deepEqual(readdirSync(join(b.depot, 'references/jamie-jones/images')), ['halo-2.jpg', 'halo.jpg']);
+  assert.equal(json(fiche).pourquoi, 'Ses grandes formes');
+  assert.equal(json(fiche).source, 'web');
+});
+
+test('importer : sans chemin, les images du dossier « _a-trier » passent dans la collection et le dossier se vide', async () => {
+  const b = banc();
+  const aTrier = join(b.videos, '_a-trier');
+  image('brume 1.png', { dir: aTrier });
+  image('brume 2.jpg', { dir: aTrier });
+  writeFileSync(join(aTrier, 'notes.txt'), 'pas une image');
+  const r = await outil.importer([], { ...b, nom: 'Brume', source: 'midjourney' });
+  assert.deepEqual(r, { nom: 'brume', images: ['brume-1.jpg', 'brume-2.jpg'], refusees: [] });
+  assert.deepEqual(readdirSync(aTrier), ['notes.txt']);
+  assert.deepEqual(readdirSync(join(b.videos, 'brume/originaux')).sort(), ['brume 1.png', 'brume 2.jpg']);
+});
+
+test("importer : ce qui n'est pas une image est refusé sans arrêter les autres ; rien d'importable ne crée rien", async () => {
+  const b = banc();
+  const faux = join(ici(), 'faux.png');
+  writeFileSync(faux, 'du texte déguisé en image');
+  const texte = join(ici(), 'notes.txt');
+  writeFileSync(texte, 'x');
+  const r = await outil.importer([faux, texte, image('vraie.png')], { ...b, nom: 'Essai' });
+  assert.deepEqual(r.images, ['vraie.jpg']);
+  assert.deepEqual(r.refusees.map((x) => x.fichier), ['faux.png', 'notes.txt']);
+  assert.equal(json(b.depot, 'references/essai/reference.json').source, 'fichier');
+
+  await assert.rejects(outil.importer([faux], { ...b, nom: 'Vide' }), /Aucune image/);
+  assert.ok(!existsSync(join(b.depot, 'references/vide')));
+  await assert.rejects(outil.importer([], { ...b, nom: 'Vide' }), (e) => /Aucune image/.test(e.message) && e.geste.includes('_a-trier'));
+});
+
+test('importer : il faut un nom, une source connue, et pas le nom d\'une vidéo', async () => {
+  const b = banc();
+  const f = image('a.png');
+  await assert.rejects(outil.importer([f], b), /nom/i);
+  await assert.rejects(outil.importer([f], { ...b, nom: 'Essai', source: 'ailleurs' }), /Source inconnue/);
+  mkdirSync(join(b.depot, 'references/vox'), { recursive: true });
+  writeFileSync(join(b.depot, 'references/vox/reference.json'), JSON.stringify({ url: 'https://youtu.be/abc', plateforme: 'youtube' }));
+  await assert.rejects(outil.importer([f], { ...b, nom: 'Vox' }), /vidéo/);
+});
+
+/** Une collection de trois images, pour les essais de texte, de groupes et de recherche. */
+async function collection(b = banc()) {
+  await outil.importer([image('digue.png'), image('canal.png'), image('craie.png')], { ...b, nom: 'Essai', source: 'pinterest', auteur: 'Ana Lune' });
+  return b;
+}
+
+test("decrire : le texte d'une image en quatre parties, ses catégories et ses usages ; une retouche garde le reste", async () => {
+  const b = await collection();
+  const texte = { sujet: 'Un cycliste sur une digue', composition: 'Plan large, horizon bas', style: 'Lumière dorée', art: 'Photo, léger grain', categories: ['style', 'composition'], pour: ['parallaxe'], lien: 'https://exemple.fr/epingle/1' };
+  assert.deepEqual(outil.decrire('essai/digue.jpg', texte, b), { ...texte, relu: false });
+  assert.deepEqual(json(b.depot, 'references/essai/textes.json'), { 'digue.jpg': { ...texte, relu: false } });
+
+  const retouche = outil.decrire('essai/digue.jpg', { style: 'Contre-jour', relu: true }, b);
+  assert.deepEqual(retouche, { ...texte, style: 'Contre-jour', relu: true });
+  assert.deepEqual(outil.decrire('essai/canal.jpg', { sujet: 'Un canal' }, b), { sujet: 'Un canal', composition: '', style: '', art: '', categories: [], pour: [], lien: '', relu: false });
+  assert.deepEqual(Object.keys(json(b.depot, 'references/essai/textes.json')), ['digue.jpg', 'canal.jpg']);
+});
+
+test('decrire : une image inconnue, une catégorie ou un usage inconnus sont refusés', async () => {
+  const b = await collection();
+  assert.throws(() => outil.decrire('essai/absente.jpg', { sujet: 'x' }, b), /Image inconnue/);
+  assert.throws(() => outil.decrire('essai/../../etc.jpg', { sujet: 'x' }, b), /Image inconnue/);
+  assert.throws(() => outil.decrire('ailleurs/digue.jpg', { sujet: 'x' }, b), /Référence inconnue/);
+  assert.throws(() => outil.decrire('essai/digue.jpg', { categories: ['couleur'] }, b), /Catégorie inconnue : couleur/);
+  assert.throws(() => outil.decrire('essai/digue.jpg', { pour: ['affiche'] }, b), /Usage inconnu : affiche/);
+  assert.throws(() => outil.decrire('essai/digue.jpg', { lien: 'javascript:alert(1)' }, b), /Lien refusé/); // il sera cliquable dans la page
+  assert.ok(!existsSync(join(b.depot, 'references/essai/textes.json')));
+});
+
+test('grouper : un groupe relie des images et un texte ; le refaire complète sans rien perdre', async () => {
+  const b = await collection();
+  const groupe = { titre: 'Contre-jour doré', categorie: 'style', pour: ['parallaxe'], texte: 'Lumière basse, ombres longues.', images: ['essai/digue.jpg'] };
+  assert.deepEqual(outil.grouper('Contre-jour doré', groupe, b), { nom: 'contre-jour-dore', ...groupe });
+  assert.deepEqual(json(b.depot, 'groupes/contre-jour-dore.json'), groupe);
+
+  const complete = outil.grouper('Contre-jour doré', { images: ['essai/canal.jpg', 'essai/digue.jpg'] }, b);
+  assert.deepEqual(complete, { nom: 'contre-jour-dore', ...groupe, images: ['essai/digue.jpg', 'essai/canal.jpg'] });
+  const remplace = outil.grouper('Contre-jour doré', { images: ['essai/craie.jpg'], texte: 'Autre', remplacer: true }, b);
+  assert.deepEqual(remplace, { nom: 'contre-jour-dore', ...groupe, texte: 'Autre', images: ['essai/craie.jpg'] });
+  assert.deepEqual(outil.groupes(b.depot), [remplace]);
+});
+
+test("grouper : un groupe peut n'être qu'un texte (un thème) ; un titre vide, une image, une catégorie ou un usage inconnus sont refusés", async () => {
+  const b = await collection();
+  assert.deepEqual(outil.grouper('Lisibilité de la silhouette', { categorie: 'composition', pour: ['storyboard'], texte: "Elle se lit d'un coup d'œil." }, b),
+    { nom: 'lisibilite-de-la-silhouette', titre: 'Lisibilité de la silhouette', categorie: 'composition', pour: ['storyboard'], texte: "Elle se lit d'un coup d'œil.", images: [] });
+  assert.throws(() => outil.grouper('  ', {}, b), /titre/);
+  assert.throws(() => outil.grouper('X', { images: ['essai/absente.jpg'] }, b), /Image inconnue/);
+  assert.throws(() => outil.grouper('X', { categorie: 'couleur' }, b), /Catégorie inconnue/);
+  assert.throws(() => outil.grouper('X', { pour: ['affiche'] }, b), /Usage inconnu/);
+  assert.ok(!existsSync(join(b.depot, 'groupes/x.json')));
+});
+
+test('retirerGroupe : le groupe disparaît, ses images restent', async () => {
+  const b = await collection();
+  outil.grouper('Brume', { images: ['essai/digue.jpg'] }, b);
+  outil.retirerGroupe('brume', b);
+  assert.deepEqual(outil.groupes(b.depot), []);
+  assert.ok(existsSync(join(b.depot, 'references/essai/images/digue.jpg')));
+  assert.throws(() => outil.retirerGroupe('brume', b), /Groupe inconnu/);
+  assert.throws(() => outil.retirerGroupe('../references/essai/reference', b), /Groupe inconnu/);
+});
+
+test('bibliotheque : la recherche ignore accents et majuscules, et croise catégorie, usage, source, groupe', async () => {
+  const b = await collection();
+  mkdirSync(join(b.depot, 'references/vox/images'), { recursive: true });
+  writeFileSync(join(b.depot, 'references/vox/reference.json'), JSON.stringify({ url: 'https://youtu.be/abc', plateforme: 'youtube', titre: 'Comment les cartes mentent', auteur: 'Vox' }));
+  writeFileSync(join(b.depot, 'references/vox/images/000m02s.jpg'), 'x');
+  outil.decrire('essai/digue.jpg', { sujet: 'Un cycliste sur une digue', style: 'Lumière dorée', categories: ['style'], pour: ['parallaxe'] }, b);
+  outil.decrire('essai/craie.jpg', { sujet: 'Titre écrit à la craie', art: 'Lettres dessinées à la main', categories: ['art-digital'], pour: ['texte-video'] }, b);
+  outil.grouper('Contre-jour doré', { categorie: 'style', pour: ['parallaxe'], texte: 'Lumière basse.', images: ['essai/digue.jpg', 'essai/canal.jpg'] }, b);
+  outil.grouper('Lisibilité', { categorie: 'composition', pour: ['storyboard'], texte: "Une silhouette qui se lit d'un coup d'œil." }, b);
+  const images = (filtres) => outil.bibliotheque(filtres, b).images.map((i) => i.id);
+  const groupes = (filtres) => outil.bibliotheque(filtres, b).groupes.map((g) => g.nom);
+
+  const tout = outil.bibliotheque({}, b);
+  assert.deepEqual(tout.images.map((i) => i.id), ['essai/canal.jpg', 'essai/craie.jpg', 'essai/digue.jpg', 'vox/000m02s.jpg']);
+  assert.deepEqual(tout.groupes.map((g) => g.nom), ['contre-jour-dore', 'lisibilite']);
+  assert.deepEqual(tout.images[2], {
+    id: 'essai/digue.jpg', ref: 'essai', fichier: 'digue.jpg', titre: 'Essai', auteur: 'Ana Lune', source: 'pinterest',
+    sujet: 'Un cycliste sur une digue', composition: '', style: 'Lumière dorée', art: '', categories: ['style'], pour: ['parallaxe'], lien: '', relu: false, groupes: ['contre-jour-dore'],
+  });
+  assert.equal(tout.images[3].source, 'video');
+
+  assert.deepEqual(images({ q: 'DOREE cycliste' }), ['essai/digue.jpg']); // tous les mots, sans accent ni majuscule
+  assert.deepEqual(images({ q: 'contre-jour' }), ['essai/canal.jpg', 'essai/digue.jpg']); // le titre de son groupe compte
+  assert.deepEqual(images({ q: 'cartes' }), ['vox/000m02s.jpg']); // le titre de la référence aussi
+  assert.deepEqual(images({ q: 'ana lune craie' }), ['essai/craie.jpg']); // et l'auteur
+  assert.deepEqual(groupes({ q: 'silhouette' }), ['lisibilite']);
+  assert.deepEqual(images({ categorie: 'art-digital' }), ['essai/craie.jpg']);
+  assert.deepEqual(images({ categorie: 'style' }), ['essai/canal.jpg', 'essai/digue.jpg']); // canal hérite de son groupe
+  assert.deepEqual(groupes({ categorie: 'style' }), ['contre-jour-dore']);
+  assert.deepEqual(images({ pour: 'texte-video' }), ['essai/craie.jpg']);
+  assert.deepEqual(images({ pour: 'parallaxe' }), ['essai/canal.jpg', 'essai/digue.jpg']);
+  assert.deepEqual(groupes({ pour: 'storyboard' }), ['lisibilite']);
+  assert.deepEqual(images({ source: 'video' }), ['vox/000m02s.jpg']);
+  assert.deepEqual(images({ source: 'pinterest', q: 'craie' }), ['essai/craie.jpg']);
+  assert.deepEqual(images({ groupe: 'contre-jour-dore' }), ['essai/canal.jpg', 'essai/digue.jpg']);
+  assert.deepEqual(groupes({ groupe: 'contre-jour-dore' }), ['contre-jour-dore']);
+  assert.deepEqual(images({ ref: 'vox' }), ['vox/000m02s.jpg']);
+  assert.deepEqual(images({ q: 'cycliste', categorie: 'composition' }), []);
+});
+
+// La commande, lancée comme le fera Aurelien ou une IA : node outil/reference.mjs <commande>.
+const OUTIL = fileURLToPath(new URL('../outil/reference.mjs', import.meta.url));
+const commande = (b, ...args) => spawnSync('node', [OUTIL, ...args], { encoding: 'utf8', env: { ...process.env, REFERENCES_DEPOT: b.depot, REFERENCES_VIDEOS: b.videos } });
+
+test("commandes « importer », « decrire », « grouper » : puis « chercher » retrouve l'image et le groupe en deux lignes", () => {
+  const b = banc();
+  let r = commande(b, 'importer', image('digue.png'), image('canal.png'), '--nom', 'Jamie Jones', '--source', 'web', '--auteur', 'Jamie Jones');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^jamie-jones : 2 images ajoutées \(canal\.jpg, digue\.jpg\)\n$/);
+  assert.equal(json(b.depot, 'references/jamie-jones/reference.json').auteur, 'Jamie Jones');
+
+  r = commande(b, 'decrire', 'jamie-jones/digue.jpg', '--sujet', 'Un cycliste sur une digue', '--style', 'Lumière dorée', '--categorie', 'style,composition', '--pour', 'parallaxe', '--relu');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(json(b.depot, 'references/jamie-jones/textes.json')['digue.jpg'],
+    { sujet: 'Un cycliste sur une digue', composition: '', style: 'Lumière dorée', art: '', categories: ['style', 'composition'], pour: ['parallaxe'], lien: '', relu: true });
+
+  r = commande(b, 'grouper', 'Contre-jour doré', 'jamie-jones/digue.jpg', 'jamie-jones/canal.jpg', '--categorie', 'style', '--pour', 'parallaxe', '--texte', 'Lumière basse.');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'contre-jour-dore : 2 images\n');
+  assert.equal(json(b.depot, 'groupes/contre-jour-dore.json').texte, 'Lumière basse.');
+
+  assert.equal(commande(b, 'chercher', 'dore', '--pour', 'parallaxe').stdout,
+    'image\tjamie-jones/canal.jpg\t\nimage\tjamie-jones/digue.jpg\tUn cycliste sur une digue\ngroupe\tcontre-jour-dore\tContre-jour doré\t2 images\n');
+  assert.equal(commande(b, 'chercher', 'cycliste', '--categorie', 'composition').stdout, 'image\tjamie-jones/digue.jpg\tUn cycliste sur une digue\n');
+  assert.equal(commande(b, 'chercher', 'licorne').stdout, 'Rien trouvé.\n');
+  assert.equal(commande(b, 'groupes').stdout, 'groupe\tcontre-jour-dore\tContre-jour doré\t2 images\n');
+});
+
+test('commandes : une image inconnue sort en erreur avec le geste ; le mode d\'emploi cite les nouvelles commandes', () => {
+  const b = banc();
+  const r = commande(b, 'decrire', 'ailleurs/absente.jpg', '--sujet', 'x');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Référence inconnue/);
+  const aide = commande(b).stdout;
+  for (const mot of ['importer', 'decrire', 'grouper', 'groupes', 'chercher', '_a-trier']) assert.ok(aide.includes(mot), mot);
+});
+
+// La page locale : les mêmes fonctions, appelées par le navigateur.
+async function page(t, b) {
+  const s = outil.serveur(b);
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const appel = async (methode, chemin, corps) => {
+    const r = await fetch(url + chemin, { method: methode, headers: { 'content-type': 'application/json' }, body: methode === 'GET' ? undefined : JSON.stringify(corps ?? {}) });
+    return { statut: r.status, corps: await r.json() };
+  };
+  return { url, appel };
+}
+
+test('page : une image se décrit, des images se regroupent, la bibliothèque se cherche, un groupe se retire', async (t) => {
+  const b = await collection();
+  const { url, appel } = await page(t, b);
+  let r = await appel('PUT', '/api/textes/essai/digue.jpg', { sujet: 'Un cycliste sur une digue', categories: ['style'], pour: ['parallaxe'], relu: true });
+  assert.equal(r.statut, 200);
+  assert.equal(json(b.depot, 'references/essai/textes.json')['digue.jpg'].sujet, 'Un cycliste sur une digue');
+  assert.equal(r.corps.relu, true);
+
+  r = await appel('POST', '/api/groupes', { titre: 'Contre-jour doré', categorie: 'style', images: ['essai/digue.jpg', 'essai/canal.jpg'] });
+  assert.equal(r.statut, 200);
+  assert.equal(r.corps.nom, 'contre-jour-dore');
+
+  assert.deepEqual((await appel('GET', '/api/groupes')).corps.map((g) => [g.nom, g.titre, g.images.length]), [['contre-jour-dore', 'Contre-jour doré', 2]]);
+  r = await appel('GET', '/api/bibliotheque?q=cycliste&categorie=style');
+  assert.deepEqual(r.corps.images.map((i) => i.id), ['essai/digue.jpg']);
+  r = await appel('GET', '/api/bibliotheque?groupe=contre-jour-dore');
+  assert.deepEqual([r.corps.images.map((i) => i.id), r.corps.groupes.map((g) => g.nom)], [['essai/canal.jpg', 'essai/digue.jpg'], ['contre-jour-dore']]);
+
+  // Corriger un groupe : sa liste d'images devient exactement celle donnée.
+  r = await appel('PUT', '/api/groupes/contre-jour-dore', { texte: 'Lumière basse.', pour: ['parallaxe'], images: ['essai/digue.jpg'] });
+  assert.deepEqual([r.corps.titre, r.corps.texte, r.corps.images], ['Contre-jour doré', 'Lumière basse.', ['essai/digue.jpg']]);
+  assert.equal((await appel('DELETE', '/api/groupes/contre-jour-dore')).statut, 200);
+  assert.deepEqual((await appel('GET', '/api/bibliotheque')).corps.groupes, []);
+
+  const img = await fetch(`${url}/image/essai/digue.jpg`); // une image importée se montre comme une image de vidéo
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual([...new Uint8Array(await img.arrayBuffer()).subarray(0, 2)], [0xff, 0xd8]);
+});
+
+test('page : importer le dossier « _a-trier » crée la collection, que la liste des références montre', async (t) => {
+  const b = banc();
+  image('brume 1.png', { dir: join(b.videos, '_a-trier') });
+  const { appel } = await page(t, b);
+  assert.deepEqual((await appel('GET', '/api/import')).corps, { dossier: join(b.videos, '_a-trier'), attente: 1 }); // ce qui attend d'être rangé
+  let r = await appel('POST', '/api/import', { nom: 'Brume', source: 'midjourney', auteur: 'Moi' });
+  assert.deepEqual([r.statut, r.corps], [200, { nom: 'brume', images: ['brume-1.jpg'], refusees: [] }]);
+  r = await appel('GET', '/api/references');
+  assert.deepEqual(r.corps.map((x) => [x.nom, x.plateforme, x.auteur, x.images, x.video]), [['brume', 'images', 'Moi', ['brume-1.jpg'], false]]);
+  r = await appel('POST', '/api/import', { nom: 'Brume' });
+  assert.equal(r.statut, 400);
+  assert.match(r.corps.erreur, /Aucune image/);
+  assert.match(r.corps.geste, /_a-trier/);
+});
+
+test('page : les routes de la bibliothèque refusent les chemins tordus et les inconnus', async (t) => {
+  const b = await collection();
+  const { url, appel } = await page(t, b);
+  assert.equal((await appel('PUT', '/api/textes/essai/..%2F..%2Fx.jpg', { sujet: 'x' })).statut, 404);
+  assert.equal((await appel('PUT', '/api/textes/essai/absente.jpg', { sujet: 'x' })).statut, 404);
+  assert.equal((await appel('PUT', '/api/textes/essai/digue.jpg', { categories: ['couleur'] })).statut, 400);
+  assert.equal((await appel('PUT', '/api/groupes/inconnu', { texte: 'x' })).statut, 404);
+  assert.equal((await appel('DELETE', '/api/groupes/..%2Freferences%2Fessai%2Freference')).statut, 404);
+  assert.equal((await appel('POST', '/api/groupes', { titre: 'X', images: ['essai/..%2Fx.jpg'] })).statut, 404);
+  assert.equal((await fetch(`${url}/image/essai/..%2Freference.json`)).status, 404);
+  assert.ok(existsSync(join(b.depot, 'references/essai/reference.json')));
+});
+
+// La page dans un vrai navigateur (Playwright, s'il est installé sur la machine ; sinon ce test saute).
+const playwright = (() => { try { return createRequire(import.meta.url)('playwright'); } catch { return null; } })();
+
+test("page dans le navigateur : ranger les images d'un artiste, décrire une image, chercher, regrouper, corriger le groupe", { skip: !playwright }, async (t) => {
+  const b = await collection();
+  image('brume 1.png', { dir: join(b.videos, '_a-trier') });
+  const { url } = await page(t, b);
+  const navigateur = await playwright.chromium.launch();
+  t.after(() => navigateur.close());
+  const p = await navigateur.newPage();
+  const erreurs = [];
+  p.on('pageerror', (e) => erreurs.push(e.message));
+  await p.goto(url);
+
+  // Accueil : un nom d'artiste ouvre la recherche d'images ailleurs, puis le dossier à trier devient sa collection.
+  await p.getByLabel("Nom de la collection ou de l'artiste").fill('Jamie Jones');
+  assert.match(await p.getByRole('link', { name: 'Google Images' }).getAttribute('href'), /^https:\/\/www\.google\.com\/search\?.*q=Jamie(\+|%20)Jones/);
+  await p.getByText('1 image attend dans').waitFor();
+  await p.getByLabel('Elles viennent de').selectOption('web');
+  await p.getByRole('button', { name: 'Ranger les images du dossier à trier' }).click();
+  await p.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
+  await p.getByText('1 image · 0 groupe').waitFor();
+  assert.deepEqual([json(b.depot, 'references/jamie-jones/reference.json').source, readdirSync(join(b.depot, 'references/jamie-jones/images'))], ['web', ['brume-1.jpg']]);
+
+  // Une image : son texte en quatre parties, ses catégories, ses usages, et le prompt prêt à copier.
+  await p.getByRole('link', { name: 'Bibliothèque' }).click();
+  await p.getByText('4 images · 0 groupe').waitFor();
+  await p.getByRole('link', { name: 'Ouvrir essai/digue.jpg' }).click();
+  await p.getByRole('textbox', { name: 'Sujet' }).fill('Un cycliste sur une digue');
+  await p.getByRole('textbox', { name: 'Style' }).fill('Lumière dorée');
+  await p.getByRole('group', { name: 'Catégorie' }).getByLabel('Style').check();
+  await p.getByRole('group', { name: 'Pour quoi' }).getByLabel('Parallaxe').check();
+  await p.getByLabel('Relu par moi').check();
+  assert.equal(await p.locator('#prompt').innerText(), 'Un cycliste sur une digue. Lumière dorée.');
+  await p.getByLabel('Format du prompt').selectOption('midjourney');
+  assert.equal(await p.locator('#prompt').innerText(), 'Un cycliste sur une digue, Lumière dorée');
+  await p.getByRole('button', { name: 'Enregistrer le texte' }).click();
+  await p.getByText('Texte enregistré').waitFor();
+  assert.deepEqual(json(b.depot, 'references/essai/textes.json')['digue.jpg'],
+    { sujet: 'Un cycliste sur une digue', composition: '', style: 'Lumière dorée', art: '', categories: ['style'], pour: ['parallaxe'], lien: '', relu: true });
+
+  // Chercher sans accent, filtrer par source, choisir deux images, les regrouper.
+  await p.getByRole('link', { name: 'Bibliothèque' }).click();
+  await p.getByLabel('Chercher').fill('doree');
+  await p.getByText('1 image · 0 groupe').waitFor();
+  await p.getByLabel('Chercher').fill('');
+  await p.getByLabel('Source').selectOption('pinterest');
+  await p.getByText('3 images · 0 groupe').waitFor();
+  await p.getByRole('checkbox', { name: 'Choisir essai/digue.jpg' }).check();
+  await p.getByRole('checkbox', { name: 'Choisir essai/canal.jpg' }).check();
+  await p.getByLabel('Titre du groupe').fill('Contre-jour doré');
+  await p.getByRole('button', { name: 'Regrouper' }).click();
+  await p.getByText('Groupe « Contre-jour doré » : 2 images').waitFor();
+  assert.deepEqual(json(b.depot, 'groupes/contre-jour-dore.json').images, ['essai/digue.jpg', 'essai/canal.jpg']);
+
+  // Le groupe : son texte, sa catégorie, son usage ; puis une image en sort.
+  await p.getByRole('link', { name: 'Groupes' }).click();
+  await p.getByRole('heading', { name: 'Groupes' }).waitFor(); // la vue a changé : la carte cliquée est bien celle des groupes
+  await p.getByRole('link', { name: /Contre-jour doré/ }).click();
+  await p.getByText('2 images · 1 groupe').waitFor();
+  await p.getByLabel('Texte du groupe').fill('Lumière basse, ombres longues.');
+  await p.getByLabel('Catégorie du groupe').selectOption('style');
+  await p.getByRole('group', { name: 'Le groupe sert pour' }).getByLabel('Parallaxe').check();
+  await p.getByRole('button', { name: 'Enregistrer le groupe' }).click();
+  await p.getByText('Groupe enregistré').waitFor();
+  assert.deepEqual(json(b.depot, 'groupes/contre-jour-dore.json'),
+    { titre: 'Contre-jour doré', categorie: 'style', pour: ['parallaxe'], texte: 'Lumière basse, ombres longues.', images: ['essai/digue.jpg', 'essai/canal.jpg'] });
+  await p.getByRole('checkbox', { name: 'Choisir essai/canal.jpg' }).check();
+  await p.getByRole('button', { name: 'Retirer du groupe' }).click();
+  await p.getByText('1 image · 1 groupe').waitFor();
+  assert.deepEqual(json(b.depot, 'groupes/contre-jour-dore.json').images, ['essai/digue.jpg']);
+  assert.deepEqual(erreurs, []);
+});

@@ -1,4 +1,4 @@
-// Garde-fou du dépôt : aucune vidéo, aucun fichier de plus de 2 Mo, une fiche avec son lien par référence.
+// Garde-fou du dépôt : aucune vidéo, aucun fichier de plus de 2 Mo, une fiche par référence (avec son lien si c'est une vidéo).
 // Lancé avant chaque commit (hooks/pre-commit) et sur GitHub. Ne regarde que ce que Git suit.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
@@ -18,7 +18,9 @@ for (const nom of references) {
   const fiche = `references/${nom}/reference.json`;
   if (!suivis.includes(fiche)) { erreurs.push(`${nom} : il manque reference.json.`); continue; }
   try {
-    if (!/^https?:\/\//.test(JSON.parse(readFileSync(fiche, 'utf8')).url ?? '')) erreurs.push(`${nom} : reference.json n'a pas de lien (url).`);
+    const { url, plateforme } = JSON.parse(readFileSync(fiche, 'utf8'));
+    // Une collection d'images n'a pas de lien : ses images ne viennent pas d'une vidéo.
+    if (plateforme !== 'images' && !/^https?:\/\//.test(url ?? '')) erreurs.push(`${nom} : reference.json n'a pas de lien (url).`);
   } catch (e) {
     erreurs.push(`${nom} : reference.json est illisible (${e.message}).`);
   }

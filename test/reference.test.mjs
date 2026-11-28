@@ -397,6 +397,8 @@ const playwright = (() => { try { return createRequire(import.meta.url)('playwri
 
 test('page dans le navigateur : coller un lien, lire, capturer une image, choisir, enregistrer', { skip: UNIX.skip || !playwright }, async (t) => {
   const b = banc({ FAUX_FILM: film(TROIS_PLANS, { video: 'libvpx', audio: 'libopus' }) }); // des codecs que Chromium sait lire
+  const ouverts = [];
+  b.ouvrir = (dossier) => ouverts.push(dossier) > 0;
   const { url } = await page(t, b, { vide: true });
   const navigateur = await playwright.chromium.launch();
   t.after(() => navigateur.close());
@@ -414,6 +416,11 @@ test('page dans le navigateur : coller un lien, lire, capturer une image, choisi
   const cases = p.getByRole('checkbox', { name: /^Garder l'image/ });
   await p.getByText('3 images gardées sur 10').waitFor();
   assert.equal(await cases.count(), 3);
+
+  // La vidéo est sur le PC : un bouton ouvre son dossier.
+  await p.getByRole('button', { name: 'Ouvrir le dossier', exact: true }).click();
+  await p.getByText(`Dossier ouvert : ${join(b.videos, NOM)}`).waitFor();
+  assert.deepEqual(ouverts, [join(b.videos, NOM)]);
 
   // Cliquer une image amène le lecteur à sa seconde ; capturer ajoute l'image que le lecteur montre.
   await p.getByRole('button', { name: 'Aller à 0:04' }).click();
@@ -440,4 +447,9 @@ test("un seuil de découpage qui n'est pas un nombre est refusé avant de lancer
 test("sous Windows la page s'ouvre dans sa propre fenêtre, comme une application ; ailleurs rien n'est lancé", () => {
   assert.deepEqual(outil.fenetre('http://127.0.0.1:5199', 'win32'), ['cmd', ['/c', 'start', '', 'msedge', '--app=http://127.0.0.1:5199']]);
   assert.equal(outil.fenetre('http://127.0.0.1:5199', 'linux'), null);
+});
+
+test("sous Windows un dossier s'ouvre dans l'Explorateur ; ailleurs rien n'est lancé", () => {
+  assert.deepEqual(outil.explorateur('C:\\Users\\x\\Parallaxes\\references\\vox', 'win32'), ['explorer.exe', ['C:\\Users\\x\\Parallaxes\\references\\vox']]);
+  assert.equal(outil.explorateur('/tmp/vox', 'linux'), null);
 });

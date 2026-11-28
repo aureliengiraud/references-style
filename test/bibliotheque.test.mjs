@@ -309,10 +309,31 @@ test('page : les routes de la bibliothèque refusent les chemins tordus et les i
 // La page dans un vrai navigateur (Playwright, s'il est installé sur la machine ; sinon ce test saute).
 const playwright = (() => { try { return createRequire(import.meta.url)('playwright'); } catch { return null; } })();
 
+test('page : « ouvrir le dossier » ouvre le dossier d\'une référence ou le dossier à trier, jamais un chemin venu du navigateur', async (t) => {
+  const b = await collection();
+  mkdirSync(join(b.depot, 'references/ailleurs'));
+  writeFileSync(join(b.depot, 'references/ailleurs/reference.json'), '{"plateforme":"images","titre":"Ailleurs"}');
+  const ouverts = [];
+  let reussit = true;
+  const { appel } = await page(t, { ...b, ouvrir: (dossier) => { ouverts.push(dossier); return reussit; } });
+
+  assert.deepEqual(await appel('POST', '/api/dossier', { nom: 'essai' }), { statut: 200, corps: { dossier: join(b.videos, 'essai'), ouvert: true } });
+  assert.ok(!existsSync(join(b.videos, '_a-trier')));
+  reussit = false; // pas d'Explorateur sur ce système : la page reçoit quand même le chemin
+  assert.deepEqual(await appel('POST', '/api/dossier', { chemin: 'C:\\Windows' }), { statut: 200, corps: { dossier: join(b.videos, '_a-trier'), ouvert: false } });
+  assert.ok(existsSync(join(b.videos, '_a-trier'))); // créé pour y déposer des images
+  assert.deepEqual(ouverts, [join(b.videos, 'essai'), join(b.videos, '_a-trier')]);
+
+  // Un nom tordu, inconnu, ou une référence dont le dossier n'est pas sur ce PC : rien ne s'ouvre.
+  for (const nom of ['..', '../essai', 'absente', 'C:\\Windows', '', 0, ['essai'], 'ailleurs']) assert.equal((await appel('POST', '/api/dossier', { nom })).statut, 404, JSON.stringify(nom));
+  assert.match((await appel('POST', '/api/dossier', { nom: 'ailleurs' })).corps.erreur, /n'est pas sur ce PC/);
+  assert.equal(ouverts.length, 2);
+});
+
 test("page dans le navigateur : ranger les images d'un artiste, décrire une image, chercher, regrouper, corriger le groupe", { skip: !playwright }, async (t) => {
   const b = await collection();
   image('brume 1.png', { dir: join(b.videos, '_a-trier') });
-  const { url } = await page(t, b);
+  const { url } = await page(t, { ...b, ouvrir: () => false }); // comme sur un système sans Explorateur
   const navigateur = await playwright.chromium.launch();
   t.after(() => navigateur.close());
   const p = await navigateur.newPage();
@@ -324,6 +345,8 @@ test("page dans le navigateur : ranger les images d'un artiste, décrire une ima
   await p.getByLabel("Nom de la collection ou de l'artiste").fill('Jamie Jones');
   assert.match(await p.getByRole('link', { name: 'Google Images' }).getAttribute('href'), /^https:\/\/www\.google\.com\/search\?.*q=Jamie(\+|%20)Jones/);
   await p.getByText('1 image attend dans').waitFor();
+  await p.getByRole('button', { name: 'Ouvrir le dossier à trier' }).click();
+  await p.getByText(`Le dossier est ici : ${join(b.videos, '_a-trier')}`).waitFor();
   await p.getByLabel('Elles viennent de').selectOption('web');
   await p.getByRole('button', { name: 'Ranger les images du dossier à trier' }).click();
   await p.getByRole('heading', { name: 'Bibliothèque' }).waitFor();

@@ -20,7 +20,8 @@ Le lien de `reference.json` permet de retélécharger la vidéo.
 ## Ajouter une référence
 
 Le plus simple : double-cliquer `ouvrir-la-page.cmd`. La page s'ouvre dans le navigateur : coller un lien, attendre,
-puis lire la vidéo, capturer ou décocher des images, enregistrer.
+puis lire la vidéo, capturer ou décocher des images, enregistrer. Sous Windows, « Ouvrir le dossier » montre dans
+l'Explorateur le dossier de la vidéo sur le PC, et « Ouvrir le dossier à trier » celui où déposer des images.
 
 La même chose en ligne de commande (c'est ce qu'une IA lance, voir `.claude/skills/reference-style/SKILL.md`) :
 

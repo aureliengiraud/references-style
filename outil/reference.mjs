@@ -521,7 +521,7 @@ function envoyer(req, res, chemin, type) {
  * À lancer sur 127.0.0.1 seulement. Elle refuse ce qui vient d'un autre site : un autre nom d'hôte (DNS rebinding),
  * une autre origine, ou une écriture qui n'est pas du JSON (un formulaire d'un autre site ne peut pas en envoyer).
  */
-export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
+export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = ouvrirDossier } = {}) {
   const ou = { depot, videos, outils };
   const fiche = (nom) => {
     const ref = dossier(depot, nom);
@@ -603,6 +603,13 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
     } else if (groupe && req.method === 'DELETE' && nom) {
       retirerGroupe(nom, ou);
       return json({});
+    } else if (a === 'api' && b === 'dossier' && req.method === 'POST' && !nom) {
+      // Le dossier s'ouvre sur le PC. Son chemin se déduit d'un nom de référence vérifié, ou c'est le dossier à trier : aucun chemin ne vient du navigateur.
+      const { nom: voulu } = await corps(req);
+      const dir = join(videos, voulu == null ? '_a-trier' : basename(dossier(depot, voulu)));
+      if (voulu == null) mkdirSync(dir, { recursive: true });
+      else if (!existsSync(dir)) throw new Souci(`Ce dossier n'est pas sur ce PC : ${dir}`, '', 404);
+      return json({ dossier: dir, ouvert: !!ouvrir(dir) });
     } else if (a === 'api' && b === 'import' && req.method === 'POST' && !nom) {
       // La page n'importe que le dossier à trier du PC : aucun chemin ne vient du navigateur.
       const { nom: collection, source, auteur } = await corps(req);
@@ -648,6 +655,16 @@ export async function etat({ videos = VIDEOS, outils = {} } = {}) {
 /** De quoi ouvrir la page dans sa propre fenêtre, sans barre d'adresse, comme une application : Edge, livré avec Windows, en mode « app ». */
 export function fenetre(url, plateforme = process.platform) {
   return plateforme === 'win32' ? ['cmd', ['/c', 'start', '', 'msedge', `--app=${url}`]] : null;
+}
+
+/** De quoi ouvrir un dossier du PC : l'Explorateur de Windows. Ailleurs rien n'est lancé, la page montre le chemin. */
+export function explorateur(dossier, plateforme = process.platform) {
+  return plateforme === 'win32' ? ['explorer.exe', [dossier]] : null;
+}
+function ouvrirDossier(dossier) {
+  const [programme, args] = explorateur(dossier) ?? [];
+  if (programme) spawn(programme, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  return !!programme;
 }
 
 const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devient une fiche, un transcript et des images.

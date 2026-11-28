@@ -101,7 +101,7 @@
       <label>Elles viennent de <select id="source-collection"></select></label>
       <button class="fort">Ranger les images du dossier à trier</button>
       <p id="chercher-artiste" class="doux" hidden>Chercher ses images : <a id="lien-google" target="_blank" rel="noreferrer">Google Images</a> · <a id="lien-pinterest" target="_blank" rel="noreferrer">Pinterest</a> · <a id="lien-artstation" target="_blank" rel="noreferrer">ArtStation</a>. Enregistre celles qui te plaisent dans le dossier à trier, puis range-les.</p>
-      <p id="attente" class="doux"></p>
+      <p class="doux"><span id="attente"></span> <button type="button" id="ouvrir-a-trier">Ouvrir le dossier à trier</button></p>
       <p id="message-collection" role="status"></p>
     </form>
     <ul id="etat"></ul>
@@ -117,7 +117,7 @@
       <div>
         <video controls preload="metadata"></video>
         <p id="sans-video" class="doux" hidden>La vidéo n'est pas sur ce PC : seules les images gardées dans le dépôt sont montrées.</p>
-        <div><button id="capturer">Capturer cette image</button></div>
+        <div><button id="capturer">Capturer cette image</button> <button id="ouvrir-dossier">Ouvrir le dossier</button></div>
         <label>Ce que j'aime dans ce style <textarea id="pourquoi" rows="3"></textarea></label>
       </div>
       <div>
@@ -283,7 +283,7 @@ function montrer(nouvelle) {
   $('#meta').replaceChildren([fiche.auteur, fiche.plateforme, fiche.duree && minute(fiche.duree)].filter(Boolean).join(' · '), ' · ', el('a', { href: fiche.url, target: '_blank', rel: 'noreferrer' }, 'ouvrir la vidéo en ligne'));
   $('#pourquoi').value = fiche.pourquoi ?? '';
   $('#vers-images').href = `#/bibliotheque?ref=${fiche.nom}`;
-  video.hidden = $('#capturer').hidden = !fiche.video;
+  video.hidden = $('#capturer').hidden = $('#ouvrir-dossier').hidden = !fiche.video;
   $('#sans-video').hidden = fiche.video;
   if (fiche.video && !video.src.endsWith(`/video/${fiche.nom}`)) video.src = `/video/${fiche.nom}`;
   // Le transcript : le titre et le lien du fichier sautent ; « **3:00** texte » devient un bouton minute et son texte.
@@ -484,9 +484,13 @@ $('#nom-collection').oninput = () => {
   $('#lien-pinterest').href = `https://www.pinterest.com/search/pins/?q=${q}`;
   $('#lien-artstation').href = `https://www.artstation.com/search?sort_by=relevance&query=${q}`;
 };
+const direCollection = (texte) => { $('#message-collection').textContent = texte; };
+// Le dossier s'ouvre sur le PC (l'Explorateur de Windows) ; sans nom, c'est le dossier à trier. Ailleurs, la page dit où il est.
+const ouvrirDossier = async (nom) => { const r = await api('POST', '/api/dossier', { nom }); return `${r.ouvert ? 'Dossier ouvert' : 'Le dossier est ici'} : ${r.dossier}`; };
+$('#ouvrir-a-trier').onclick = () => essayer(direCollection, () => ouvrirDossier());
+$('#ouvrir-dossier').onclick = () => essayer(dire, () => ouvrirDossier(fiche.nom));
 $('#collection').onsubmit = async (evenement) => {
   evenement.preventDefault();
-  const direCollection = (texte) => { $('#message-collection').textContent = texte; };
   await essayer(direCollection, async () => {
     const r = await api('POST', '/api/import', { nom: $('#nom-collection').value, source: $('#source-collection').value });
     $('#collection').reset();

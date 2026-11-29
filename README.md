@@ -62,6 +62,12 @@ catégorie), et la fiche d'une image (son texte en quatre parties, le prompt pr�
   « Copier l'image » puis Ctrl+V. En ligne de commande, `importer https://…/image.jpg --nom …`. L'adresse devient le
   lien d'origine de l'image. L'outil ne cherche rien lui-même : il ne télécharge que l'image désignée (jpg, png ou
   webp, 30 Mo au plus).
+- Un tableau Pinterest se lie à une référence : `lier <nom> https://www.pinterest.com/<compte>/<tableau>/` (ou, dans
+  la fiche, « Lier le tableau »). Ensuite `synchroniser [nom…]` (dans la fiche : « Prendre les nouvelles épingles »)
+  ne prend que les images pas encore prises. Leur numéro reste noté dans `pinterest.json` : une image retirée ne
+  revient pas. C'est [gallery-dl](https://github.com/mikf/gallery-dl) qui lit le tableau (`winget install
+  mikf.gallery-dl`), sans connexion : le tableau doit être public. À savoir : les conditions de Pinterest n'autorisent
+  pas la collecte automatique sans son accord ; c'est un usage privé, à la demande, sur ses propres tableaux.
 - `retirer` ôte une image du dépôt, de ses textes et des groupes ; l'original reste sur le PC.
 - `renommer` change le titre ; le dossier (dépôt et PC) prend le nom tiré du titre, les groupes suivent, le premier
   titre reste noté (`titre_origine`). Sous Windows, fermer la vidéo avant : un dossier occupé ne se renomme pas.

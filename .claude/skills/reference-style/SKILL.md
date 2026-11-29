@@ -36,6 +36,14 @@ L'outil ne cherche aucune image en ligne : c'est Aurelien qui choisit. Une adres
 se passe à la place d'un fichier : l'image est téléchargée (jpg, png ou webp, 30 Mo au plus) et l'adresse devient son
 lien d'origine. Dans la page, il peut aussi glisser une image du web dans une fiche, ou la copier et faire Ctrl+V.
 
+Un tableau Pinterest d'Aurelien se lie à une référence, puis une commande prend ses nouvelles images, jamais deux fois
+la même (une ligne par référence ; sans nom, tous les tableaux liés) :
+
+    node outil/reference.mjs lier <nom> https://www.pinterest.com/<compte>/<tableau>/
+    node outil/reference.mjs synchroniser [nom…]
+
+gallery-dl lit le tableau, qui doit être public. Ne lier que les tableaux qu'il désigne ; ne rien lancer en boucle.
+
 Avec le nom d'une vidéo (`--nom <nom de la vidéo>`), les images entrent dans sa fiche comme photos choisies.
 
     node outil/reference.mjs retirer <reference/image.jpg>

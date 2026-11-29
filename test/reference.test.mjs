@@ -312,6 +312,7 @@ test('commande « etat » : dit ce qui manque et comment l\'installer', () => {
   assert.equal(r.status, 1);
   assert.match(r.stdout, /yt-dlp.*manque.*winget install yt-dlp\.yt-dlp/);
   assert.match(r.stdout, /ffmpeg.*manque.*winget install Gyan\.FFmpeg/);
+  assert.match(r.stdout, /gallery-dl.*manque.*winget install mikf\.gallery-dl/); // facultatif : pour les tableaux Pinterest
 });
 
 // La page locale : un petit serveur sur 127.0.0.1 qui appelle les mêmes fonctions que la commande.

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Faux gallery-dl pour les tests : il écrit ce que le vrai écrirait pour « -J <tableau> », sans réseau.
+# FAUX_EPINGLES : le JSON à écrire. FAUX_ERREUR : échouer avec ce message.
+if [ "$1" = "--version" ]; then echo "1.32.21 (faux)"; exit 0; fi
+case "$2" in https://*pinterest*/*/*/) ;; *) echo "pas un tableau : $2" >&2; exit 2 ;; esac
+echo "[pinterest][warning] un avertissement, qui ne doit pas gêner la lecture" >&2
+if [ -n "$FAUX_ERREUR" ]; then echo "$FAUX_ERREUR" >&2; exit 1; fi
+printf '%s' "$FAUX_EPINGLES"

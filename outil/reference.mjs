@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util';
 const DEPOT = process.env.REFERENCES_DEPOT ?? fileURLToPath(new URL('..', import.meta.url));
 const VIDEOS = process.env.REFERENCES_VIDEOS ?? join(homedir(), 'Parallaxes', 'references');
 const YT_DLP = process.env.YT_DLP ?? 'yt-dlp';
+const GALLERY_DL = process.env.GALLERY_DL ?? 'gallery-dl';
 const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 const MAX_IMAGES = 10;
 
@@ -132,19 +133,21 @@ export function repartir(liste, max) {
 const INSTALLER = {
   ffmpeg: 'Installe-le : winget install Gyan.FFmpeg, puis rouvre le terminal.',
   'yt-dlp': 'Installe yt-dlp et Deno : winget install yt-dlp.yt-dlp puis winget install DenoLand.Deno, et rouvre le terminal.',
+  'gallery-dl': 'Installe-le : winget install mikf.gallery-dl, puis rouvre le terminal et relance la page.',
 };
 
-/** Lance un programme sans passer par un shell (aucun argument n'est réinterprété) et rend son code et tout ce qu'il a écrit. */
+/** Lance un programme sans passer par un shell (aucun argument n'est réinterprété) et rend son code et tout ce qu'il a écrit (stdout : sans ses avertissements). */
 function lancer(programme, args, { quoi = programme, cwd, surLigne } = {}) {
   return new Promise((ok, ko) => {
     const p = spawn(programme, args, { cwd, windowsHide: true });
-    let sortie = '';
+    let sortie = '', stdout = '';
     for (const flux of [p.stdout, p.stderr]) flux.setEncoding('utf8').on('data', (d) => {
       sortie += d;
+      if (flux === p.stdout) stdout += d;
       if (surLigne) for (const l of d.split(/\r?\n/)) if (l.trim()) surLigne(l.trim());
     });
     p.on('error', () => ko(new Souci(`${quoi} introuvable (${programme}).`, INSTALLER[quoi] ?? '')));
-    p.on('close', (code) => ok({ code, sortie }));
+    p.on('close', (code) => ok({ code, sortie, stdout }));
   });
 }
 
@@ -383,9 +386,10 @@ async function telechargerImage(adresse, dir) {
  * Des images (fichiers ou dossiers ; sans chemin, le dossier « _a-trier » du PC) entrent dans une collection : un JPEG léger
  * dans le dépôt, l'original sur le PC. La collection est créée au besoin. Rend les images ajoutées et les fichiers refusés.
  * Le nom d'une vidéo déjà là : ce sont des photos choisies qui entrent dans sa fiche, à côté de ses images de plan.
- * Une adresse http(s) désigne une image choisie sur le web : elle est téléchargée, et l'adresse devient son lien d'origine.
+ * Une adresse http(s) désigne une image choisie sur le web : elle est téléchargée, et l'adresse devient son lien d'origine
+ * (ou la page que « origines » donne pour cette adresse : celle de l'épingle, par exemple).
  */
-export async function importer(chemins, { nom, source = 'fichier', auteur = '', depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
+export async function importer(chemins, { nom, source = 'fichier', auteur = '', origines = {}, depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
   const titre = String(nom ?? '').trim();
   if (!titre) throw new Souci('Il manque le nom de la collection.', 'Ajoute --nom "Jamie Jones" (un artiste ou un thème).');
   if (!SOURCES.includes(source)) throw new Souci(`Source inconnue : ${source}`, `Choisis parmi : ${SOURCES.join(', ')}.`);
@@ -426,21 +430,80 @@ export async function importer(chemins, { nom, source = 'fichier', auteur = '', 
     const original = join(originaux, existsSync(join(originaux, basename(f))) ? basename(image, '.jpg') + extname(f) : basename(f));
     if (deplacer) await renommer(f, original); else copyFileSync(f, original);
     images.push(image);
-    if (DU_WEB.test(donne)) liens.push([image, donne]);
+    if (DU_WEB.test(donne)) liens.push([image, origines[donne] ?? donne]);
   }
   if (provisoire) rmSync(provisoire, { recursive: true, force: true });
 
   if (!images.length) {
     if (neuve) rmSync(ref, { recursive: true, force: true });
     if (neuveSurPc) rmSync(join(videos, cle), { recursive: true, force: true });
-    throw new Souci(`Aucune image importée${refusees.length ? ` (${refusees.map((r) => `${r.fichier} : ${r.raison}`).join(' ; ')})` : ''}.`,
-      deplacer ? `Pose des images (jpg, png, webp) dans ${aTrier}, puis relance.` : 'Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.');
+    throw Object.assign(new Souci(`Aucune image importée${refusees.length ? ` (${refusees.map((r) => `${r.fichier} : ${r.raison}`).join(' ; ')})` : ''}.`,
+      deplacer ? `Pose des images (jpg, png, webp) dans ${aTrier}, puis relance.` : 'Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.'), { refusees });
   }
   if (!existsSync(fiche)) writeFileSync(fiche, `${JSON.stringify({ plateforme: 'images', titre, auteur, source, ajoute_le: new Date().toLocaleDateString('sv'), pourquoi: '' }, null, 2)}\n`);
   // Une collection a une seule source ; dans la fiche d'une vidéo, chaque photo note la sienne.
   if (video) { const f = lireJson(fiche); ecrireJson(fiche, { ...f, photos: { ...f.photos, ...Object.fromEntries(images.map((i) => [i, source])) } }); }
   for (const [image, lien] of liens) decrire(`${cle}/${image}`, { lien }, { depot });
   return { nom: cle, images: images.sort(), refusees };
+}
+
+const TABLEAU = /^https:\/\/(?:[a-z]+\.)?pinterest\.(?:com|[a-z]{2,3}|co\.[a-z]{2})\/(?!(?:pin|search|ideas)\/)([^/?#]+\/[^/?#]+)\/?(?:[?#].*)?$/i;
+
+/** Lie un tableau Pinterest à une référence : c'est de lui que viendront ses épingles. Les épingles déjà prises restent notées. */
+export function lier(nom, adresse, { depot = DEPOT } = {}) {
+  const fichier = join(dossier(depot, nom), 'pinterest.json');
+  const vu = TABLEAU.exec(String(adresse ?? '').trim());
+  if (!vu) throw new Souci(`Ce n'est pas l'adresse d'un tableau Pinterest : ${adresse ?? ''}`, 'Elle ressemble à https://www.pinterest.com/<compte>/<tableau>/');
+  const tableau = `${new URL(vu[0]).origin}/${vu[1]}/`;
+  ecrireJson(fichier, { tableau, epingles: lireJson(fichier)?.epingles ?? [] });
+  return { nom, tableau };
+}
+
+/**
+ * Range dans la référence les épingles pas encore prises : [{ id, image, lien }], l'image étant son adresse http(s),
+ * le lien la page de l'épingle (déduite du numéro s'il manque).
+ * Le numéro d'une épingle prise reste noté dans pinterest.json, même si son image est retirée ensuite : elle ne revient pas.
+ */
+export async function epingler(nom, epingles, { depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
+  const fichier = join(dossier(depot, nom), 'pinterest.json');
+  const etat = lireJson(fichier) ?? {}, prises = new Set(etat.epingles ?? []), refusees = [], aPrendre = new Map();
+  for (const { id, image, lien } of epingles) {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(id))) refusees.push({ id, raison: "ce n'est pas un numéro d'épingle" });
+    else if (prises.has(String(id)) || aPrendre.has(String(id))) continue;
+    else if (!DU_WEB.test(String(image))) refusees.push({ id, raison: "ce n'est pas une adresse http ou https" }); // jamais un chemin du PC
+    else aPrendre.set(String(id), { image: String(image), lien: DU_WEB.test(String(lien)) ? String(lien) : `https://www.pinterest.com/pin/${id}/` });
+  }
+  const deja = new Set(epingles.map((e) => String(e.id)).filter((id) => prises.has(id))).size;
+  if (!aPrendre.size) return { nom, nouvelles: [], deja, refusees };
+
+  const origines = Object.fromEntries([...aPrendre.values()].map(({ image, lien }) => [image, lien]));
+  const r = await importer(Object.keys(origines), { nom, source: 'pinterest', origines, depot, videos, outils })
+    .catch((e) => { if (!e.refusees) throw e; return { images: [], refusees: e.refusees }; });
+  const ratees = new Map(r.refusees.map((x) => [x.fichier, x.raison]));
+  for (const [id, { image }] of aPrendre) if (ratees.has(image)) refusees.push({ id, raison: ratees.get(image) }); else prises.add(id);
+  ecrireJson(fichier, { ...etat, epingles: [...prises] });
+  return { nom, nouvelles: r.images, deja, refusees };
+}
+
+/**
+ * Prend les nouvelles épingles du tableau lié à la référence. gallery-dl lit le tableau (ses sections comprises) sans rien
+ * télécharger ; l'outil ne télécharge ensuite que les images pas encore prises. Vidéos, sons et textes d'épingles sont ignorés.
+ */
+export async function synchroniser(nom, { depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
+  const tableau = lireJson(join(dossier(depot, nom), 'pinterest.json'))?.tableau;
+  if (!tableau) throw new Souci(`Aucun tableau Pinterest n'est lié à ${nom}.`, `Lie-le d'abord : node outil/reference.mjs lier ${nom} https://www.pinterest.com/<compte>/<tableau>/`);
+  const { code, stdout, sortie } = await lancer(outils.galleryDl ?? GALLERY_DL, ['-J', tableau], { quoi: 'gallery-dl' });
+  let lus = null;
+  try { lus = JSON.parse(stdout); } catch { /* dit juste après */ }
+  const panne = Array.isArray(lus) ? lus.find((m) => m[0] === -1)?.[1] : null;
+  if (code !== 0 || !Array.isArray(lus) || panne) {
+    throw new Souci(`gallery-dl n'a pas pu lire le tableau ${tableau} : ${panne ? `${panne.error} ${panne.message}` : sortie.trim().split('\n').at(-1) || 'aucun message'}`,
+      "Le tableau doit être public (visible sans être connecté à Pinterest). S'il l'est, mets gallery-dl à jour.");
+  }
+  const fichiers = lus.filter((m) => m[0] === 3); // 3 : un fichier d'épingle, avec son adresse et sa fiche
+  const epingles = fichiers.filter(([, adresse]) => DU_WEB.test(adresse) && A_IMPORTER.test(new URL(adresse).pathname))
+    .map(([, image, e]) => ({ id: [e.id, e.media_id || e.page_id].filter(Boolean).join('_'), image, lien: `https://www.pinterest.com/pin/${e.id}/` }));
+  return { tableau, ...await epingler(nom, epingles, { depot, videos, outils }), ignorees: fichiers.length - epingles.length };
 }
 
 export const CATEGORIES = ['style', 'composition', 'art-digital'];
@@ -613,8 +676,10 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     const texte = join(ref, 'transcript.md');
     // Les photos choisies d'une vidéo : ce qui, dans ses images, n'est pas un plan.
     const photos = donnees.plateforme === 'images' || !existsSync(join(ref, 'images')) ? [] : readdirSync(join(ref, 'images')).filter((f) => IMAGE.test(f) && !gardees.includes(f)).sort();
+    const lie = lireJson(join(ref, 'pinterest.json'));
     return {
       ...donnees, nom, images: gardees, photos, plans: [...new Set([...images(join(videos, nom, 'plans')), ...gardees])].sort(),
+      pinterest: lie?.tableau ? { tableau: lie.tableau, prises: lie.epingles?.length ?? 0 } : null,
       transcript: existsSync(texte) ? readFileSync(texte, 'utf8') : '', video: existsSync(join(videos, nom, 'video.mkv')),
     };
   };
@@ -674,6 +739,10 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     } else if (api && req.method === 'POST' && action === 'transcript') {
       await transcrit(nom, ou);
       return json(fiche(nom));
+    } else if (api && req.method === 'POST' && action === 'pinterest') {
+      return json(lier(nom, (await corps(req)).tableau, ou));
+    } else if (api && req.method === 'POST' && action === 'epingles') {
+      return json(await synchroniser(nom, ou));
     } else if (api && req.method === 'POST' && action === 'titre') {
       return json(await renommerReference(nom, (await corps(req)).titre, ou));
     } else if (api && req.method === 'POST' && action === 'photos') {
@@ -745,8 +814,9 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
 export async function etat({ videos = VIDEOS, outils = {} } = {}) {
   const ffmpeg = outils.ffmpeg ?? FFMPEG;
   const dit = (quoi, programme, args) => lancer(programme, args, { quoi }).then(({ code, sortie }) => (code === 0 ? sortie.trim() : ''), () => '');
-  const [ytDlp, deno, version, filtres] = await Promise.all([
+  const [ytDlp, deno, version, filtres, galleryDl] = await Promise.all([
     dit('yt-dlp', outils.ytDlp ?? YT_DLP, ['--version']), dit('deno', 'deno', ['--version']), dit('ffmpeg', ffmpeg, ['-version']), dit('ffmpeg', ffmpeg, ['-hide_banner', '-filters']),
+    dit('gallery-dl', outils.galleryDl ?? GALLERY_DL, ['--version']),
   ]);
   const { modeles, modele } = modeleWhisper(videos);
   const ligne = (quoi, trouve, geste, facultatif = false) => ({ quoi, ok: !!trouve, detail: trouve ? trouve.split('\n')[0] : 'manque', geste, facultatif });
@@ -756,6 +826,7 @@ export async function etat({ videos = VIDEOS, outils = {} } = {}) {
     ligne('ffmpeg (découper les images)', version, 'winget install Gyan.FFmpeg'),
     ligne('Whisper dans ffmpeg (transcrire sans sous-titres)', / whisper /.test(filtres) && 'présent', 'winget install Gyan.FFmpeg (version complète, 8 ou plus)', true),
     ligne('Modèle Whisper', modele && existsSync(modele) && modele, `poser un fichier ggml-*.bin de whisper.cpp dans ${modeles}`, true),
+    ligne('gallery-dl (lire un tableau Pinterest lié)', galleryDl, 'winget install mikf.gallery-dl', true),
   ];
 }
 
@@ -790,6 +861,10 @@ const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devi
       retire une image de sa référence, de ses textes et des groupes ; l'original reste sur le PC
   node outil/reference.mjs renommer <nom> "<nouveau titre>"
       change le titre ; le dossier (dépôt et PC), les textes et les groupes suivent le nouveau nom
+  node outil/reference.mjs lier <nom> https://www.pinterest.com/<compte>/<tableau>/
+      lie un tableau Pinterest à la référence : seules ses épingles pas encore prises y entreront
+  node outil/reference.mjs synchroniser [nom…]
+      prend les nouvelles images des tableaux liés (gallery-dl lit le tableau, qui doit être public) ; une ligne par référence
   node outil/reference.mjs decrire <reference/image.jpg> [--sujet "…"] [--composition "…"] [--style "…"] [--art "…"]
         [--categorie style,composition,art-digital] [--pour storyboard,parallaxe,texte-video] [--lien https://…] [--relu]
       écrit ou retouche le texte d'une image
@@ -832,6 +907,19 @@ async function main() {
   } else if (commande === 'retirer') {
     retirer(cible);
     dire(`Image retirée : ${cible}`);
+  } else if (commande === 'lier') {
+    const r = lier(cibles[0] ?? '', cibles[1]);
+    console.log(`Tableau Pinterest lié à ${r.nom} : ${r.tableau}`);
+  } else if (commande === 'synchroniser') {
+    // Sans nom : toutes les références qui ont un tableau lié.
+    const noms = cibles.length ? cibles : readdirSync(join(DEPOT, 'references')).filter((n) => lireJson(join(DEPOT, 'references', n, 'pinterest.json'))?.tableau);
+    const s = (n) => (n > 1 ? 's' : '');
+    for (const n of noms) {
+      const r = await synchroniser(n);
+      console.log(`${r.nom} : ${r.nouvelles.length} nouvelle${s(r.nouvelles.length)} image${s(r.nouvelles.length)}, ${r.deja} déjà prise${s(r.deja)}`
+        + (r.refusees.length ? `, ${r.refusees.length} refusée${s(r.refusees.length)} (${[...new Set(r.refusees.map((x) => x.raison))].join(' ; ')})` : '')
+        + (r.ignorees ? `, ${r.ignorees} ignorée${s(r.ignorees)} (pas des images)` : ''));
+    }
   } else if (commande === 'renommer') {
     const r = await renommerReference(cible, autres.join(' '));
     dire(`${cible} devient ${r.nom} : ${r.titre}`);

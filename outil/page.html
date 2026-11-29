@@ -153,6 +153,12 @@
       <button id="photos-a-trier">Prendre le dossier à trier</button>
       <span id="message-photos" role="status"></span>
     </div>
+    <form id="pinterest" class="rangee">
+      <label>Tableau Pinterest lié <input id="tableau" type="url" required placeholder="https://www.pinterest.com/compte/tableau/"></label>
+      <button>Lier le tableau</button>
+      <button type="button" id="epingles">Prendre les nouvelles épingles</button>
+      <span id="message-pinterest" role="status"></span>
+    </form>
     <ul id="photos" class="cartes"></ul>
   </section>
 
@@ -303,6 +309,9 @@ function montrer(nouvelle) {
   $('#meta').replaceChildren([fiche.auteur, fiche.plateforme, fiche.duree && minute(fiche.duree)].filter(Boolean).join(' · '), ' · ', el('a', { href: fiche.url, target: '_blank', rel: 'noreferrer' }, 'ouvrir la vidéo en ligne'),
     fiche.titre_origine && fiche.titre_origine !== fiche.titre ? ` · titre d'origine : « ${fiche.titre_origine} »` : '');
   $('#nouveau-titre').value = fiche.titre ?? fiche.nom;
+  $('#tableau').value = fiche.pinterest?.tableau ?? '';
+  $('#epingles').disabled = !fiche.pinterest;
+  direPinterest('');
   $('#pourquoi').value = fiche.pourquoi ?? '';
   $('#vers-images').href = `#/bibliotheque?ref=${fiche.nom}`;
   video.hidden = $('#capturer').hidden = $('#ouvrir-dossier').hidden = !fiche.video;
@@ -365,6 +374,27 @@ $('#renommer').onsubmit = async (evenement) => {
 };
 
 const direPhotos = (texte) => { $('#message-photos').textContent = texte; };
+const direPinterest = (texte) => { $('#message-pinterest').textContent = texte; };
+// Un tableau Pinterest lié à la fiche : un clic prend ses épingles pas encore prises (gallery-dl lit le tableau, sur ce PC).
+$('#pinterest').onsubmit = (evenement) => {
+  evenement.preventDefault();
+  essayer(direPinterest, async () => {
+    await api('POST', reference('/pinterest'), { tableau: $('#tableau').value });
+    fiche.pinterest = (await api('GET', reference())).pinterest;
+    $('#tableau').value = fiche.pinterest.tableau;
+    $('#epingles').disabled = false;
+    return `Tableau lié. ${pluriel(fiche.pinterest.prises, 'épingle')} prise${fiche.pinterest.prises > 1 ? 's' : ''}.`;
+  });
+};
+$('#epingles').onclick = () => essayer(direPinterest, async () => {
+  direPinterest('Je lis le tableau et je prends les nouvelles images…');
+  const r = await api('POST', reference('/epingles'));
+  await relirePhotos();
+  const s = (n) => (n > 1 ? 's' : '');
+  return `${r.nouvelles.length} nouvelle${s(r.nouvelles.length)} image${s(r.nouvelles.length)}, ${r.deja} déjà prise${s(r.deja)}`
+    + (r.refusees.length ? `, ${r.refusees.length} refusée${s(r.refusees.length)} (${[...new Set(r.refusees.map((x) => x.raison))].join(' ; ')})` : '')
+    + (r.ignorees ? `, ${r.ignorees} ignorée${s(r.ignorees)} (pas des images)` : '');
+});
 // Seules les photos sont relues : les cases cochées des images de la vidéo, pas encore enregistrées, restent.
 const relirePhotos = async () => { fiche.photos = (await api('GET', reference())).photos; photos(); };
 const bilanPhotos = (n, refusees) => `${n} photo${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}.${refusees.length ? ` Refusées : ${refusees.join(', ')}.` : ''}`;

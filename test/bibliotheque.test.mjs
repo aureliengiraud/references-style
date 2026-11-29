@@ -2,7 +2,7 @@
 // Le vrai ffmpeg allège les images ; rien ne vient du réseau.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -378,6 +378,148 @@ async function page(t, b) {
   return { url, appel };
 }
 
+// Un tableau Pinterest lié à une référence : seules les épingles pas encore prises entrent.
+const TABLEAU = 'https://www.pinterest.com/ana-lune/affiches-anciennes/';
+
+test("lier : un tableau Pinterest est lié à une référence ; ce qui n'est pas l'adresse d'un tableau est refusé", () => {
+  const b = banc();
+  const nom = video(b);
+  assert.deepEqual(outil.lier(nom, TABLEAU, b), { nom, tableau: TABLEAU });
+  assert.deepEqual(json(b.depot, `references/${nom}/pinterest.json`), { tableau: TABLEAU, epingles: [] });
+  // L'adresse est rangée proprement : sans ce qui suit le nom du tableau.
+  assert.equal(outil.lier(nom, ' https://fr.pinterest.com/ana-lune/affiches-anciennes?invite=1#haut ', b).tableau, 'https://fr.pinterest.com/ana-lune/affiches-anciennes/');
+  for (const refusee of ['', 'https://www.pinterest.com/ana-lune/', 'https://www.pinterest.com/pin/123/', 'https://www.pinterest.com/search/pins/', 'http://www.pinterest.com/ana-lune/affiches/',
+    'https://pinterest.com.exemple.fr/ana-lune/affiches/', 'https://exemple.fr/ana-lune/affiches/', 'C:\\Users\\ana\\affiches']) {
+    assert.throws(() => outil.lier(nom, refusee, b), /tableau Pinterest/, refusee);
+  }
+  assert.throws(() => outil.lier('absente', TABLEAU, b), /Référence inconnue/);
+  assert.equal(json(b.depot, `references/${nom}/pinterest.json`).tableau, 'https://fr.pinterest.com/ana-lune/affiches-anciennes/');
+});
+
+test('epingler : seules les épingles pas encore prises entrent ; une épingle retirée ne revient pas', async (t) => {
+  const b = banc();
+  const nom = video(b);
+  const web = await site(t);
+  outil.lier(nom, TABLEAU, b);
+  const ref = join(b.depot, 'references', nom);
+  const gare = { id: '111', image: `${web}/images/gare.png` }, port = { id: '222', image: `${web}/images/port.png` };
+
+  let r = await outil.epingler(nom, [gare, port, { id: '333', image: `${web}/page.html` }, { id: '444', image: image('locale.png') }, { id: '../5', image: `${web}/images/x.png` }], b);
+  assert.deepEqual(r, { nom, nouvelles: ['gare.jpg', 'port.jpg'], deja: 0, refusees: [
+    { id: '444', raison: "ce n'est pas une adresse http ou https" }, // jamais un chemin du PC
+    { id: '../5', raison: "ce n'est pas un numéro d'épingle" },
+    { id: '333', raison: "ce n'est pas une image jpg, png ou webp" }, // ce que le téléchargement refuse vient après
+  ] });
+  // Chaque image note qu'elle vient de Pinterest, et son lien d'origine est la page de l'épingle.
+  assert.deepEqual(json(ref, 'reference.json').photos, { 'gare.jpg': 'pinterest', 'port.jpg': 'pinterest' });
+  assert.equal(json(ref, 'textes.json')['gare.jpg'].lien, 'https://www.pinterest.com/pin/111/');
+  assert.deepEqual(json(ref, 'pinterest.json'), { tableau: TABLEAU, epingles: ['111', '222'] });
+
+  // La fois suivante : les épingles déjà prises sont passées, même celle dont l'image a été retirée ; une épingle refusée est retentée.
+  outil.retirer(`${nom}/port.jpg`, b);
+  r = await outil.epingler(nom, [gare, port, { id: '333', image: `${web}/images/phare.png` }, { id: '555', image: `${web}/images/quai.png` }, { id: '555', image: `${web}/images/quai.png` }], b);
+  assert.deepEqual(r, { nom, nouvelles: ['phare.jpg', 'quai.jpg'], deja: 2, refusees: [] });
+  assert.deepEqual(readdirSync(join(ref, 'images')), ['000m03s.jpg', 'gare.jpg', 'phare.jpg', 'quai.jpg']);
+  assert.deepEqual(json(ref, 'pinterest.json').epingles, ['111', '222', '333', '555']);
+
+  // Rien de nouveau : rien ne bouge, et ce n'est pas une erreur.
+  assert.deepEqual(await outil.epingler(nom, [gare, port], b), { nom, nouvelles: [], deja: 2, refusees: [] });
+  await assert.rejects(outil.epingler('absente', [gare], b), /Référence inconnue/);
+});
+
+test('commande « lier » : une ligne ; sans adresse, une erreur avec le geste', () => {
+  const b = banc();
+  const nom = video(b);
+  let r = commande(b, 'lier', nom, TABLEAU);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `Tableau Pinterest lié à ${nom} : ${TABLEAU}\n`);
+  r = commande(b, 'lier', nom);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /tableau Pinterest/);
+  assert.ok(commande(b).stdout.includes('lier <nom>'));
+});
+
+// gallery-dl lit le tableau ; ici un faux (un script shell : ces tests sautent sous Windows) écrit ce que le vrai écrirait.
+const UNIX = { skip: process.platform === 'win32' };
+const FAUX_GALLERY = fileURLToPath(new URL('./faux/gallery-dl', import.meta.url));
+const tableauLu = (web) => JSON.stringify([
+  [2, { id: '111', board: { name: 'Affiches anciennes' } }],
+  [3, `${web}/images/gare.png`, { id: '111', media_id: '', page_id: '', extension: 'png' }],
+  [3, `${web}/images/film.mp4`, { id: '222', media_id: '', page_id: '', extension: 'mp4' }], // une vidéo : pas une image, passée
+  [3, 'text:un mot', { id: '333', media_id: 'b1', page_id: '', extension: 'txt' }],
+  [3, `${web}/images/page-1.png`, { id: '444', media_id: '', page_id: 'p1', extension: 'png' }], // une épingle à deux pages
+  [3, `${web}/images/page-2.png`, { id: '444', media_id: '', page_id: 'p2', extension: 'png' }],
+  [6, 'https://www.pinterest.com/ana-lune/affiches-anciennes/id:9', {}],
+]);
+
+test('synchroniser : gallery-dl lit le tableau lié, seules ses nouvelles images entrent', UNIX, async (t) => {
+  const b = { ...banc(), outils: { galleryDl: FAUX_GALLERY } };
+  const nom = video(b);
+  const web = await site(t);
+  const ref = join(b.depot, 'references', nom);
+  t.after(() => { delete process.env.FAUX_EPINGLES; delete process.env.FAUX_ERREUR; });
+  await assert.rejects(outil.synchroniser(nom, b), /Aucun tableau Pinterest n'est lié/);
+  outil.lier(nom, TABLEAU, b);
+
+  process.env.FAUX_EPINGLES = tableauLu(web);
+  let r = await outil.synchroniser(nom, b);
+  assert.deepEqual(r, { nom, tableau: TABLEAU, nouvelles: ['gare.jpg', 'page-1.jpg', 'page-2.jpg'], deja: 0, refusees: [], ignorees: 2 });
+  assert.equal(json(ref, 'textes.json')['page-2.jpg'].lien, 'https://www.pinterest.com/pin/444/');
+  assert.deepEqual(json(ref, 'pinterest.json').epingles, ['111', '444_p1', '444_p2']);
+  r = await outil.synchroniser(nom, b);
+  assert.deepEqual([r.nouvelles, r.deja], [[], 3]);
+
+  // Les pannes sont dites simplement : le tableau illisible, ce que gallery-dl signale, un gallery-dl absent.
+  process.env.FAUX_EPINGLES = JSON.stringify([[-1, { error: 'NotFoundError', message: "Requested board could not be found" }]]);
+  await assert.rejects(outil.synchroniser(nom, b), /gallery-dl n'a pas pu lire le tableau.*Requested board could not be found/s);
+  process.env.FAUX_ERREUR = '[pinterest][error] HttpError: 429 Too Many Requests';
+  await assert.rejects(outil.synchroniser(nom, b), /gallery-dl n'a pas pu lire le tableau.*429 Too Many Requests/s);
+  await assert.rejects(outil.synchroniser(nom, { ...b, outils: { galleryDl: '/nulle/part/gallery-dl' } }), (e) => /gallery-dl introuvable/.test(e.message) && /winget install mikf\.gallery-dl/.test(e.geste));
+});
+
+test('commande « synchroniser » : sans nom, tous les tableaux liés ; une ligne par référence', UNIX, async (t) => {
+  const b = banc();
+  const nom = video(b);
+  const web = await site(t);
+  outil.lier(nom, TABLEAU, b);
+  const env = { ...process.env, REFERENCES_DEPOT: b.depot, REFERENCES_VIDEOS: b.videos, GALLERY_DL: FAUX_GALLERY, FAUX_EPINGLES: tableauLu(web) };
+  // Le site d'essai vit dans ce processus : la commande ne peut pas être attendue en bloquant (spawnSync).
+  const lancee = (...args) => new Promise((ok) => {
+    const p = spawn('node', [OUTIL, ...args], { env });
+    let stdout = '', stderr = '';
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.stderr.on('data', (d) => { stderr += d; });
+    p.on('close', (status) => ok({ status, stdout, stderr }));
+  });
+  let r = await lancee('synchroniser');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${nom} : 3 nouvelles images, 0 déjà prise, 2 ignorées (pas des images)\n`);
+  r = await lancee('synchroniser', nom);
+  assert.equal(r.stdout, `${nom} : 0 nouvelle image, 3 déjà prises, 2 ignorées (pas des images)\n`);
+  r = await lancee('synchroniser', 'absente');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Référence inconnue/);
+  assert.ok((await lancee()).stdout.includes('synchroniser'));
+});
+
+test("page : un tableau Pinterest se lie à une fiche, qui prend ses nouvelles épingles", UNIX, async (t) => {
+  const b = { ...banc(), outils: { galleryDl: FAUX_GALLERY } };
+  const nom = video(b);
+  const web = await site(t);
+  const { appel } = await page(t, b);
+  t.after(() => { delete process.env.FAUX_EPINGLES; });
+  assert.equal((await appel('GET', `/api/references/${nom}`)).corps.pinterest, null);
+  assert.equal((await appel('POST', `/api/references/${nom}/epingles`)).statut, 400); // aucun tableau lié
+  assert.equal((await appel('POST', `/api/references/${nom}/pinterest`, { tableau: 'https://exemple.fr/a/b/' })).statut, 400);
+  assert.deepEqual(await appel('POST', `/api/references/${nom}/pinterest`, { tableau: TABLEAU }), { statut: 200, corps: { nom, tableau: TABLEAU } });
+
+  process.env.FAUX_EPINGLES = tableauLu(web);
+  const r = await appel('POST', `/api/references/${nom}/epingles`);
+  assert.deepEqual(r, { statut: 200, corps: { nom, tableau: TABLEAU, nouvelles: ['gare.jpg', 'page-1.jpg', 'page-2.jpg'], deja: 0, refusees: [], ignorees: 2 } });
+  assert.deepEqual((await appel('GET', `/api/references/${nom}`)).corps.pinterest, { tableau: TABLEAU, prises: 3 });
+  assert.equal((await appel('POST', '/api/references/absente/epingles')).statut, 404);
+});
+
 test('page : une image se décrit, des images se regroupent, la bibliothèque se cherche, un groupe se retire', async (t) => {
   const b = await collection();
   const { url, appel } = await page(t, b);
@@ -582,6 +724,46 @@ test('page dans le navigateur : renommer une fiche, lui ajouter des photos chois
   await p.getByRole('button', { name: 'Retirer port.jpg' }).click();
   await p.getByText('Photo retirée : port.jpg').waitFor();
   assert.deepEqual(images(), ['000m03s.jpg', 'affiche-gare.jpg', 'brume.jpg', 'image.jpg', 'quai.jpg']);
+  assert.deepEqual(erreurs, []);
+});
+
+test('page dans le navigateur : lier un tableau Pinterest à une fiche, prendre ses nouvelles épingles', { skip: UNIX.skip || !playwright }, async (t) => {
+  const b = { ...banc(), outils: { galleryDl: FAUX_GALLERY } };
+  const nom = video(b);
+  const web = await site(t);
+  process.env.FAUX_EPINGLES = tableauLu(web);
+  t.after(() => { delete process.env.FAUX_EPINGLES; });
+  const { url } = await page(t, b);
+  const navigateur = await playwright.chromium.launch();
+  t.after(() => navigateur.close());
+  const p = await navigateur.newPage();
+  const erreurs = [];
+  p.on('pageerror', (e) => erreurs.push(e.message));
+  await p.goto(`${url}/#${nom}`);
+  await p.getByRole('heading', { name: 'Cartes qui mentent' }).waitFor();
+
+  // Sans tableau lié, rien à prendre ; une adresse qui n'est pas un tableau est refusée avec le geste.
+  const prendre = p.getByRole('button', { name: 'Prendre les nouvelles épingles' });
+  assert.equal(await prendre.isDisabled(), true);
+  await p.getByLabel('Tableau Pinterest lié').fill('https://exemple.fr/ana/affiches/');
+  await p.getByRole('button', { name: 'Lier le tableau' }).click();
+  await p.getByText("Ce n'est pas l'adresse d'un tableau Pinterest").waitFor();
+  await p.getByLabel('Tableau Pinterest lié').fill(TABLEAU);
+  await p.getByRole('button', { name: 'Lier le tableau' }).click();
+  await p.getByText('Tableau lié. 0 épingle prise').waitFor();
+
+  await prendre.click();
+  await p.getByText('3 nouvelles images, 0 déjà prise, 2 ignorées (pas des images)').waitFor();
+  await p.getByRole('link', { name: 'Écrire le texte de page-2.jpg' }).waitFor();
+  assert.deepEqual(readdirSync(join(b.depot, 'references', nom, 'images')), ['000m03s.jpg', 'gare.jpg', 'page-1.jpg', 'page-2.jpg']);
+  await prendre.click();
+  await p.getByText('0 nouvelle image, 3 déjà prises, 2 ignorées (pas des images)').waitFor();
+
+  // La fiche rouverte se souvient du tableau.
+  await p.reload();
+  await p.getByRole('heading', { name: 'Cartes qui mentent' }).waitFor();
+  assert.equal(await p.getByLabel('Tableau Pinterest lié').inputValue(), TABLEAU);
+  assert.equal(await prendre.isDisabled(), false);
   assert.deepEqual(erreurs, []);
 });
 

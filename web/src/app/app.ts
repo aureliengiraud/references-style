@@ -1,22 +1,25 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { NavigationStart, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { ANCIENNE, Coeur } from './coeur';
 import { Icone } from './icone';
+import { Langue } from './langue';
 
 @Component({
   selector: 'app-root',
   imports: [RouterLink, RouterOutlet, Icone],
   template: `
     <header class="barre">
-      <a routerLink="/" class="marque"><app-icone nom="references" /> Références de style</a>
-      <nav aria-label="Rubriques">
-        <a routerLink="/" aria-current="page">Références</a>
-        @for (rubrique of rubriques; track rubrique.nom) {
-          <a [href]="ancienne + rubrique.adresse" title="Encore sur l'ancienne page">{{
-            rubrique.nom
-          }}</a>
+      <a routerLink="/" class="marque"><app-icone nom="references" /> {{ m().titre }}</a>
+      <nav [attr.aria-label]="m().rubriques">
+        <a routerLink="/" aria-current="page">{{ m().references }}</a>
+        @for (rubrique of rubriques(); track rubrique.adresse) {
+          <a [href]="ancienne + rubrique.adresse" [title]="m().anciennePage">{{ rubrique.nom }}</a>
         }
       </nav>
+      <!-- Le bouton porte le nom de l'autre langue, dans cette langue. -->
+      <button type="button" class="langue" [attr.lang]="m().code === 'fr' ? 'en' : 'fr'" (click)="langue.basculer()">
+        {{ m().autreLangue }}
+      </button>
     </header>
     @if (coeur.souci(); as souci) {
       <p role="alert" class="alerte">
@@ -31,6 +34,8 @@ import { Icone } from './icone';
 })
 export class App {
   protected readonly coeur = inject(Coeur);
+  protected readonly langue = inject(Langue);
+  protected readonly m = this.langue.mots;
   protected readonly ancienne = ANCIENNE;
 
   constructor() {
@@ -39,9 +44,9 @@ export class App {
   }
 
   // Les rubriques pas encore refaites : elles s'ouvrent dans l'ancienne page.
-  protected readonly rubriques = [
-    { nom: 'Bibliothèque', adresse: '#/bibliotheque' },
-    { nom: 'Groupes', adresse: '#/groupes' },
-    { nom: 'Planches', adresse: '#/planches' },
-  ];
+  protected readonly rubriques = computed(() => [
+    { nom: this.m().bibliotheque, adresse: '#/bibliotheque' },
+    { nom: this.m().groupes, adresse: '#/groupes' },
+    { nom: this.m().planches, adresse: '#/planches' },
+  ]);
 }

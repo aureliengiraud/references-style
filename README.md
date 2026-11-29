@@ -292,6 +292,8 @@ Une image choisie sur le web entre par son adresse `http` ou `https`, donnée à
 
 Déjà refaits : l'accueil par catégories (une carte par catégorie avec sa miniature, « À ranger », créer et renommer une catégorie), l'intérieur d'une catégorie (chercher, filtrer, cocher et déplacer, choisir la miniature, créer un dossier) et le dossier (ses vidéos, puis ses images rangées par provenance, à déplacer d'un rang à l'autre).
 
+La page s'ouvre en anglais. Un bouton, au bout de la barre du haut, la passe en français et retour (« Français » / « English ») ; le choix est gardé dans le navigateur de ce PC. Les mots des deux langues sont dans `web/src/app/mots.ts` : le français donne la forme, l'anglais doit la remplir en entier, sinon la page ne se construit pas. Ce que le moteur dit lui-même (une panne, la phrase après un geste) est encore en français.
+
 La page passe par la même porte que la commande et le MCP : `POST /api/<commande>` avec les arguments en JSON rend la réponse de la commande. Ses protections sont celles de l'ancienne page, plus deux : elle n'écoute que 127.0.0.1 ; elle refuse un autre nom d'hôte, une autre origine, une écriture qui n'est pas du JSON, une demande de plus de 64 Ko, un chemin qui sort de son dossier ; elle dit au navigateur de ne charger que ses propres fichiers et de ne pas se laisser afficher dans un autre site. Aucune police ni aucun script ne vient d'Internet.
 
 Sur le PC, deux façons d'avoir le programme, puis `ouvrir-la-nouvelle-page.cmd` lance le tout :

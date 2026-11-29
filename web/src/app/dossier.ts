@@ -1,16 +1,11 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
-import { ANCIENNE, Coeur, Rang, Rangement, Reference, adresseImage, compte, duree } from './coeur';
+import { ANCIENNE, Coeur, Rang, Rangement, Reference, adresseImage, duree } from './coeur';
 import { Icone } from './icone';
+import { Langue } from './langue';
 
 const VISIBLES = 12;
-// Les rangs toujours montrés portent le nom de la maquette ; les autres n'apparaissent que s'ils ont des images.
-const TITRES: Record<string, string> = {
-  pinterest: 'Images de Pinterest',
-  video: "Images d'autres vidéos",
-  moi: 'Images de mon parcours',
-};
 type Image = { id: string; fichier: string; reference: Reference | undefined; origine: string; seule: boolean };
 type Collection = { nom: string; titre: string; nombre: number };
 type RangMontre = { source: string; titre: string; ancre: string; aide: string; images: Image[]; collections: Collection[] };
@@ -26,19 +21,19 @@ const moment = (fichier: string) => {
   selector: 'app-dossier',
   imports: [RouterLink, MatButtonModule, Icone],
   template: `
-    <nav aria-label="Fil d'Ariane" class="fil">
-      <a routerLink="/">Références</a>
+    <nav [attr.aria-label]="m().filDAriane" class="fil">
+      <a routerLink="/">{{ m().references }}</a>
       <app-icone nom="suite" />
       <a [routerLink]="['/categorie', categorie()]">{{ titreCategorie() }}</a>
       <app-icone nom="suite" />
       <span aria-current="page">{{ titre() }}</span>
     </nav>
 
-    <section aria-label="Le dossier" class="colonne">
+    <section [attr.aria-label]="m().leDossier" class="colonne">
       <h1>{{ titre() }}</h1>
       <p class="doux">{{ resume() }}</p>
-      <nav aria-label="Aller à une provenance" class="ligne">
-        <a href="{{ adresse() }}#videos" (click)="aller('videos', $event)" class="filtre">Vidéos de référence <span>{{ videos().length }}</span></a>
+      <nav [attr.aria-label]="m().allerAUneProvenance" class="ligne">
+        <a href="{{ adresse() }}#videos" (click)="aller('videos', $event)" class="filtre">{{ m().videosDeReference }} <span>{{ videos().length }}</span></a>
         @for (r of rangs(); track r.source) {
           <a href="{{ adresse() }}#{{ r.ancre }}" (click)="aller(r.ancre, $event)" class="filtre">{{ r.titre }} <span>{{ r.images.length }}</span></a>
         }
@@ -52,15 +47,15 @@ const moment = (fichier: string) => {
     <section id="videos" aria-labelledby="t-videos" class="colonne">
       <div class="entre">
         <div>
-          <h2 id="t-videos">Vidéos de référence</h2>
-          <p class="doux">{{ videos().length ? compteVideos() + ' dont tu aimes le style.' : 'Aucune vidéo dans ce dossier pour l\\'instant.' }}</p>
+          <h2 id="t-videos">{{ m().videosDeReference }}</h2>
+          <p class="doux">{{ videos().length ? m().dontTuAimesLeStyle(videos().length) : m().aucuneVideoIci }}</p>
         </div>
-        <a matButton="outlined" [href]="ancienne" title="Encore sur l'ancienne page"><app-icone nom="plus" matButtonIcon />Ajouter une vidéo</a>
+        <a matButton="outlined" [href]="ancienne" [title]="m().anciennePage"><app-icone nom="plus" matButtonIcon />{{ m().ajouterUneVideo }}</a>
       </div>
       <ul class="grille fine">
         @for (v of videos(); track v.nom) {
           <li class="colonne serre">
-            <a [href]="ancienne + '#' + v.nom" class="vignette" [attr.aria-label]="'Ouvrir la vidéo « ' + v.titre + ' »'" title="Encore sur l'ancienne page">
+            <a [href]="ancienne + '#' + v.nom" class="vignette" [attr.aria-label]="m().ouvrirLaVideo(v.titre)" [title]="m().anciennePage">
               @if (v.image) {
                 <img [src]="image(v.image)" alt="" loading="lazy" />
               } @else {
@@ -84,9 +79,9 @@ const moment = (fichier: string) => {
         </div>
         @for (c of r.collections; track c.nom) {
           <p class="ligne">
-            <span>Collection « <a [href]="ancienne + '#' + c.nom" title="Encore sur l'ancienne page">{{ c.titre }}</a> » · {{ compte(c.nombre, 'image') }}</span>
-            <select class="menu" [attr.aria-label]="'Déplacer la collection ' + c.titre" (change)="changerDeRang(c.nom, $any($event.target))">
-              <option value="" selected>Déplacer la collection vers…</option>
+            <span>{{ m().collection(true) }}<a [href]="ancienne + '#' + c.nom" [title]="m().anciennePage">{{ c.titre }}</a>{{ m().collection(false) }}{{ m().nImages(c.nombre) }}</span>
+            <select class="menu" [attr.aria-label]="m().deplacerLaCollection(c.titre)" (change)="changerDeRang(c.nom, $any($event.target))">
+              <option value="" selected>{{ m().deplacerLaCollectionVers }}</option>
               @for (s of autresSources(r.source); track s.source) {
                 <option [value]="s.source">{{ s.titre }}</option>
               }
@@ -97,14 +92,14 @@ const moment = (fichier: string) => {
           @for (i of ouverts().has(r.source) ? r.images : r.images.slice(0, visibles); track i.id) {
             <li class="colonne serre">
               <div class="vignette" [class.haute]="r.source === 'pinterest'">
-                <img [src]="image(i.id)" [alt]="'Image : ' + i.origine" loading="lazy" />
+                <img [src]="image(i.id)" [alt]="m().imageVenantDe(i.origine)" loading="lazy" />
               </div>
               @if (i.seule || r.source === 'video' || r.collections.length > 1) {
-                <a [href]="ancienne + '#' + (i.reference?.nom ?? '')" class="doux" title="Encore sur l'ancienne page">{{ i.origine }}</a>
+                <a [href]="ancienne + '#' + (i.reference?.nom ?? '')" class="doux" [title]="m().anciennePage">{{ i.origine }}</a>
               }
               @if (i.seule) {
-                <select class="menu" [attr.aria-label]="'Déplacer l\\'image ' + i.fichier" (change)="changerDeRang(i.id, $any($event.target))">
-                  <option value="" selected>Déplacer vers…</option>
+                <select class="menu" [attr.aria-label]="m().deplacerLImage(i.fichier)" (change)="changerDeRang(i.id, $any($event.target))">
+                  <option value="" selected>{{ m().deplacerVersMenu }}</option>
                   @for (s of autresSources(r.source); track s.source) {
                     <option [value]="s.source">{{ s.titre }}</option>
                   }
@@ -114,22 +109,19 @@ const moment = (fichier: string) => {
           }
         </ul>
         @if (r.images.length > visibles && !ouverts().has(r.source)) {
-          <button matButton="outlined" type="button" class="bas" (click)="ouvrir(r.source)">Voir les {{ r.images.length }} images</button>
+          <button matButton="outlined" type="button" class="bas" (click)="ouvrir(r.source)">{{ m().voirLesImages(r.images.length) }}</button>
         }
       </section>
     }
 
-    <p class="doux">
-      La provenance se note toute seule quand une image entre : une épingle va dans Pinterest, une image tirée d'une
-      vidéo de référence va dans « autres vidéos ». Tes propres photos vont dans « mon parcours » : déplace leur
-      collection ici. Lier un tableau Pinterest et prendre de nouvelles images se fait encore sur l'ancienne page.
-    </p>
+    <p class="doux">{{ m().provenanceTouteSeule }}</p>
   `,
 })
 export class EcranDossier {
   readonly categorie = input.required<string>();
   readonly dossier = input.required<string>();
   private readonly coeur = inject(Coeur);
+  protected readonly m = inject(Langue).mots;
   private readonly rangement = signal<Rangement>({ categories: [], a_ranger: 0 });
   private readonly references = signal<Reference[]>([]);
   private readonly parSource = signal<Rang[]>([]);
@@ -140,17 +132,15 @@ export class EcranDossier {
   protected readonly titre = computed(() => this.fiche()?.titre ?? this.dossier());
   protected readonly adresse = computed(() => `#/categorie/${this.categorie()}/${this.dossier()}`);
   protected readonly videos = computed(() => this.references().filter((r) => r.plateforme !== 'images'));
-  protected readonly compteVideos = computed(() => compte(this.videos().length, 'vidéo'));
   protected readonly resume = computed(() => {
     const f = this.fiche();
-    const parts = f
-      ? [compte(f.videos, 'vidéo'), compte(f.collections, "collection d'images", "collections d'images"), compte(f.images, 'image')]
-      : [];
-    const contenu = parts.filter(Boolean).join(' · ');
-    return `Dossier de la catégorie ${this.titreCategorie()}${contenu ? ` · ${contenu}, rangées selon d'où elles viennent` : ' · vide pour l\'instant'}`;
+    const m = this.m();
+    const parts = f ? [m.nVideos(f.videos), m.nCollections(f.collections), m.nImages(f.images)] : [];
+    return m.resumeDuDossier(this.titreCategorie(), parts.filter(Boolean).join(' · '));
   });
   protected readonly rangs = computed<RangMontre[]>(() => {
     const fiches = new Map(this.references().map((r) => [r.nom, r]));
+    const m = this.m();
     return this.parSource().map((rang) => {
       const images = (rang.images ?? []).map((id): Image => {
         const [nom, fichier] = id.split('/');
@@ -170,14 +160,9 @@ export class EcranDossier {
       );
       const n = images.length;
       const sources = new Set(images.map((i) => i.reference?.nom)).size;
-      const aide = !n
-        ? "Aucune image pour l'instant."
-        : rang.source === 'video'
-          ? `${compte(n, 'image prise', 'images prises')} dans ${compte(sources, 'vidéo')} de référence. Chacune garde le nom de sa vidéo et son moment.`
-          : rang.source === 'moi'
-            ? `${compte(n, 'image')} à toi : tes photos, et des images prises dans tes propres vidéos.`
-            : `${compte(n, 'image')}.`;
-      return { source: rang.source, titre: TITRES[rang.source] ?? `Images : ${rang.titre}`, ancre: `rang-${rang.source}`, aide, images, collections };
+      const aide = !n ? m.aucuneImage : rang.source === 'video' ? m.aideVideo(n, sources) : rang.source === 'moi' ? m.aideMoi(n) : `${m.nImages(n)}.`;
+      // Les rangs toujours montrés portent le nom de la maquette ; les autres n'apparaissent que s'ils ont des images.
+      return { source: rang.source, titre: m.titresDesRangs[rang.source] ?? m.imagesDe(m.sources[rang.source] ?? rang.titre), ancre: `rang-${rang.source}`, aide, images, collections };
     });
   });
   /** Les rangs dont on a demandé toutes les images. */
@@ -187,7 +172,6 @@ export class EcranDossier {
   protected readonly ancienne = ANCIENNE;
   protected readonly image = adresseImage;
   protected readonly duree = duree;
-  protected readonly compte = compte;
 
   constructor() {
     effect(() => {
@@ -204,13 +188,7 @@ export class EcranDossier {
 
   /** Les rangs où une image peut aller : tous sauf le sien, et sauf « autres vidéos », qui ne se choisit pas. */
   protected autresSources(source: string) {
-    return [
-      { source: 'pinterest', titre: 'Pinterest' },
-      { source: 'moi', titre: 'Mon parcours' },
-      { source: 'midjourney', titre: 'Midjourney' },
-      { source: 'web', titre: 'Web' },
-      { source: 'fichier', titre: 'Fichier' },
-    ].filter((s) => s.source !== source);
+    return ['pinterest', 'moi', 'midjourney', 'web', 'fichier'].filter((s) => s !== source).map((s) => ({ source: s, titre: this.m().sources[s] }));
   }
 
   protected ouvrir(source: string) {
@@ -229,7 +207,7 @@ export class EcranDossier {
     if (!source) return;
     const fait = await this.coeur.appeler<{ nombre: number; rang: string }>('provenance', { cibles: [cible], source });
     if (!fait) return;
-    this.phrase.set(`${compte(fait.nombre, 'image')} passe${fait.nombre > 1 ? 'nt' : ''} dans « ${fait.rang} »`);
+    this.phrase.set(this.m().passeDans(fait.nombre, this.m().sources[source] ?? fait.rang));
     await this.charger();
   }
 

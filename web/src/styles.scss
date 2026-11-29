@@ -158,6 +158,19 @@ app-icone[matButtonIcon] {
     color: var(--mat-sys-primary);
     border-bottom-color: var(--mat-sys-primary);
   }
+  // Le bouton de langue : petit, au bout de la barre.
+  .langue {
+    margin-left: auto;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--trait-fort);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--doux);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
 }
 .alerte {
   display: flex;

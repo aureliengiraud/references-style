@@ -4,18 +4,20 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
-import { ANCIENNE, Coeur, Rangement, Reference, adresseImage, compte, duree, sansAccent } from './coeur';
+import { ANCIENNE, Coeur, Rangement, Reference, adresseImage, duree, sansAccent } from './coeur';
 import { Icone } from './icone';
+import { Langue } from './langue';
+import { Mots } from './mots';
 
 const PAQUET = 24;
 const NOUVELLE = '+';
-type Filtre = { nom: string; garde: (r: Reference) => boolean };
+type Filtre = { nom: keyof Mots['filtres']; garde: (r: Reference) => boolean };
 // « Texte seul » : la vidéo n'est pas sur ce PC, il n'en reste que la fiche et le texte.
 const FILTRES: Filtre[] = [
-  { nom: 'Toutes', garde: () => true },
-  { nom: 'Vidéo sur ce PC', garde: (r) => r.video },
-  { nom: 'Texte seul', garde: (r) => r.plateforme !== 'images' && !r.video },
-  { nom: 'Pas encore de texte', garde: (r) => r.plateforme !== 'images' && !r.texte },
+  { nom: 'toutes', garde: () => true },
+  { nom: 'videoIci', garde: (r) => r.video },
+  { nom: 'texteSeul', garde: (r) => r.plateforme !== 'images' && !r.video },
+  { nom: 'sansTexte', garde: (r) => r.plateforme !== 'images' && !r.texte },
 ];
 
 /** L'intérieur d'une catégorie, ou ce qui reste à ranger : chercher, filtrer, cocher, déplacer, choisir la miniature. */
@@ -23,17 +25,17 @@ const FILTRES: Filtre[] = [
   selector: 'app-categorie',
   imports: [RouterLink, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, Icone],
   template: `
-    <nav aria-label="Fil d'Ariane" class="fil">
-      <a routerLink="/">Références</a>
+    <nav [attr.aria-label]="m().filDAriane" class="fil">
+      <a routerLink="/">{{ m().references }}</a>
       <app-icone nom="suite" />
       <span aria-current="page">{{ titre() }}</span>
     </nav>
 
-    <section aria-label="La catégorie" class="ligne haut">
+    <section [attr.aria-label]="m().laCategorie" class="ligne haut">
       @if (!aRanger()) {
         <div class="vignette petite">
           @if (miniature(); as id) {
-            <img [src]="image(id)" [alt]="'Miniature de la catégorie ' + titre()" />
+            <img [src]="image(id)" [alt]="m().miniatureDeLaCategorie(titre())" />
           } @else {
             <app-icone nom="image" />
           }
@@ -54,31 +56,31 @@ const FILTRES: Filtre[] = [
             @case ('titre') {
               <form class="ligne" (submit)="regler({ titre: nouveauTitre.value }, $event)">
                 <mat-form-field>
-                  <mat-label>Nouveau nom de {{ titre() }}</mat-label>
+                  <mat-label>{{ m().nouveauNomDe(titre()) }}</mat-label>
                   <input matInput #nouveauTitre [value]="titre()" />
                 </mat-form-field>
-                <button matButton="filled">Enregistrer</button>
-                <button matButton type="button" (click)="reglage.set('')">Annuler</button>
+                <button matButton="filled">{{ m().enregistrer }}</button>
+                <button matButton type="button" (click)="reglage.set('')">{{ m().annuler }}</button>
               </form>
             }
             @case ('dossier') {
               <form class="ligne" (submit)="creerDossier(nomDossier.value, $event)">
                 <mat-form-field>
-                  <mat-label>Nom du dossier</mat-label>
-                  <input matInput #nomDossier placeholder="Un sujet : un film, un lieu, une série…" />
+                  <mat-label>{{ m().nomDuDossier }}</mat-label>
+                  <input matInput #nomDossier [placeholder]="m().exemplesDeDossiers" />
                 </mat-form-field>
-                <button matButton="filled">Créer le dossier</button>
-                <button matButton type="button" (click)="reglage.set('')">Annuler</button>
+                <button matButton="filled">{{ m().creerLeDossier }}</button>
+                <button matButton type="button" (click)="reglage.set('')">{{ m().annuler }}</button>
               </form>
             }
             @default {
               <div class="ligne">
-                <button matButton="outlined" type="button" (click)="reglage.set('titre')">Renommer la catégorie</button>
-                <button matButton="outlined" type="button" (click)="reglage.set('dossier')">Nouveau dossier</button>
+                <button matButton="outlined" type="button" (click)="reglage.set('titre')">{{ m().renommerLaCategorie }}</button>
+                <button matButton="outlined" type="button" (click)="reglage.set('dossier')">{{ m().nouveauDossier }}</button>
               </div>
             }
           }
-          <p class="doux">Pour la miniature : choisis-la dans la liste, avec « En faire la miniature ».</p>
+          <p class="doux">{{ m().pourLaMiniature }}</p>
         }
       </div>
     </section>
@@ -88,30 +90,30 @@ const FILTRES: Filtre[] = [
     }
 
     @if (references().length) {
-      <section aria-label="Trier les références" class="ligne">
+      <section [attr.aria-label]="m().trierLesReferences" class="ligne">
         <mat-form-field class="large">
-          <mat-label>Chercher dans {{ titre() }}</mat-label>
-          <input matInput type="search" placeholder="Un mot du titre, de l'auteur ou de la série" (input)="chercher($any($event.target).value)" />
+          <mat-label>{{ m().chercherDans(titre()) }}</mat-label>
+          <input matInput type="search" [placeholder]="m().chercherQuoi" (input)="chercher($any($event.target).value)" />
         </mat-form-field>
         <fieldset class="ligne">
-          <legend class="doux">Montrer</legend>
+          <legend class="doux">{{ m().montrer }}</legend>
           @for (f of filtres(); track f.nom; let i = $index) {
             <button type="button" class="filtre" [attr.aria-pressed]="i === filtre()" (click)="filtrer(i)">
-              {{ f.nom }} <span>{{ f.nombre }}</span>
+              {{ m().filtres[f.nom] }} <span>{{ f.nombre }}</span>
             </button>
           }
         </fieldset>
         @if (gardees().length) {
-          <button matButton type="button" (click)="toutCocher()">Tout cocher ({{ gardees().length }})</button>
+          <button matButton type="button" (click)="toutCocher()">{{ m().toutCocher(gardees().length) }}</button>
         }
       </section>
     }
 
     @if (choisies().size; as n) {
-      <section aria-label="Les références choisies" class="carte teinte ligne">
-        <strong>{{ n > 1 ? n + ' références choisies' : '1 référence choisie' }}</strong>
+      <section [attr.aria-label]="m().lesChoisies" class="carte teinte ligne">
+        <strong>{{ m().nChoisies(n) }}</strong>
         <mat-form-field>
-          <mat-label>Déplacer vers</mat-label>
+          <mat-label>{{ m().deplacerVers }}</mat-label>
           <select matNativeControl #vers (change)="choix.set(vers.value)">
             @for (d of destinations(); track d.valeur) {
               <option [value]="d.valeur" [selected]="d.valeur === destination()">{{ d.nom }}</option>
@@ -120,21 +122,21 @@ const FILTRES: Filtre[] = [
         </mat-form-field>
         @if (destination() === nouvelle) {
           <mat-form-field>
-            <mat-label>Nom de la nouvelle catégorie</mat-label>
+            <mat-label>{{ m().nomDeLaNouvelle }}</mat-label>
             <input matInput #nomNouvelle (input)="nomDeLaNouvelle.set(nomNouvelle.value)" />
           </mat-form-field>
         }
-        <button matButton="filled" type="button" (click)="deplacer()">Déplacer</button>
-        <button matButton type="button" (click)="choisies.set(aucune)">Tout décocher</button>
+        <button matButton="filled" type="button" (click)="deplacer()">{{ m().deplacer }}</button>
+        <button matButton type="button" (click)="choisies.set(aucune)">{{ m().toutDecocher }}</button>
       </section>
     }
 
-    <ul [attr.aria-label]="aRanger() ? 'Les références à ranger' : 'Les références de ' + titre()" class="grille fine">
+    <ul [attr.aria-label]="aRanger() ? m().lesReferencesARanger : m().lesReferencesDe(titre())" class="grille fine">
       @for (r of montrees(); track r.nom) {
         <li class="carte colonne" [class.choisie]="choisies().has(r.nom)">
           <div class="vignette">
             @if (r.image) {
-              <img [src]="image(r.image)" [alt]="'Image de « ' + r.titre + ' »'" loading="lazy" />
+              <img [src]="image(r.image)" [alt]="m().imageDe(r.titre)" loading="lazy" />
             } @else {
               <app-icone nom="image" />
             }
@@ -142,19 +144,19 @@ const FILTRES: Filtre[] = [
               <span class="coin">{{ duree(r.duree) }}</span>
             }
             @if (r.image && r.image === miniature()) {
-              <span class="coin haut">Miniature de {{ titre() }}</span>
+              <span class="coin haut">{{ m().miniatureDe(titre()) }}</span>
             }
           </div>
           <mat-checkbox [checked]="choisies().has(r.nom)" (change)="cocher(r.nom, $event.checked)">{{ r.titre || r.nom }}</mat-checkbox>
           <p class="ligne">
             @if (r.plateforme === 'images') {
-              <span class="puce">Collection d'images</span>
+              <span class="puce">{{ m().collectionDImages }}</span>
             } @else {
-              <span class="puce" [class.attente]="!r.texte">{{ r.texte ? 'Texte prêt' : 'Pas encore de texte' }}</span>
+              <span class="puce" [class.attente]="!r.texte">{{ r.texte ? m().textePret : m().filtres.sansTexte }}</span>
               @if (r.video) {
-                <span class="puce bleue">Vidéo sur ce PC</span>
+                <span class="puce bleue">{{ m().filtres.videoIci }}</span>
               } @else if (r.texte) {
-                <span class="puce doux">Texte seul</span>
+                <span class="puce doux">{{ m().filtres.texteSeul }}</span>
               }
             }
             @if (r.dossier && !aRanger()) {
@@ -162,9 +164,9 @@ const FILTRES: Filtre[] = [
             }
           </p>
           <div class="ligne bas">
-            <a matButton [href]="ancienne + '#' + r.nom" title="Encore sur l'ancienne page">Ouvrir</a>
+            <a matButton [href]="ancienne + '#' + r.nom" [title]="m().anciennePage">{{ m().ouvrir }}</a>
             @if (!aRanger() && r.image && r.image !== miniature()) {
-              <button matButton type="button" (click)="regler({ miniature: r.image })">En faire la miniature</button>
+              <button matButton type="button" (click)="regler({ miniature: r.image })">{{ m().enFaireLaMiniature }}</button>
             }
           </div>
         </li>
@@ -172,21 +174,18 @@ const FILTRES: Filtre[] = [
     </ul>
 
     @if (!references().length) {
-      <p class="doux">{{ aRanger() ? 'Tout est rangé.' : "Cette catégorie est vide pour l'instant." }}</p>
+      <p class="doux">{{ aRanger() ? m().toutEstRange : m().categorieVide }}</p>
     } @else if (!gardees().length) {
-      <p class="doux">Rien ne correspond.</p>
+      <p class="doux">{{ m().rienNeCorrespond }}</p>
     }
     @if (gardees().length > montrees().length) {
       <div class="ligne">
-        <p class="doux">{{ montrees().length }} références montrées sur {{ gardees().length }}.</p>
-        <button matButton="outlined" type="button" (click)="paquets.set(paquets() + 1)">Montrer {{ suivantes() }} de plus</button>
+        <p class="doux">{{ m().montreesSur(montrees().length, gardees().length) }}</p>
+        <button matButton="outlined" type="button" (click)="paquets.set(paquets() + 1)">{{ m().montrerDePlus(suivantes()) }}</button>
       </div>
     }
     @if (!aRanger()) {
-      <p class="doux">
-        Une vidéo ajoutée par lot arrive directement dans sa catégorie, sans passer par l'accueil. Sa série reste notée
-        dans sa fiche : tape son nom dans la recherche pour la retrouver.
-      </p>
+      <p class="doux">{{ m().parLot }}</p>
     }
   `,
 })
@@ -194,23 +193,25 @@ export class EcranCategorie {
   /** Le nom de la catégorie, pris dans l'adresse ; rien pour « À ranger ». */
   readonly categorie = input<string>();
   private readonly coeur = inject(Coeur);
+  protected readonly m = inject(Langue).mots;
   private readonly rangement = signal<Rangement>({ categories: [], a_ranger: 0 });
   protected readonly references = signal<Reference[]>([]);
   protected readonly aRanger = computed(() => !this.categorie());
   private readonly fiche = computed(() => this.rangement().categories.find((c) => c.nom === this.categorie()));
-  protected readonly titre = computed(() => (this.aRanger() ? 'À ranger' : (this.fiche()?.titre ?? this.categorie() ?? '')));
+  protected readonly titre = computed(() => (this.aRanger() ? this.m().aRanger : (this.fiche()?.titre ?? this.categorie() ?? '')));
   protected readonly miniature = computed(() => this.fiche()?.miniature ?? null);
   protected readonly dossiers = computed(() => this.fiche()?.dossiers ?? []);
   protected readonly resume = computed(() => {
     const toutes = this.references();
     const videos = toutes.filter((r) => r.plateforme !== 'images');
+    const m = this.m();
     const parts = [
-      compte(videos.length, 'vidéo'),
-      compte(toutes.length - videos.length, "collection d'images", "collections d'images"),
-      videos.length ? `${videos.filter((r) => r.texte).length} avec leur texte` : '',
-      videos.length ? `${videos.filter((r) => r.video).length} avec leur vidéo sur ce PC` : '',
+      m.nVideos(videos.length),
+      m.nCollections(toutes.length - videos.length),
+      videos.length ? m.avecLeurTexte(videos.filter((r) => r.texte).length) : '',
+      videos.length ? m.avecLeurVideo(videos.filter((r) => r.video).length) : '',
     ];
-    return parts.filter(Boolean).join(' · ') || (this.aRanger() ? 'Rien à ranger.' : 'Aucune référence.');
+    return parts.filter(Boolean).join(' · ') || (this.aRanger() ? m.rienARanger : m.aucuneReference);
   });
 
   protected readonly filtre = signal(0);
@@ -237,8 +238,8 @@ export class EcranCategorie {
       ...(c.nom === this.categorie() ? [] : [{ valeur: c.nom, nom: c.titre }]),
       ...c.dossiers.map((d) => ({ valeur: `${c.nom}/${d.nom}`, nom: `${c.titre} › ${d.titre}` })),
     ]),
-    ...(this.aRanger() ? [] : [{ valeur: '', nom: 'À ranger' }]),
-    { valeur: NOUVELLE, nom: 'Une nouvelle catégorie…' },
+    ...(this.aRanger() ? [] : [{ valeur: '', nom: this.m().aRanger }]),
+    { valeur: NOUVELLE, nom: this.m().uneNouvelleCategorie },
   ]);
   /** La destination choisie dans le menu ; sans choix encore, c'est la première de la liste, celle que le menu montre. */
   protected readonly choix = signal<string | null>(null);
@@ -303,9 +304,8 @@ export class EcranCategorie {
       dans,
     });
     if (!fait) return;
-    const s = fait.nombre > 1 ? 's' : '';
-    const combien = `${fait.nombre} référence${s}`;
-    this.phrase.set([...fait.creations, fait.ou ? `${combien} rangée${s} dans ${fait.ou}` : `${combien} remise${s} à ranger`].join('\n'));
+    const m = this.m();
+    this.phrase.set([...fait.creations, fait.ou ? m.rangees(fait.nombre, fait.ou) : m.remises(fait.nombre)].join('\n'));
     this.choisies.set(this.aucune);
     this.choix.set(null);
     this.nomDeLaNouvelle.set('');

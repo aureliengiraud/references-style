@@ -1,4 +1,5 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { Langue } from './langue';
 
 // Ce que le cœur Rust répond à la page : les formes de « reference schema » (crates/coeur/src/api.rs).
 export type Contenu = {
@@ -35,10 +36,6 @@ export const ANCIENNE = 'http://127.0.0.1:5199/';
 /** L'adresse d'une image du dépôt, par son identifiant « reference/image.jpg ». */
 export const adresseImage = (id: string) => `/image/${id}`;
 
-/** « 1 vidéo », « 2 vidéos » ; rien pour zéro. */
-export const compte = (n: number, mot: string, pluriel = mot + 's') =>
-  n ? `${n} ${n > 1 ? pluriel : mot}` : '';
-
 /** 724 secondes se lisent « 12:04 ». */
 export const duree = (secondes: number) =>
   secondes
@@ -59,6 +56,7 @@ const LECTURES = ['liste', 'categories', 'images'];
 export class Coeur {
   /** Le dernier souci, dit en haut de la page avec le geste qui en sort. */
   readonly souci = signal<Souci | null>(null);
+  private readonly langue = inject(Langue);
 
   /**
    * Rend la réponse de la commande, ou rien si elle a refusé (le souci est alors affiché).
@@ -66,7 +64,7 @@ export class Coeur {
    * Une lecture qui réussit ne l'efface pas, car un écran en lance plusieurs à la fois.
    */
   async appeler<T>(commande: string, args: object = {}): Promise<T | null> {
-    let souci: Souci = { message: 'Le programme ne répond plus.', geste: 'Relance « reference ui ».' };
+    let souci: Souci = this.langue.mots().programmeMuet;
     if (!LECTURES.includes(commande)) this.souci.set(null);
     try {
       const reponse = await fetch(`/api/${commande}`, {

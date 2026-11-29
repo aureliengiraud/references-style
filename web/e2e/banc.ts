@@ -88,7 +88,18 @@ export class Bibliotheque {
   }
 }
 
-export const test = base.extend<{ bibliotheque: Bibliotheque }>({
+export const test = base.extend<{ bibliotheque: Bibliotheque; francais: boolean }>({
+  // La page s'ouvre en anglais. Les essais des écrans sont écrits en français : ils le choisissent d'avance,
+  // comme le ferait le bouton. Un essai de la langue le refuse : test.use({ francais: false }).
+  francais: [true, { option: true }],
+  page: async ({ page, francais }, use) => {
+    if (francais) {
+      await page.addInitScript(() => {
+        if (!localStorage.getItem('langue')) localStorage.setItem('langue', 'fr');
+      });
+    }
+    await use(page);
+  },
   bibliotheque: async ({}, use) => {
     const bibliotheque = new Bibliotheque();
     await use(bibliotheque);

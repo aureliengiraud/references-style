@@ -108,6 +108,8 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Rôles : lecture, parallaxe, animation, carte, images (lisent) ; assistant (lit, propose, dépose) ; pilote (tout).
       Sans rôle dit, c'est assistant. Sans rien dire de soi, c'est toi dans ton terminal : rien n'est fermé, rien n'est noté.
       Dire qu'un texte est relu (--relu) reste ton geste : aucun rôle ne l'ouvre.
+      Chaque référence a un code, donné une fois (RS-P01) : il se donne à la place de son nom, et RS-P01/000m04s.jpg désigne une de ses images.
+      « reference liste --json » donne les codes. Ils sont gardés à côté du journal, dans projets.json.
       Chaque appel d'une IA ou d'un autre outil est noté dans appels.jsonl, dans le dossier des vidéos (ou celui de REFERENCES_JOURNAL) :
       qui, pour quel outil, quelle commande, combien de choses prises. Jamais un titre, un texte ni un chemin.
 

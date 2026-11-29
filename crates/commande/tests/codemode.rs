@@ -329,6 +329,7 @@ fn le_mode_d_emploi_dit_comment_se_presenter_et_ce_que_chaque_role_ouvre() {
         "Rôles : lecture, parallaxe, animation, carte, images (lisent) ; assistant (lit, propose, dépose) ; pilote (tout).",
         "Dire qu'un texte est relu (--relu) reste ton geste : aucun rôle ne l'ouvre.",
         "Chaque appel d'une IA ou d'un autre outil est noté dans appels.jsonl",
+        "Chaque référence a un code, donné une fois (RS-P01) : il se donne à la place de son nom, et RS-P01/000m04s.jpg désigne une de ses images.",
         "Tout se commande par lui comme par la commande : c'est le rôle donné à l'outil qui ouvre ou ferme.",
     ] {
         assert!(mode_d_emploi.contains(phrase), "il manque « {phrase} » dans : {mode_d_emploi}");
@@ -386,4 +387,150 @@ fn un_drapeau_a_faux_ne_demande_rien() {
     assert_eq!(r[0]["result"]["isError"], false, "{}", r[0]);
     let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["commande"], l["categorie"], l["resultat"]])).collect();
     assert_eq!(dit, [json!(["grouper", "proposer", "ok"]), json!(["decrire", "proposer", "ok"])]);
+}
+
+// C269 : un code par référence. Dans cet outil, le « projet » de la convention est une référence : RS-P01, donné une fois.
+
+fn trois_references() -> Banc {
+    let b = Banc::nouveau();
+    b.fiche("une-balade", r#"{ "plateforme": "youtube", "titre": "Une balade", "ajoute_le": "2026-11-01" }"#);
+    b.fiche("un-port", r#"{ "plateforme": "youtube", "titre": "Un port", "ajoute_le": "2026-11-02" }"#);
+    // Les plus anciennes fiches n'ont pas de date d'ajout : elles passent devant.
+    b.fiche("affiches", r#"{ "plateforme": "images", "titre": "Affiches" }"#);
+    b.ecrire("references/une-balade/images/000m04s.jpg", "image");
+    b
+}
+
+fn liste_en_json(b: &Banc) -> Vec<Value> {
+    let liste: Value = serde_json::from_str(&b.commande(&["liste", "--json"]).sortie).unwrap();
+    liste["references"].as_array().unwrap().iter().map(|r| json!([r["nom"], r["code"]])).collect()
+}
+
+fn pilote(b: &Banc, args: &[&str]) -> banc::Rendu {
+    b.commande_reglee(&[("SUITE_IA", "codex"), ("SUITE_ROLE", "pilote")], args)
+}
+
+#[test]
+fn chaque_reference_recoit_un_code_une_fois_dans_l_ordre_ou_elles_sont_arrivees() {
+    let b = trois_references();
+
+    // La liste est par nom ; les codes, eux, suivent la date d'ajout : « Une balade » est arrivée avant « Un port ».
+    assert_eq!(liste_en_json(&b), [json!(["affiches", "RS-P01"]), json!(["un-port", "RS-P03"]), json!(["une-balade", "RS-P02"])]);
+    let fiche: Value = serde_json::from_str(&b.commande(&["fiche", "un-port", "--json"]).sortie).unwrap();
+    assert_eq!(fiche["code"], "RS-P03");
+    // La liste à lire ne change pas : le code est pour les programmes.
+    assert!(!b.commande(&["liste"]).sortie.contains("RS-P"));
+
+    // Une référence arrivée ensuite prend le numéro suivant, même si sa date ou son nom la mettraient devant : un code ne change plus.
+    b.fiche("aaa", r#"{ "plateforme": "youtube", "titre": "Aaa", "ajoute_le": "2020-01-01" }"#);
+    assert_eq!(liste_en_json(&b)[..2], [json!(["aaa", "RS-P04"]), json!(["affiches", "RS-P01"])]);
+    // Un numéro ne se réutilise pas : celui d'une référence partie n'est pas redonné.
+    std::fs::remove_dir_all(b.depot.join("references/aaa")).unwrap();
+    b.fiche("zzz", r#"{ "plateforme": "youtube", "titre": "Zzz" }"#);
+    assert_eq!(liste_en_json(&b).last().unwrap(), &json!(["zzz", "RS-P05"]));
+    assert_eq!(b.commande(&["fiche", "RS-P04"]).erreur.lines().next(), Some("Code inconnu : RS-P04"), "la référence partie ne répond plus à son code");
+
+    // Le registre vit à côté du journal, sur le PC : rien n'est écrit dans la bibliothèque, aucune fiche ne change.
+    assert!(b.journal.join("projets.json").is_file());
+    assert_eq!(Banc::noms(&b.depot), ["references"]);
+    assert_eq!(b.json("references/une-balade/reference.json"), json!({ "plateforme": "youtube", "titre": "Une balade", "ajoute_le": "2026-11-01" }));
+}
+
+#[test]
+fn une_commande_accepte_le_code_a_la_place_du_nom() {
+    let b = trois_references();
+    b.commande(&["liste"]);
+
+    let fiche: Value = serde_json::from_str(&b.commande(&["fiche", "RS-P02", "--json"]).sortie).unwrap();
+    assert_eq!(fiche["nom"], "une-balade");
+    // Un élément d'un projet se désigne par projet + élément : ici, une image.
+    let r = b.commande(&["decrire", "RS-P02/000m04s.jpg", "--sujet", "Un pont"]);
+    assert!(r.reussie, "{}", r.erreur);
+    assert_eq!(b.json("references/une-balade/textes.json")["000m04s.jpg"]["sujet"], "Un pont");
+    // Plusieurs noms à la fois, et par le MCP aussi.
+    let r = b.mcp_role("pilote", &[appel(1, "appeler", json!({ "appels": [{ "commande": "ranger", "arguments": { "noms": ["RS-P01", "RS-P03"], "dans": "Vidéo" } }] }))]);
+    assert_eq!(r[0]["result"]["isError"], false, "{}", r[0]);
+    assert_eq!(b.json("references/un-port/reference.json")["categorie"], "video");
+    assert_eq!(b.json("references/affiches/reference.json")["categorie"], "video");
+
+    // Un code que personne ne porte est dit, avec le geste ; rien n'est lancé.
+    let r = b.commande(&["fiche", "RS-P99"]);
+    assert!(!r.reussie);
+    assert_eq!(r.erreur, "Code inconnu : RS-P99\n« reference liste --json » donne le code de chaque référence.\n");
+}
+
+#[test]
+fn le_journal_dit_quelle_reference_un_appel_vise() {
+    let b = trois_references();
+
+    pilote(&b, &["liste"]);
+    pilote(&b, &["fiche", "une-balade"]);
+    pilote(&b, &["decrire", "une-balade/000m04s.jpg", "--sujet", "Un pont"]);
+    pilote(&b, &["fiche", "RS-P03"]);
+    pilote(&b, &["ranger", "une-balade", "un-port", "--dans", "Vidéo"]);
+    pilote(&b, &["ranger", "affiches", "--dans", "Vidéo"]);
+    pilote(&b, &["fiche", "inconnue"]);
+    b.commande_reglee(&[("SUITE_IA", "codex"), ("SUITE_ROLE", "lecture")], &["decouper", "un-port"]);
+    pilote(&b, &["planche", "Port de Brume", "--elements", "Le phare"]);
+    // Un groupe peut porter le nom d'une référence : ce n'en est pas une.
+    pilote(&b, &["grouper", "Affiches", "--images", "une-balade/000m04s.jpg"]);
+    b.mcp_role("lecture", &[appel(1, "appeler", json!({ "appels": [{ "commande": "decouper", "arguments": { "nom": "un-port" } }] }))]);
+    std::fs::remove_dir_all(b.depot.join("references/port-de-brume")).unwrap();
+    pilote(&b, &["fiche", "port-de-brume"]);
+
+    let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["commande"], l["resultat"], l["projet"]])).collect();
+    assert_eq!(dit, [
+        json!(["liste", "ok", null]),
+        json!(["fiche", "ok", "RS-P02"]),
+        json!(["decrire", "ok", "RS-P02"]),
+        json!(["fiche", "ok", "RS-P03"]),
+        // Plusieurs références à la fois : l'appel n'en vise pas une.
+        json!(["ranger", "ok", null]),
+        json!(["ranger", "ok", "RS-P01"]),
+        json!(["fiche", "erreur", null]),
+        // Un refus dit aussi ce qui était visé.
+        json!(["decouper", "refuse", "RS-P03"]),
+        // Une référence créée par l'appel reçoit son code aussitôt.
+        json!(["planche", "ok", "RS-P04"]),
+        // Un groupe n'est pas une référence.
+        json!(["grouper", "ok", null]),
+        // Par le MCP, un refus dit aussi ce qui était visé.
+        json!(["decouper", "refuse", "RS-P03"]),
+        // Une référence partie n'est plus un projet, même si son numéro reste pris.
+        json!(["fiche", "erreur", null]),
+    ]);
+}
+
+#[test]
+fn une_reference_renommee_garde_son_code() {
+    let b = trois_references();
+    b.commande(&["liste"]);
+
+    let r = pilote(&b, &["fiche", "une-balade", "--titre", "Le long du canal"]);
+
+    assert!(r.reussie, "{}", r.erreur);
+    assert!(liste_en_json(&b).contains(&json!(["le-long-du-canal", "RS-P02"])), "{:?}", liste_en_json(&b));
+    assert_eq!(b.appels()[0]["projet"], "RS-P02");
+    let fiche: Value = serde_json::from_str(&b.commande(&["fiche", "RS-P02", "--json"]).sortie).unwrap();
+    assert_eq!(fiche["nom"], "le-long-du-canal");
+}
+
+#[test]
+fn un_registre_qui_ne_peut_pas_s_ecrire_n_empeche_rien() {
+    let b = trois_references();
+    let bouche = b.videos.parent().unwrap().join("pas-un-dossier");
+    std::fs::write(&bouche, "un fichier là où le registre voudrait son dossier").unwrap();
+
+    let r = b.commande_reglee(&[("REFERENCES_JOURNAL", bouche.to_str().unwrap())], &["liste", "--json"]);
+
+    assert!(r.reussie, "{}", r.erreur);
+    let liste: Value = serde_json::from_str(&r.sortie).unwrap();
+    assert_eq!(liste["references"].as_array().unwrap().len(), 3);
+    assert_eq!(liste["references"][0]["code"], "", "sans registre, pas de code : la liste vient quand même");
+
+    // Un registre qu'on ne sait pas lire n'est pas réécrit : on ne redonne pas des numéros par-dessus les anciens.
+    std::fs::create_dir_all(&b.journal).unwrap();
+    std::fs::write(b.journal.join("projets.json"), "{ abîmé").unwrap();
+    assert_eq!(liste_en_json(&b)[0], json!(["affiches", ""]));
+    assert_eq!(std::fs::read_to_string(b.journal.join("projets.json")).unwrap(), "{ abîmé");
 }

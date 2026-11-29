@@ -29,9 +29,9 @@ fn ranger_puis_liste_en_json() {
     b.commande(&["ranger", "une-balade", "--dans", "Vidéo/Canal de l'Ourcq"]);
 
     assert_eq!(json_de(&b, &["liste", "--json"]), json!({ "references": [
-        { "nom": "le-relief", "titre": "Le relief", "auteur": "Carto", "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "duree": 0,
+        { "nom": "le-relief", "code": "RS-P01", "titre": "Le relief", "auteur": "Carto", "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "duree": 0,
           "serie": "Cartes", "categorie": "", "dossier": "", "image": "", "texte": false, "video": false },
-        { "nom": "une-balade", "titre": "Une balade", "auteur": "", "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube", "duree": 0,
+        { "nom": "une-balade", "code": "RS-P02", "titre": "Une balade", "auteur": "", "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube", "duree": 0,
           "serie": "", "categorie": "video", "dossier": "canal-de-l-ourcq", "image": "une-balade/000m04s.jpg", "texte": false, "video": false },
     ] }));
     assert_eq!(json_de(&b, &["liste", "--a-ranger", "--json"])["references"].as_array().unwrap().len(), 1);

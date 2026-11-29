@@ -101,6 +101,7 @@ pub fn catalogue() -> Vec<Commande> {
     let reference = |en_plus: Vec<(&str, Value)>| {
         let mut proprietes = vec![
             ("nom", texte("Le nom de son dossier : c'est par lui qu'on la désigne.")),
+            ("code", texte("Son code dans la suite Studio, donné une fois : RS-P01. Il se donne à la place du nom. Vide si le registre des codes ne peut pas s'écrire.")),
             ("titre", texte("")), ("auteur", texte("")), ("url", texte("Le lien de la vidéo ; vide pour une collection d'images.")),
             ("plateforme", texte("youtube, instagram… ou « images » pour une collection d'images.")),
             ("duree", nombre("La durée de la vidéo en secondes ; 0 si elle n'est pas notée.")),
@@ -776,13 +777,16 @@ pub fn verifier_appel(nom: &str, arguments: &Value) -> Rendu<()> {
 /// Lance une commande du catalogue avec ses arguments, et rend sa réponse telle que son schéma l'annonce.
 pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
     verifier_appel(nom, arguments)?;
+    // Un code donné à la place d'un nom (RS-P03) redevient ce nom.
+    let arguments = &crate::codemode::sans_codes(lieux, arguments)?;
     let vide = Map::new();
     let a = Args(arguments.as_object().unwrap_or(&vide));
     let depot = &lieux.depot;
     let ou = || a.texte("dans").map_or(Ou::Partout, Ou::Dans);
     // Ce qui se dit d'une référence, dans une liste comme sur sa fiche.
+    let codes = std::cell::OnceCell::new();
     let reference = |r: &Fiche| json!({
-        "nom": r.nom, "titre": r.texte("titre"), "auteur": r.texte("auteur"), "url": r.texte("url"),
+        "nom": r.nom, "code": codes.get_or_init(|| crate::codemode::codes(lieux)).get(&r.nom).cloned().unwrap_or_default(), "titre": r.texte("titre"), "auteur": r.texte("auteur"), "url": r.texte("url"),
         "plateforme": r.texte("plateforme"), "duree": r.champs.get("duree").and_then(Value::as_f64).map_or(0, |d| d.max(0.0).round() as u64),
         "serie": r.texte("serie"), "categorie": r.texte("categorie"), "dossier": r.texte("dossier"),
         "texte": texte_pret(depot, &r.nom), "video": lieux.videos.join(&r.nom).join("video.mkv").is_file(),
@@ -837,6 +841,9 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         "fiche" => {
             let nom = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", "Par exemple : reference fiche une-balade. Les noms sont ceux de la commande « liste »."))?;
             let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi"), images: a.textes_donnes("images") })?;
+            if f.nom != nom {
+                crate::codemode::suivre(lieux, nom, &f.nom);
+            }
             let nom = f.nom.as_str(); // un nouveau titre lui a peut-être donné un nouveau nom
             let dossier = depot.join("references").join(nom);
             let collection = est_collection(&f);

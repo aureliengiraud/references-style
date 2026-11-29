@@ -34,7 +34,7 @@ fn fiche_dit_ce_qu_il_faut_pour_montrer_la_fiche_d_une_video() {
     let b = balade();
 
     assert_eq!(json_de(&b, &["fiche", "une-balade", "--json"]), json!({
-        "nom": "une-balade", "titre": "Une balade", "auteur": "Lina Arroyo", "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube",
+        "nom": "une-balade", "code": "RS-P01", "titre": "Une balade", "auteur": "Lina Arroyo", "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube",
         "duree": 492, "serie": "", "categorie": "video", "dossier": "canal", "pourquoi": "Le rythme des plans.",
         // Les images gardées d'une vidéo portent le nom de leur seconde ; le reste, ce sont des photos ajoutées, chacune avec sa provenance.
         "images": ["000m04s.jpg", "002m14s.jpg"],

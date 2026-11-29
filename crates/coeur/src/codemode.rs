@@ -4,8 +4,9 @@
 
 use crate::ajout::maintenant;
 use crate::api::{Commande, appeler, catalogue, commande, verifier_appel};
-use crate::{Lieux, Rendu, Souci};
+use crate::{Lieux, Rendu, Souci, ecrire_json, lire_json, references};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::time::Instant;
@@ -173,9 +174,132 @@ fn dernier_numero(journal: &mut File) -> io::Result<u64> {
     Ok(fin.lines().rev().find_map(|l| serde_json::from_str::<Value>(l).ok()?["id"].as_str()?.rsplit('-').next()?.parse().ok()).unwrap_or(0))
 }
 
+// Les codes de projet. Dans cet outil, le « projet » de la convention est une référence : une vidéo, une collection, une planche.
+
+fn code(numero: u64) -> String {
+    format!("{OUTIL}-P{numero:02}")
+}
+
+fn est_un_code(texte: &str) -> bool {
+    texte.strip_prefix(OUTIL).and_then(|reste| reste.strip_prefix("-P")).is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// Le registre des codes : le numéro de chaque référence, par son nom. Il vit à côté du journal, sur le PC : la bibliothèque n'en porte rien.
+/// Un nom n'en sort jamais, même quand la référence part : son numéro ne se redonne donc pas.
+// ponytail: une référence renommée par l'ancien outil Node perd son code (elle en reçoit un neuf). Plus de souci quand Node s'éteint (C261).
+type Registre = BTreeMap<String, u64>;
+
+/// Sous le verrou du journal : lit le registre, le laisse changer, et l'écrit s'il a changé.
+/// Rien si le registre ne peut pas s'écrire, ou s'il est là mais illisible : un fichier qu'on ne sait pas lire ne se réécrit pas.
+fn avec_le_registre<T>(lieux: &Lieux, geste: impl FnOnce(&mut Registre) -> T) -> Option<T> {
+    fs::create_dir_all(&lieux.journal).ok()?;
+    let verrou = OpenOptions::new().create(true).truncate(false).write(true).open(lieux.journal.join("appels.verrou")).ok()?;
+    verrou.lock().ok()?;
+    let fichier = lieux.journal.join("projets.json");
+    let mut registre: Registre = if fichier.exists() {
+        lire_json(&fichier)?["codes"].as_object()?.iter().map(|(nom, n)| Some((nom.clone(), n.as_u64()?))).collect::<Option<_>>()?
+    } else {
+        Registre::new()
+    };
+    let avant = registre.clone();
+    let rendu = geste(&mut registre);
+    if registre != avant {
+        ecrire_json(&fichier, &json!({ "codes": registre })).ok()?;
+    }
+    Some(rendu)
+}
+
+/// Les codes des références, par nom. Celle qui n'en a pas en reçoit un, dans l'ordre où elles sont arrivées (leur date d'ajout,
+/// puis leur nom). Un code est donné une fois : il ne change plus, et le numéro d'une référence partie ne se redonne pas.
+/// Sans registre, pas de codes : aucun appel n'échoue pour ça.
+pub(crate) fn codes(lieux: &Lieux) -> BTreeMap<String, String> {
+    let Ok(mut fiches) = references(&lieux.depot) else { return BTreeMap::new() };
+    fiches.sort_by(|a, b| (a.texte("ajoute_le"), &a.nom).cmp(&(b.texte("ajoute_le"), &b.nom)));
+    avec_le_registre(lieux, |registre| {
+        for f in &fiches {
+            if !registre.contains_key(&f.nom) {
+                registre.insert(f.nom.clone(), registre.values().max().map_or(1, |dernier| dernier + 1));
+            }
+        }
+        registre.iter().map(|(nom, n)| (nom.clone(), code(*n))).collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Une référence renommée garde son code : il suit son nouveau nom.
+// ponytail: si le nouveau nom est celui d'une référence partie, le numéro de celle-ci sort du registre ; garder les partis à part si ça compte un jour.
+pub(crate) fn suivre(lieux: &Lieux, ancien: &str, nouveau: &str) {
+    avec_le_registre(lieux, |registre| {
+        if let Some(numero) = registre.remove(ancien) {
+            registre.insert(nouveau.to_string(), numero);
+        }
+    });
+}
+
+fn est_une_reference(lieux: &Lieux, nom: &str) -> bool {
+    !nom.is_empty() && lieux.depot.join("references").join(nom).join("reference.json").is_file()
+}
+
+/// Le nom de la référence qui porte ce code, si elle est encore là.
+fn nom_du_code(lieux: &Lieux, code: &str) -> Option<String> {
+    codes(lieux).into_iter().find(|(nom, c)| c == code && est_une_reference(lieux, nom)).map(|(nom, _)| nom)
+}
+
+/// Le code d'une référence, qu'on la désigne par son nom ou déjà par son code.
+fn code_de(lieux: &Lieux, designe: &str) -> Option<String> {
+    if est_un_code(designe) {
+        return nom_du_code(lieux, designe).map(|_| designe.to_string());
+    }
+    if est_une_reference(lieux, designe) { codes(lieux).remove(designe) } else { None }
+}
+
+/// Les arguments qui désignent une référence, ou une de ses images (« reference/image.jpg »).
+const DESIGNENT: [&str; 7] = ["nom", "planche", "image", "noms", "cibles", "images", "miniature"];
+
+/// Un code donné à la place d'un nom (RS-P03, ou RS-P03/image.jpg) redevient ce nom, avant que la commande le lise.
+pub(crate) fn sans_codes(lieux: &Lieux, arguments: &Value) -> Rendu<Value> {
+    let traduit = |texte: &str| -> Rendu<Option<String>> {
+        let (tete, suite) = texte.split_once('/').map_or((texte, None), |(tete, suite)| (tete, Some(suite)));
+        if !est_un_code(tete) {
+            return Ok(None);
+        }
+        let nom = nom_du_code(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), "« reference liste --json » donne le code de chaque référence."))?;
+        Ok(Some(suite.map_or(nom.clone(), |suite| format!("{nom}/{suite}"))))
+    };
+    let mut arguments = arguments.clone();
+    for cle in DESIGNENT {
+        let textes: Vec<&mut Value> = match arguments.get_mut(cle) {
+            Some(Value::Array(liste)) => liste.iter_mut().collect(),
+            Some(valeur) => vec![valeur],
+            None => Vec::new(),
+        };
+        for valeur in textes {
+            if let Some(nom) = valeur.as_str().map(traduit).transpose()?.flatten() {
+                *valeur = nom.into();
+            }
+        }
+    }
+    Ok(arguments)
+}
+
+/// Le projet qu'un appel vise, s'il n'en vise qu'un : la référence qu'il nomme, ou celle dont il nomme une image.
+fn projet_vise(lieux: &Lieux, arguments: &Value) -> Option<String> {
+    let tete = |valeur: &Value| valeur.as_str().map(|v| v.split('/').next().unwrap_or(v).to_string());
+    let designe = ["nom", "planche", "image", "noms", "cibles"].iter().find_map(|cle| match &arguments[*cle] {
+        Value::Array(liste) if liste.len() == 1 => tete(&liste[0]),
+        valeur => tete(valeur),
+    })?;
+    code_de(lieux, &designe)
+}
+
+/// Les commandes qui créent une référence : leur réponse dit son nom.
+const CREENT: [&str; 3] = ["ajouter", "importer", "planche"];
+
 /// Un appel, tel que le journal le garde.
 pub struct Appel<'a> {
     pub commande: &'a str,
+    /// Le code de la référence visée ; rien si l'appel n'en vise pas une (liste, aide, plusieurs à la fois).
+    pub projet: Option<String>,
     pub categorie: &'a str,
     pub resultat: &'a str,
     pub pris: String,
@@ -192,7 +316,7 @@ pub fn noter(lieux: &Lieux, qui: &Appelant, appel: &Appel) {
 
 /// Note une demande d'aide : le mode d'emploi, ou la description des commandes. Elle ne vise aucun projet.
 pub fn noter_l_aide(lieux: &Lieux, qui: &Appelant, commande: &str, pris: String) {
-    noter(lieux, qui, &Appel { commande, categorie: "lire", resultat: "ok", pris, ms: 0 });
+    noter(lieux, qui, &Appel { commande, projet: None, categorie: "lire", resultat: "ok", pris, ms: 0 });
 }
 
 fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
@@ -205,7 +329,7 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
     // « pris » commence par son compte : le même en chiffre, pour que le tableau de bord additionne sans relire la phrase.
     let nombre: u64 = appel.pris.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
     let ligne = json!({
-        "id": format!("{OUTIL}-{:06}", dernier_numero(&mut journal)? + 1), "quand": quand, "outil": OUTIL, "projet": null,
+        "id": format!("{OUTIL}-{:06}", dernier_numero(&mut journal)? + 1), "quand": quand, "outil": OUTIL, "projet": appel.projet,
         "ia": qui.ia, "pour": qui.pour, "role": qui.role, "raison": qui.raison,
         "commande": appel.commande, "categorie": appel.categorie, "resultat": appel.resultat, "pris": appel.pris, "nombre": nombre, "ms": appel.ms, "t": t,
     });
@@ -214,7 +338,7 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
 
 /// Note un appel qui n'a pas pu être lancé parce qu'il était mal écrit : c'est une panne, elle compte.
 pub fn noter_la_panne(lieux: &Lieux, qui: &Appelant, nom: &str) {
-    noter(lieux, qui, &Appel { commande: nom, categorie: commande(nom).map_or("", |c| c.categorie), resultat: "erreur", pris: "rien".into(), ms: 0 });
+    noter(lieux, qui, &Appel { commande: nom, projet: None, categorie: commande(nom).map_or("", |c| c.categorie), resultat: "erreur", pris: "rien".into(), ms: 0 });
 }
 
 /// La catégorie de cet appel, s'il change ce qui est là alors que sa commande ne le fait pas d'habitude, et le refus si le rôle ne l'ouvre pas.
@@ -237,7 +361,8 @@ pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value
     let (categorie, _, ferme) = juger(qui, nom, arguments);
     match ferme {
         Some((souci, pris)) => {
-            noter(lieux, qui, &Appel { commande: nom, categorie, resultat: "refuse", pris, ms: 0 });
+            let projet = if qui.est_la_personne() { None } else { projet_vise(lieux, arguments) };
+            noter(lieux, qui, &Appel { commande: nom, projet, categorie, resultat: "refuse", pris, ms: 0 });
             Err(souci)
         }
         None => Ok(()),
@@ -249,6 +374,9 @@ pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value
 pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value) -> Rendu<Value> {
     let debut = Instant::now();
     let (categorie, change, ferme) = juger(qui, nom, arguments);
+    // Le projet se lit avant de lancer : un nouveau titre peut changer le nom de la référence. La personne n'est pas notée : inutile de chercher.
+    let note = !qui.est_la_personne();
+    let projet = if note { projet_vise(lieux, arguments) } else { None };
     let (reponse, resultat, pris) = match ferme {
         Some((souci, pris)) => (Err(souci), "refuse", pris),
         None => match appeler(lieux, nom, arguments) {
@@ -257,6 +385,9 @@ pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value)
             Err(souci) => (Err(souci), "erreur", "rien".to_string()),
         },
     };
-    noter(lieux, qui, &Appel { commande: nom, categorie, resultat, pris, ms: debut.elapsed().as_millis() as u64 });
+    // Une référence créée par l'appel reçoit son code aussitôt.
+    let cree = || reponse.as_ref().ok().filter(|_| note && CREENT.contains(&nom)).and_then(|r| code_de(lieux, r["nom"].as_str()?));
+    let projet = projet.or_else(cree);
+    noter(lieux, qui, &Appel { commande: nom, projet, categorie, resultat, pris, ms: debut.elapsed().as_millis() as u64 });
     reponse
 }

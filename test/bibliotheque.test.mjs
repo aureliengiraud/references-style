@@ -816,9 +816,9 @@ test("page dans le navigateur : ranger les images d'un artiste, décrire une ima
 
   // Chercher sans accent, filtrer par source, choisir deux images, les regrouper.
   await p.getByRole('link', { name: 'Bibliothèque' }).click();
-  await p.getByLabel('Chercher').fill('doree');
+  await p.getByLabel('Chercher', { exact: true }).fill('doree');
   await p.getByText('1 image · 0 groupe').waitFor();
-  await p.getByLabel('Chercher').fill('');
+  await p.getByLabel('Chercher', { exact: true }).fill('');
   await p.getByLabel('Source').selectOption('pinterest');
   await p.getByText('3 images · 0 groupe').waitFor();
   await p.getByRole('checkbox', { name: 'Choisir essai/digue.jpg' }).check();
@@ -844,5 +844,363 @@ test("page dans le navigateur : ranger les images d'un artiste, décrire une ima
   await p.getByRole('button', { name: 'Retirer du groupe' }).click();
   await p.getByText('1 image · 1 groupe').waitFor();
   assert.deepEqual(json(b.depot, 'groupes/contre-jour-dore.json').images, ['essai/digue.jpg']);
+  assert.deepEqual(erreurs, []);
+});
+
+// ---- La planche de référence : les éléments d'une vidéo, leurs photos (Wikimedia Commons, le web), leurs crédits ----
+
+test('planche : une collection avec ses éléments ; la refaire ajoute des éléments et retouche les mots cherchés', () => {
+  const b = banc();
+  const r = outil.planche('Port de Brume', ['Le phare des Sablons', { nom: 'Les barques', mots: 'barque de pêche bois' }], b);
+  const elements = [{ nom: 'Le phare des Sablons', mots: 'Le phare des Sablons', images: [] }, { nom: 'Les barques', mots: 'barque de pêche bois', images: [] }];
+  assert.deepEqual(r, { nom: 'port-de-brume', titre: 'Port de Brume', elements });
+  assert.deepEqual(json(b.depot, 'references/port-de-brume/reference.json'), { plateforme: 'images', titre: 'Port de Brume', auteur: '', source: 'web', ajoute_le: AUJOURDHUI, pourquoi: '', elements });
+  assert.ok(existsSync(join(b.videos, 'port-de-brume/originaux'))); // « Ouvrir le dossier » marche dès la création
+
+  // La refaire : un élément connu (aux accents et aux majuscules près) change de mots, un nouveau s'ajoute, rien n'est perdu.
+  const r2 = outil.planche('port de brume', [{ nom: 'le phare des sablons', mots: ' phare Sablons jetée ' }, 'Le pont tournant'], b);
+  assert.deepEqual(r2.elements, [{ nom: 'Le phare des Sablons', mots: 'phare Sablons jetée', images: [] }, elements[1], { nom: 'Le pont tournant', mots: 'Le pont tournant', images: [] }]);
+  assert.equal(r2.titre, 'Port de Brume');
+});
+
+test("planche : un titre vide, un élément sans nom ou le nom d'une vidéo sont refusés ; un élément retiré laisse ses images dans la planche", async () => {
+  const b = banc();
+  assert.throws(() => outil.planche(' ', [], b), /titre/);
+  assert.throws(() => outil.planche('Port de Brume', ['  '], b), /nom/);
+  assert.ok(!existsSync(join(b.depot, 'references/port-de-brume')));
+  assert.throws(() => outil.planche(video(b), ['Le phare'], b), /vidéo/);
+  assert.equal(json(b.depot, 'references/cartes-qui-mentent/reference.json').elements, undefined);
+
+  outil.planche('Port de Brume', ['Le phare', 'Les barques'], b);
+  await outil.importer([image('jetee.png')], { ...b, nom: 'Port de Brume', element: 'Le phare' });
+  const r = outil.planche('Port de Brume', [], { ...b, retirer: ['le phare'] });
+  assert.deepEqual(r.elements, [{ nom: 'Les barques', mots: 'Les barques', images: [] }]);
+  assert.deepEqual(readdirSync(join(b.depot, 'references/port-de-brume/images')), ['jetee.jpg']);
+  assert.throws(() => outil.planche('Port de Brume', [], { ...b, retirer: ['absent'] }), /Élément inconnu : absent/);
+});
+
+test("importer et ranger : une image entre dans un élément de la planche, passe dans un autre, le quitte quand elle est retirée", async () => {
+  const b = banc();
+  outil.planche('Port de Brume', ['Le phare', 'Les barques'], b);
+  const r = await outil.importer([image('jetee.png'), image('coque.png')], { ...b, nom: 'Port de Brume', element: 'le phare' });
+  assert.deepEqual(r.images, ['coque.jpg', 'jetee.jpg']);
+  const elements = () => json(b.depot, 'references/port-de-brume/reference.json').elements.map((e) => [e.nom, e.images]);
+  assert.deepEqual(elements(), [['Le phare', ['coque.jpg', 'jetee.jpg']], ['Les barques', []]]);
+
+  assert.deepEqual(outil.ranger('port-de-brume', 'Les barques', ['coque.jpg'], b), { nom: 'Les barques', mots: 'Les barques', images: ['coque.jpg'] });
+  assert.deepEqual(elements(), [['Le phare', ['jetee.jpg']], ['Les barques', ['coque.jpg']]]);
+
+  // Un élément inconnu est refusé avant d'importer ; une image absente ou tordue, une collection qui n'est pas une planche aussi.
+  await assert.rejects(outil.importer([image('x.png')], { ...b, nom: 'Port de Brume', element: 'La halle' }), /Élément inconnu : La halle/);
+  assert.deepEqual(readdirSync(join(b.depot, 'references/port-de-brume/images')), ['coque.jpg', 'jetee.jpg']);
+  assert.throws(() => outil.ranger('port-de-brume', 'Le phare', ['absente.jpg'], b), /Image inconnue/);
+  assert.throws(() => outil.ranger('port-de-brume', 'Le phare', ['../reference.json'], b), /Image inconnue/);
+  await collection(b);
+  assert.throws(() => outil.ranger('essai', 'Le phare', ['digue.jpg'], b), /n'est pas une planche/);
+
+  outil.retirer('port-de-brume/jetee.jpg', b);
+  assert.deepEqual(elements(), [['Le phare', []], ['Les barques', ['coque.jpg']]]);
+});
+
+/** Un faux Wikimedia Commons : la recherche, les fiches par numéro, les images réduites. Il note ce qu'on lui demande. */
+async function commons(t) {
+  const png = readFileSync(image('source.png'));
+  const FICHES = [ // rendues dans le désordre, comme Commons : c'est « index » qui donne le rang
+    { pageid: 13, title: 'File:Carte postale de 1910.tif', mime: 'image/tiff', width: 1500, height: 960, meta: { LicenseShortName: { value: 'Public domain' } } },
+    { pageid: 14, title: 'File:Plan du phare.pdf', mime: 'application/pdf', width: 1240, height: 1754, meta: {} },
+    { pageid: 11, title: 'File:Le phare vu de la jetée.jpg', mime: 'image/jpeg', width: 4000, height: 3000,
+      meta: { Artist: { value: '<a href="//commons.wikimedia.org/wiki/User:Tessier" title="User:Tessier">M. Tessier</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } },
+    { pageid: 12, title: 'File:Phare, côté port.png', mime: 'image/png', width: 2400, height: 1600, meta: { Artist: { value: 'P.&nbsp;Varenne\n' }, LicenseShortName: { value: 'CC BY-SA 3.0' } } },
+  ];
+  const RANG = [11, 12, 13, 14];
+  const demandes = [];
+  const s = createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'), q = u.searchParams, base = `http://${req.headers.host}`;
+    demandes.push({ chemin: u.pathname, q: Object.fromEntries(q), agent: req.headers['user-agent'] ?? '' });
+    if (u.pathname.startsWith('/reduites/')) return void res.writeHead(200, { 'content-type': 'image/png' }).end(png);
+    if (u.pathname !== '/w/api.php' || q.get('gsrsearch') === 'panne') return void res.writeHead(503).end('trop de demandes');
+    const voulues = q.get('pageids') ? q.get('pageids').split('|').map(Number) : q.get('gsrsearch') === 'rien' ? [] : RANG;
+    const pages = FICHES.filter((f) => voulues.includes(f.pageid)).map((f) => ({
+      pageid: f.pageid, ns: 6, title: f.title, ...(q.get('generator') && { index: RANG.indexOf(f.pageid) + 1 }),
+      imageinfo: [{ width: f.width, height: f.height, mime: f.mime, url: `${base}/originaux/${encodeURIComponent(f.title.slice(5))}`,
+        thumburl: `${base}/reduites/${q.get('iiurlwidth')}px-${encodeURIComponent(f.title.slice(5))}.png`,
+        descriptionurl: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(f.title.slice(5).replaceAll(' ', '_'))}`, extmetadata: f.meta }],
+    }));
+    for (const id of voulues) if (!FICHES.some((f) => f.pageid === id)) pages.push({ pageid: id, missing: true });
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ batchcomplete: true, ...(pages.length && { query: { pages } }) }));
+  });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  const site = `http://127.0.0.1:${s.address().port}`;
+  return { api: `${site}/w/api.php`, demandes, reduite: (largeur, fichier) => `${site}/reduites/${largeur}px-${encodeURIComponent(fichier)}.png` };
+}
+const PAGE_COMMONS = (fichier) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(fichier)}`;
+
+test("chercherCommons : la recherche d'un élément rend des photos (auteur, licence, taille) dans l'ordre de Commons ; ce qui n'est pas une image est écarté", async (t) => {
+  const c = await commons(t), b = { ...banc(), outils: { commons: c.api } };
+  outil.planche('Port de Brume', [{ nom: 'Le phare', mots: 'phare des Sablons' }], b);
+  const r = await outil.chercherCommons('port-de-brume', 'le phare', b);
+  assert.deepEqual(r, { nom: 'port-de-brume', element: 'Le phare', mots: 'phare des Sablons', photos: [
+    { id: 11, titre: 'Le phare vu de la jetée', auteur: 'M. Tessier', licence: 'CC BY-SA 4.0', largeur: 4000, hauteur: 3000, vignette: c.reduite(330, 'Le phare vu de la jetée.jpg'), page: PAGE_COMMONS('Le_phare_vu_de_la_jetée.jpg'), deja: false },
+    { id: 12, titre: 'Phare, côté port', auteur: 'P. Varenne', licence: 'CC BY-SA 3.0', largeur: 2400, hauteur: 1600, vignette: c.reduite(330, 'Phare, côté port.png'), page: PAGE_COMMONS('Phare,_côté_port.png'), deja: false },
+    { id: 13, titre: 'Carte postale de 1910', auteur: 'auteur inconnu', licence: 'Public domain', largeur: 1500, hauteur: 960, vignette: c.reduite(330, 'Carte postale de 1910.tif'), page: PAGE_COMMONS('Carte_postale_de_1910.tif'), deja: false },
+  ] });
+
+  // La demande faite à Commons : les fichiers (espace 6), les mots de l'élément, une petite image pour la grille.
+  const { q, agent } = c.demandes[0];
+  assert.deepEqual([q.action, q.generator, q.gsrsearch, q.gsrnamespace, q.prop, q.iiurlwidth], ['query', 'search', 'phare des Sablons', '6', 'imageinfo', '330']);
+  assert.match(agent, /^references-style\/[\d.]+ \(/); // l'outil se nomme, comme Wikimedia le demande aux outils
+  assert.doesNotMatch(agent, /@|https?:|Mozilla/); // sans adresse d'une personne, et sans se faire passer pour un navigateur
+
+  // D'autres mots le temps d'une recherche ; rien trouvé ; Commons en panne ; un élément inconnu.
+  assert.equal((await outil.chercherCommons('port-de-brume', 'Le phare', { ...b, mots: ' lanterne ' })).mots, 'lanterne');
+  assert.equal(c.demandes.at(-1).q.gsrsearch, 'lanterne');
+  assert.deepEqual((await outil.chercherCommons('port-de-brume', 'Le phare', { ...b, mots: 'rien' })).photos, []);
+  await assert.rejects(outil.chercherCommons('port-de-brume', 'Le phare', { ...b, mots: 'panne' }), (e) => /Wikimedia Commons ne répond pas/.test(e.message) && /Réessaie/.test(e.geste));
+  await assert.rejects(outil.chercherCommons('port-de-brume', 'La halle', b), /Élément inconnu : La halle/);
+});
+
+test("prendreCommons : les photos cochées entrent dans l'élément, avec auteur, licence et page d'origine ; une photo déjà là n'est pas reprise", async (t) => {
+  const c = await commons(t), b = { ...banc(), outils: { commons: c.api } };
+  outil.planche('Port de Brume', ['Le phare', 'Les barques'], b);
+  const r = await outil.prendreCommons('port-de-brume', 'le phare', [11, '13', 14, 99, 'x; rm'], b);
+  assert.deepEqual(r, { nom: 'port-de-brume', element: 'Le phare', images: ['le-phare-vu-de-la-jetee.jpg', 'carte-postale-de-1910.jpg'], deja: 0, refusees: [
+    { photo: 'Plan du phare', raison: "ce n'est pas une image" },
+    { photo: '99', raison: 'introuvable sur Commons' },
+    { photo: 'x; rm', raison: "ce n'est pas un numéro de Commons" },
+  ] });
+  assert.deepEqual(json(b.depot, 'references/port-de-brume/textes.json')['le-phare-vu-de-la-jetee.jpg'],
+    { sujet: 'Le phare vu de la jetée', composition: '', style: '', art: '', categories: [], pour: [], lien: PAGE_COMMONS('Le_phare_vu_de_la_jetée.jpg'), relu: false, auteur: 'M. Tessier', licence: 'CC BY-SA 4.0' });
+  assert.deepEqual(json(b.depot, 'references/port-de-brume/reference.json').elements[0].images, ['le-phare-vu-de-la-jetee.jpg', 'carte-postale-de-1910.jpg']);
+
+  // C'est l'image réduite à 1920 qui est téléchargée (un TIFF ou un original de 40 Mo ne passeraient pas), par l'outil qui se nomme.
+  assert.equal(c.demandes[0].q.pageids, '11|13|14|99');
+  assert.deepEqual(c.demandes.filter((d) => d.chemin.startsWith('/reduites/')).map((d) => decodeURIComponent(d.chemin)),
+    ['/reduites/1920px-Le phare vu de la jetée.jpg.png', '/reduites/1920px-Carte postale de 1910.tif.png']);
+  assert.ok(c.demandes.every((d) => d.agent.startsWith('references-style/')));
+  assert.deepEqual(readdirSync(join(b.videos, 'port-de-brume/originaux')).sort(), ['carte-postale-de-1910.png', 'le-phare-vu-de-la-jetee.png']);
+
+  // Ce qui est déjà dans la planche (même page d'origine) n'est pas repris, même pour un autre élément ; la recherche le dit.
+  const r2 = await outil.prendreCommons('port-de-brume', 'Les barques', [11, 12], b);
+  assert.deepEqual(r2, { nom: 'port-de-brume', element: 'Les barques', images: ['phare-cote-port.jpg'], deja: 1, refusees: [] });
+  assert.deepEqual((await outil.chercherCommons('port-de-brume', 'Le phare', b)).photos.map((p) => p.deja), [true, true, true]);
+
+  // Rien de coché, plus de vingt photos, un élément inconnu : refusé, sans rien demander à Commons.
+  const avant = c.demandes.length;
+  await assert.rejects(outil.prendreCommons('port-de-brume', 'Le phare', [], b), /Aucune photo/);
+  await assert.rejects(outil.prendreCommons('port-de-brume', 'Le phare', Array.from({ length: 21 }, (_, i) => i + 1), b), /20 photos au plus/);
+  await assert.rejects(outil.prendreCommons('port-de-brume', 'La halle', [11], b), /Élément inconnu/);
+  assert.equal(c.demandes.length, avant);
+});
+
+test('credits : une ligne par photo de Commons (titre, auteur, licence, page) ; une image du web reste un modèle, sans crédit', async (t) => {
+  const c = await commons(t), web = await site(t), b = { ...banc(), outils: { commons: c.api } };
+  outil.planche('Port de Brume', ['Le phare', 'Les barques'], b);
+  assert.deepEqual(outil.credits('port-de-brume', b), { photos: 0, texte: '' });
+  await outil.prendreCommons('port-de-brume', 'Les barques', [12], b);
+  await outil.prendreCommons('port-de-brume', 'Le phare', [13, 11], b);
+  await outil.importer([`${web}/images/quai.png`], { ...b, nom: 'Port de Brume', element: 'Le phare' });
+  assert.deepEqual(outil.credits('port-de-brume', b), { photos: 3, texte: [
+    'Photos : Wikimedia Commons',
+    `« Carte postale de 1910 », auteur inconnu, Public domain, ${PAGE_COMMONS('Carte_postale_de_1910.tif')}`,
+    `« Le phare vu de la jetée », M. Tessier, CC BY-SA 4.0, ${PAGE_COMMONS('Le_phare_vu_de_la_jetée.jpg')}`,
+    `« Phare, côté port », P. Varenne, CC BY-SA 3.0, ${PAGE_COMMONS('Phare,_côté_port.png')}`,
+  ].join('\n') });
+  await collection(b);
+  assert.throws(() => outil.credits('essai', b), /n'est pas une planche/);
+});
+
+test("navigateur : sous Windows, une adresse s'ouvre dans le navigateur habituel, sans passer par un shell", () => {
+  const adresse = 'https://www.google.com/search?udm=2&q=phare%20des%20Sablons';
+  assert.deepEqual(outil.navigateur(adresse, 'win32'), ['rundll32', ['url.dll,FileProtocolHandler', adresse]]);
+  assert.equal(outil.navigateur(adresse, 'linux'), null);
+});
+
+test('commandes « planche », « commons », « credits » : une planche se crée, se cherche et se remplit en quelques lignes', async (t) => {
+  const c = await commons(t), b = banc();
+  const env = { ...process.env, REFERENCES_DEPOT: b.depot, REFERENCES_VIDEOS: b.videos, COMMONS: c.api };
+  // Le faux Commons vit dans ce processus : la commande ne peut pas être attendue en bloquant (spawnSync).
+  const lancee = (...args) => new Promise((ok) => {
+    const p = spawn('node', [OUTIL, ...args], { env });
+    let stdout = '', stderr = '';
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.stderr.on('data', (d) => { stderr += d; });
+    p.on('close', (status) => ok({ status, stdout, stderr }));
+  });
+  let r = await lancee('planche', 'Port de Brume', 'Le phare=phare des Sablons', 'Les barques');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'port-de-brume : 2 éléments (Le phare, Les barques)\n');
+  assert.deepEqual(json(b.depot, 'references/port-de-brume/reference.json').elements.map((e) => e.mots), ['phare des Sablons', 'Les barques']);
+
+  r = await lancee('commons', 'port-de-brume', 'Le phare');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '11\tLe phare vu de la jetée\tM. Tessier\tCC BY-SA 4.0\t4000x3000\n12\tPhare, côté port\tP. Varenne\tCC BY-SA 3.0\t2400x1600\n13\tCarte postale de 1910\tauteur inconnu\tPublic domain\t1500x960\n');
+  r = await lancee('commons', 'port-de-brume', 'Le phare', 'lanterne', 'rouge');
+  assert.equal(c.demandes.at(-1).q.gsrsearch, 'lanterne rouge');
+
+  r = await lancee('commons', 'port-de-brume', 'Le phare', '--prendre', '11,14');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "port-de-brume, Le phare : 1 photo ajoutée (le-phare-vu-de-la-jetee.jpg)\nrefusée : Plan du phare (ce n'est pas une image)\n");
+  r = await lancee('commons', 'port-de-brume', 'Le phare');
+  assert.match(r.stdout, /^11\t.*\t4000x3000\tdéjà dans la planche\n12\t/);
+
+  r = await lancee('importer', image('coque.png'), '--nom', 'Port de Brume', '--element', 'Les barques');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(json(b.depot, 'references/port-de-brume/reference.json').elements[1].images, ['coque.jpg']);
+
+  r = await lancee('credits', 'port-de-brume');
+  assert.equal(r.stdout, `Photos : Wikimedia Commons\n« Le phare vu de la jetée », M. Tessier, CC BY-SA 4.0, ${PAGE_COMMONS('Le_phare_vu_de_la_jetée.jpg')}\n`);
+  r = await lancee('planche', 'Port de Brume', '--retirer', 'Les barques');
+  assert.equal(r.stdout, 'port-de-brume : 1 élément (Le phare)\n');
+
+  r = await lancee('commons', 'port-de-brume', 'La halle');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Élément inconnu : La halle/);
+  const aide = (await lancee()).stdout;
+  for (const mot of ['planche', 'commons', '--prendre', 'credits', '--element']) assert.ok(aide.includes(mot), mot);
+});
+
+test('page : une planche se crée, reçoit des éléments, cherche sur Commons, prend les photos cochées, ouvre les recherches Google Images', async (t) => {
+  const c = await commons(t), web = await site(t), b = { ...banc(), outils: { commons: c.api } };
+  const ouvertes = [];
+  let reussit = true;
+  const { appel } = await page(t, { ...b, naviguer: (adresse) => { ouvertes.push(adresse); return reussit; } });
+
+  let r = await appel('POST', '/api/planches', { titre: 'Port de Brume', elements: ['Le phare'] });
+  assert.deepEqual(r, { statut: 200, corps: { nom: 'port-de-brume', titre: 'Port de Brume', elements: [{ nom: 'Le phare', mots: 'Le phare', images: [] }] } });
+  assert.equal((await appel('POST', '/api/planches', { titre: '' })).statut, 400);
+  r = await appel('POST', '/api/references/port-de-brume/elements', { nom: 'Les barques', mots: 'barque de pêche' });
+  assert.deepEqual(r.corps.elements.map((e) => e.mots), ['Le phare', 'barque de pêche']);
+  assert.equal((await appel('POST', '/api/references/absente/elements', { nom: 'x' })).statut, 404);
+  assert.ok(!existsSync(join(b.depot, 'references/absente'))); // cette route ne crée pas de planche
+
+  // La grille : c'est la page locale qui interroge Commons ; d'autres mots le temps d'une recherche.
+  r = await appel('GET', '/api/references/port-de-brume/commons?element=le-phare');
+  assert.deepEqual([r.statut, r.corps.mots, r.corps.photos.map((p) => p.id)], [200, 'Le phare', [11, 12, 13]]);
+  await appel('GET', `/api/references/port-de-brume/commons?element=le-phare&mots=${encodeURIComponent('phare jetée')}`);
+  assert.equal(c.demandes.at(-1).q.gsrsearch, 'phare jetée');
+  assert.equal((await appel('GET', '/api/references/port-de-brume/commons?element=la-halle')).statut, 404);
+
+  // Les photos cochées : seuls leurs numéros viennent du navigateur ; l'adresse, l'auteur et la licence viennent de Commons.
+  r = await appel('POST', '/api/references/port-de-brume/commons', { element: 'le-phare', ids: [11, 'https://exemple.test/x.png'] });
+  assert.deepEqual(r, { statut: 200, corps: { nom: 'port-de-brume', element: 'Le phare', images: ['le-phare-vu-de-la-jetee.jpg'], deja: 0,
+    refusees: [{ photo: 'https://exemple.test/x.png', raison: "ce n'est pas un numéro de Commons" }] } });
+  assert.equal((await appel('POST', '/api/references/port-de-brume/commons', { element: 'le-phare', ids: 'tout' })).statut, 400);
+
+  // Une image glissée ou collée va dans l'élément en cours ; un élément inconnu est refusé avant de la prendre.
+  r = await appel('POST', '/api/references/port-de-brume/photos', { url: `${web}/images/coque.png`, element: 'les-barques' });
+  assert.deepEqual(r.corps.images, ['coque.jpg']);
+  assert.equal((await appel('POST', '/api/references/port-de-brume/photos', { url: `${web}/images/x.png`, element: 'la-halle' })).statut, 404);
+
+  // La fiche de la planche : ses éléments avec leur recherche Google Images, et d'où vient chaque photo.
+  const google = ['https://www.google.com/search?udm=2&q=Le%20phare', 'https://www.google.com/search?udm=2&q=barque%20de%20p%C3%AAche'];
+  r = await appel('GET', '/api/references/port-de-brume');
+  assert.deepEqual(r.corps.elements, [
+    { nom: 'Le phare', mots: 'Le phare', images: ['le-phare-vu-de-la-jetee.jpg'], cle: 'le-phare', google: google[0] },
+    { nom: 'Les barques', mots: 'barque de pêche', images: ['coque.jpg'], cle: 'les-barques', google: google[1] },
+  ]);
+  assert.deepEqual(r.corps.provenances, {
+    'le-phare-vu-de-la-jetee.jpg': { lien: PAGE_COMMONS('Le_phare_vu_de_la_jetée.jpg'), auteur: 'M. Tessier', licence: 'CC BY-SA 4.0' },
+    'coque.jpg': { lien: `${web}/images/coque.png` },
+  });
+
+  // « Ouvrir toutes les recherches » : une recherche par élément, dont l'adresse se déduit des mots enregistrés, jamais du navigateur.
+  r = await appel('POST', '/api/references/port-de-brume/recherches', { adresse: 'https://exemple.test/piege' });
+  assert.deepEqual(r, { statut: 200, corps: { ouvert: true, adresses: google } });
+  assert.deepEqual(ouvertes, google);
+  reussit = false; // ailleurs que sous Windows : la page reçoit quand même les adresses
+  assert.deepEqual((await appel('POST', '/api/references/port-de-brume/recherches')).corps, { ouvert: false, adresses: google });
+
+  r = await appel('GET', '/api/references/port-de-brume/credits');
+  assert.deepEqual(r.corps, { photos: 1, texte: `Photos : Wikimedia Commons\n« Le phare vu de la jetée », M. Tessier, CC BY-SA 4.0, ${PAGE_COMMONS('Le_phare_vu_de_la_jetée.jpg')}` });
+  r = await appel('POST', '/api/references/port-de-brume/elements', { retirer: 'le-phare' });
+  assert.deepEqual(r.corps.elements.map((e) => e.nom), ['Les barques']);
+  await collection(b);
+  for (const chemin of ['commons?element=x', 'credits']) assert.equal((await appel('GET', `/api/references/essai/${chemin}`)).statut, 400, chemin);
+});
+
+test('page dans le navigateur : créer une planche, chercher un élément sur Commons, cocher, glisser une image, copier les crédits', { skip: !playwright }, async (t) => {
+  const c = await commons(t), web = await site(t), b = { ...banc(), outils: { commons: c.api } };
+  const ouvertes = [];
+  const { url } = await page(t, { ...b, ouvrir: () => true, naviguer: (adresse) => { ouvertes.push(adresse); return true; } });
+  const navigateur = await playwright.chromium.launch();
+  t.after(() => navigateur.close());
+  const p = await navigateur.newPage();
+  const erreurs = [];
+  p.on('pageerror', (e) => erreurs.push(e.message));
+  await p.goto(url);
+  await p.getByRole('link', { name: 'Planches', exact: true }).click();
+  await p.getByLabel('Nom de la planche').fill('Port de Brume');
+  await p.getByRole('button', { name: 'Créer la planche' }).click();
+  await p.getByRole('heading', { name: 'Port de Brume' }).waitFor();
+  assert.equal(new URL(p.url()).hash, '#/planche/port-de-brume');
+
+  // Deux éléments ; le premier est l'élément en cours.
+  for (const nom of ['Le phare', 'Les barques']) {
+    await p.getByLabel('Nouvel élément').fill(nom);
+    await p.getByRole('button', { name: "Ajouter l'élément" }).click();
+    await p.getByRole('heading', { name: nom }).waitFor();
+  }
+  await p.getByText('va dans : Le phare').waitFor();
+
+  // Les mots cherchés d'un élément se retouchent ; « Chercher sur Commons » ouvre la grille, on coche, on ajoute.
+  await p.getByLabel('Mots cherchés pour Le phare').fill('phare des Sablons');
+  await p.getByLabel('Mots cherchés pour Le phare').blur();
+  await p.getByText('Mots enregistrés pour Le phare').waitFor();
+  await p.getByRole('button', { name: 'Chercher sur Commons : Le phare' }).click();
+  const grille = p.getByRole('dialog', { name: 'Chercher sur Wikimedia Commons' });
+  await grille.getByText('0 photo cochée · 3 photos trouvées').waitFor();
+  assert.equal(c.demandes.findLast((d) => d.chemin === '/w/api.php').q.gsrsearch, 'phare des Sablons');
+  assert.equal(await grille.getByRole('button', { name: 'Ajouter 0 photo' }).isDisabled(), true);
+  await grille.getByLabel('Le phare vu de la jetée').check();
+  await grille.getByLabel('Carte postale de 1910').check();
+  await grille.getByRole('button', { name: 'Ajouter 2 photos' }).click();
+  await p.getByText('2 photos ajoutées à Le phare').waitFor();
+  await p.getByRole('link', { name: 'Écrire le texte de le-phare-vu-de-la-jetee.jpg' }).waitFor();
+  await p.getByText('Commons · M. Tessier, CC BY-SA 4.0').waitFor();
+
+  // Rouverte, la grille dit ce qui est déjà dans la planche et ne le laisse pas recocher.
+  await p.getByRole('button', { name: 'Chercher sur Commons : Le phare' }).click();
+  await grille.getByText('2 sont déjà dans la planche').waitFor();
+  assert.equal(await grille.getByLabel('Le phare vu de la jetée').isDisabled(), true);
+  await grille.getByRole('button', { name: 'Annuler' }).click();
+
+  // Une image glissée depuis une page web (Google Images) va dans l'élément en cours : ici « Les barques ».
+  await p.getByRole('button', { name: 'Mettre en cours : Les barques' }).click();
+  await p.getByText('va dans : Les barques').waitFor();
+  await p.evaluate((adresse) => {
+    const glisse = new DataTransfer();
+    glisse.setData('text/html', `<meta charset="utf-8"><img src="${adresse}" alt="">`);
+    const lache = new DragEvent('drop', { dataTransfer: glisse, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(lache);
+    if (!lache.defaultPrevented) throw new Error('la page laisserait le navigateur ouvrir l\'image');
+  }, `${web}/images/coque.png`);
+  await p.getByRole('link', { name: 'Écrire le texte de coque.jpg' }).waitFor();
+  await p.getByText('Web · modèle seulement').waitFor();
+  assert.deepEqual(json(b.depot, 'references/port-de-brume/reference.json').elements.map((e) => e.images), [['le-phare-vu-de-la-jetee.jpg', 'carte-postale-de-1910.jpg'], ['coque.jpg']]);
+
+  // Les recherches Google Images : un lien par élément, et un bouton qui les ouvre toutes dans le navigateur habituel.
+  const google = ['https://www.google.com/search?udm=2&q=phare%20des%20Sablons', 'https://www.google.com/search?udm=2&q=Les%20barques'];
+  assert.equal(await p.getByRole('link', { name: 'Ouvrir Google Images : Le phare' }).getAttribute('href'), google[0]);
+  await p.getByRole('button', { name: 'Ouvrir toutes les recherches Google Images' }).click();
+  await p.getByText('2 recherches ouvertes dans ton navigateur').waitFor();
+  assert.deepEqual(ouvertes, google);
+
+  // Les crédits : le texte à mettre sous la vidéo.
+  await p.getByRole('button', { name: 'Copier les crédits' }).click();
+  await p.getByText('« Le phare vu de la jetée », M. Tessier, CC BY-SA 4.0').waitFor();
+
+  // Une photo se retire ; un élément se retire, ses photos restent dans la planche, « sans élément ».
+  await p.getByRole('button', { name: 'Retirer coque.jpg' }).click();
+  await p.getByText('Photo retirée : coque.jpg').waitFor();
+  p.once('dialog', (d) => d.accept());
+  await p.getByRole('button', { name: "Retirer l'élément Le phare" }).click();
+  await p.getByRole('heading', { name: 'Sans élément' }).waitFor();
+  await p.getByText('va dans : Les barques').waitFor();
+
+  // La planche est rangée dans la rubrique « Planches », et s'y rouvre.
+  await p.getByRole('link', { name: 'Planches', exact: true }).click();
+  await p.getByRole('link', { name: /Port de Brume/ }).click();
+  await p.getByRole('heading', { name: 'Les barques' }).waitFor();
   assert.deepEqual(erreurs, []);
 });

@@ -73,8 +73,36 @@ catégorie), et la fiche d'une image (son texte en quatre parties, le prompt pr�
   titre reste noté (`titre_origine`). Sous Windows, fermer la vidéo avant : un dossier occupé ne se renomme pas.
 - Un groupe sans image est un thème : un texte rangé par catégorie et par usage.
 - Une image hérite de la catégorie et des usages de ses groupes ; la recherche ignore accents et majuscules.
-- L'outil ne va chercher aucune image en ligne et n'en génère aucune : la page ouvre la recherche dans le navigateur
-  (Google Images, Pinterest, ArtStation), Aurelien enregistre ce qui lui plaît dans `_a-trier`, l'outil range.
+- L'outil ne génère aucune image, et ne cherche en ligne que sur Wikimedia Commons, pour une planche (voir plus bas).
+  Ailleurs, la page ouvre la recherche dans le navigateur (Google Images, Pinterest, ArtStation), Aurelien enregistre
+  ce qui lui plaît dans `_a-trier` ou le glisse dans la page, l'outil range.
+
+## La planche de référence : les éléments d'une vidéo
+
+Une planche réunit ce qu'une vidéo montre (un lieu, un bâtiment, un objet : ses **éléments**) et, pour chacun, des
+photos. C'est une collection d'images rangée par éléments ; ses images se cherchent et se décrivent comme les autres.
+Dans la page : la rubrique **Planches**.
+
+    node outil/reference.mjs planche "Port de Brume" "Le phare=phare des Sablons" "Les barques"
+    node outil/reference.mjs commons port-de-brume "Le phare"                  (une ligne par photo : numéro, titre, auteur, licence, taille)
+    node outil/reference.mjs commons port-de-brume "Le phare" --prendre 123,456
+    node outil/reference.mjs importer https://…/image.jpg --nom "Port de Brume" --element "Les barques"
+    node outil/reference.mjs credits port-de-brume
+
+- Deux façons de trouver des photos, qui vont ensemble :
+  - **Wikimedia Commons**, automatique : l'outil cherche avec les mots de l'élément, montre une grille, on coche,
+    il télécharge. Sans clé ni compte. Ces photos sont sous licence libre : la planche garde l'auteur, la licence et
+    la page d'origine, et `credits` (dans la page : « Copier les crédits ») donne le texte à mettre sous la vidéo.
+  - **Google Images**, à la main : « Ouvrir Google Images » ouvre la recherche d'un élément, « Ouvrir toutes les
+    recherches » en ouvre une par élément dans le navigateur habituel. On glisse l'image dans la planche, ou on la
+    copie et Ctrl+V : elle va dans l'**élément en cours**. L'outil n'y prend rien lui-même (Google ne le permet
+    pas). Ces images sont des modèles pour dessiner, à ne pas montrer telles quelles.
+- De Commons, c'est l'image réduite à 1920 de large qui est gardée (un original peut peser 50 Mo). Une photo déjà dans
+  la planche n'est pas reprise.
+- L'outil se nomme auprès de Wikimedia (`references-style/1.0`), sans aucun détail personnel. Si Commons réclame un
+  contact, la variable `REFERENCES_AGENT` permet d'en donner un.
+- Les éléments sont notés dans `reference.json` (`elements` : nom, mots cherchés, images). Retirer un élément laisse
+  ses images dans la planche.
 
 ### À installer une fois sur le PC
 

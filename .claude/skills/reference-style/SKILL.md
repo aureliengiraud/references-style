@@ -1,6 +1,6 @@
 ---
 name: reference-style
-description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés), range des images dans une collection (un artiste, Pinterest, Midjourney, une image envoyée), écrit le texte d'une image, crée des groupes et des thèmes, cherche dans la bibliothèque. À utiliser quand Aurelien donne le lien d'une vidéo ou une image dont il aime le style, nomme un artiste, ou demande de s'inspirer d'une référence.
+description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés), range des images dans une collection (un artiste, Pinterest, Midjourney, une image envoyée), tient une planche de référence (les éléments d'une vidéo et leurs photos, Wikimedia Commons), écrit le texte d'une image, crée des groupes et des thèmes, cherche dans la bibliothèque. À utiliser quand Aurelien donne le lien d'une vidéo ou une image dont il aime le style, nomme un artiste, veut des photos d'un lieu ou d'un objet pour une vidéo, ou demande de s'inspirer d'une référence.
 ---
 
 # Références de style
@@ -32,7 +32,7 @@ Pour reprendre un style ailleurs, donner à l'autre outil `style.md` et les imag
 Sources : `pinterest`, `midjourney`, `web`, `fichier`. Sans chemin, la commande prend les images du dossier
 `Parallaxes\references\_a-trier\` et le vide. Le dépôt reçoit un JPEG léger, l'original reste sur le PC.
 Une image qu'Aurelien envoie se range ainsi, dans la collection qu'il nomme (lui demander laquelle s'il ne le dit pas).
-L'outil ne cherche aucune image en ligne : c'est Aurelien qui choisit. Une adresse `https://…` d'image qu'il donne
+L'outil ne cherche aucune image en ligne (sauf sur Wikimedia Commons, pour une planche) : c'est Aurelien qui choisit. Une adresse `https://…` d'image qu'il donne
 se passe à la place d'un fichier : l'image est téléchargée (jpg, png ou webp, 30 Mo au plus) et l'adresse devient son
 lien d'origine. Dans la page, il peut aussi glisser une image du web dans une fiche, ou la copier et faire Ctrl+V.
 
@@ -52,6 +52,23 @@ Avec le nom d'une vidéo (`--nom <nom de la vidéo>`), les images entrent dans s
 `retirer` ôte l'image du dépôt, de ses textes et des groupes (l'original reste sur le PC). `renommer` change le titre
 et le nom du dossier, les groupes suivent : ne jamais renommer un dossier à la main, les liens des groupes casseraient.
 Le titre est le choix d'Aurelien : proposer, ne renommer que s'il le demande.
+
+## La planche de référence : les éléments d'une vidéo
+
+Quand Aurelien veut réunir des photos de ce qu'une vidéo montre (un lieu, un bâtiment, un objet), c'est une planche,
+pas une collection de style. Une ligne ou quelques lignes par commande :
+
+    node outil/reference.mjs planche "<titre>" "Élément" "Élément=mots cherchés"…      (crée ou complète ; --retirer "Élément")
+    node outil/reference.mjs commons <planche> "<élément>" [autres mots…]               (numéro, titre, auteur, licence, taille)
+    node outil/reference.mjs commons <planche> "<élément>" --prendre 123,456            (20 photos au plus à la fois)
+    node outil/reference.mjs importer <fichier ou https://…> --nom "<titre>" --element "<élément>"
+    node outil/reference.mjs credits <planche>
+
+- `commons` cherche sur Wikimedia Commons : photos sous licence libre, auteur et licence gardés. Lire les lignes,
+  proposer des numéros à Aurelien ; ne prendre (`--prendre`) que ce qu'il a choisi. Dans la page, il coche lui-même.
+- Google Images : l'outil n'y cherche rien et n'y prend rien. La page ouvre les recherches ; Aurelien glisse ou colle
+  l'image, qui va dans l'élément en cours. Une image qu'il envoie se range avec `importer … --element`.
+- Les photos de Commons se montrent dans la vidéo avec leurs crédits (`credits`). Celles du web sont des modèles.
 
 ## Le texte d'une image, les groupes, la recherche
 

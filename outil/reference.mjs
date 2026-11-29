@@ -19,6 +19,10 @@ const VIDEOS = process.env.REFERENCES_VIDEOS ?? join(homedir(), 'Parallaxes', 'r
 const YT_DLP = process.env.YT_DLP ?? 'yt-dlp';
 const GALLERY_DL = process.env.GALLERY_DL ?? 'gallery-dl';
 const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
+const COMMONS = process.env.COMMONS ?? 'https://commons.wikimedia.org/w/api.php';
+// Wikimedia demande aux outils de se nommer (un nom à eux, pas celui d'un navigateur). Aucun détail personnel ici :
+// si Commons réclame un contact, REFERENCES_AGENT permet d'en donner un sans toucher au code.
+const AGENT = process.env.REFERENCES_AGENT ?? 'references-style/1.0 (outil personnel de planches de reference)';
 const MAX_IMAGES = 10;
 
 /** Une panne dite simplement, avec le geste qui la répare. */
@@ -363,8 +367,8 @@ const TYPES_IMAGE = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '
 const MAX_OCTETS = 30e6;
 
 /** Télécharge dans dir l'image qu'une adresse du web désigne et rend son chemin. Ce qui n'est pas une image est refusé, avec la raison. */
-async function telechargerImage(adresse, dir) {
-  const r = await fetch(adresse, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 (references-style)' } }).catch(() => { throw new Souci("l'adresse ne répond pas"); });
+async function telechargerImage(adresse, dir, agent = 'Mozilla/5.0 (references-style)') {
+  const r = await fetch(adresse, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': agent } }).catch(() => { throw new Souci("l'adresse ne répond pas"); });
   const ext = r.ok && TYPES_IMAGE[(r.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()];
   const lourde = Number(r.headers.get('content-length')) > MAX_OCTETS;
   if (!ext || lourde) {
@@ -388,12 +392,14 @@ async function telechargerImage(adresse, dir) {
  * Le nom d'une vidéo déjà là : ce sont des photos choisies qui entrent dans sa fiche, à côté de ses images de plan.
  * Une adresse http(s) désigne une image choisie sur le web : elle est téléchargée, et l'adresse devient son lien d'origine
  * (ou la page que « origines » donne pour cette adresse : celle de l'épingle, par exemple).
+ * « element » : dans une planche, l'élément où ces images se rangent.
  */
-export async function importer(chemins, { nom, source = 'fichier', auteur = '', origines = {}, depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
+export async function importer(chemins, { nom, source = 'fichier', auteur = '', origines = {}, element, depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
   const titre = String(nom ?? '').trim();
   if (!titre) throw new Souci('Il manque le nom de la collection.', 'Ajoute --nom "Jamie Jones" (un artiste ou un thème).');
   if (!SOURCES.includes(source)) throw new Souci(`Source inconnue : ${source}`, `Choisis parmi : ${SOURCES.join(', ')}.`);
   const cle = slug(titre);
+  if (element !== undefined) elementDe(depot, cle, element); // un élément inconnu est refusé avant de rien importer
   const ref = join(depot, 'references', cle), fiche = join(ref, 'reference.json'), originaux = join(videos, cle, 'originaux');
   const neuve = !existsSync(ref), neuveSurPc = !existsSync(join(videos, cle));
   const connue = lireJson(fiche), video = !!connue && connue.plateforme !== 'images';
@@ -444,6 +450,7 @@ export async function importer(chemins, { nom, source = 'fichier', auteur = '', 
   // Une collection a une seule source ; dans la fiche d'une vidéo, chaque photo note la sienne.
   if (video) { const f = lireJson(fiche); ecrireJson(fiche, { ...f, photos: { ...f.photos, ...Object.fromEntries(images.map((i) => [i, source])) } }); }
   for (const [image, lien] of liens) decrire(`${cle}/${image}`, { lien }, { depot });
+  if (element !== undefined) ranger(cle, element, images.sort(), { depot });
   return { nom: cle, images: images.sort(), refusees };
 }
 
@@ -534,7 +541,8 @@ export function decrire(id, champs = {}, { depot = DEPOT } = {}) {
   const { fichier, dir } = imageDe(id, depot);
   const textes = lireJson(join(dir, 'textes.json')) ?? {};
   const t = { sujet: '', composition: '', style: '', art: '', categories: [], pour: [], lien: '', relu: false, ...textes[fichier] };
-  for (const partie of ['sujet', 'composition', 'style', 'art', 'lien']) if (champs[partie] !== undefined) t[partie] = court(champs[partie]);
+  // « auteur » et « licence » : ceux d'une photo de Wikimedia Commons, pour ses crédits.
+  for (const partie of ['sujet', 'composition', 'style', 'art', 'lien', 'auteur', 'licence']) if (champs[partie] !== undefined) t[partie] = court(champs[partie]);
   if (t.lien && !/^https?:\/\//.test(t.lien)) throw new Souci(`Lien refusé : ${t.lien}`, "Donne l'adresse http ou https de la page d'où vient l'image.");
   if (champs.categories !== undefined) t.categories = parmi(champs.categories, CATEGORIES, 'Catégorie inconnue');
   if (champs.pour !== undefined) t.pour = parmi(champs.pour, USAGES, 'Usage inconnu');
@@ -585,6 +593,7 @@ export function retirer(id, { depot = DEPOT } = {}) {
   rmSync(join(dir, 'images', fichier));
   if (textes?.[fichier]) { delete textes[fichier]; ecrireJson(join(dir, 'textes.json'), textes); }
   if (fiche?.photos?.[fichier]) { delete fiche.photos[fichier]; ecrireJson(join(dir, 'reference.json'), fiche); }
+  if (fiche?.elements?.some((e) => e.images.includes(fichier))) ecrireJson(join(dir, 'reference.json'), { ...fiche, elements: fiche.elements.map((e) => ({ ...e, images: e.images.filter((f) => f !== fichier) })) });
   for (const { nom, ...g } of groupes(depot)) if (g.images.includes(cle)) ecrireJson(join(depot, 'groupes', `${nom}.json`), { ...g, images: g.images.filter((i) => i !== cle) });
 }
 
@@ -647,6 +656,149 @@ export function bibliotheque({ q = '', categorie, pour, source, groupe, ref } = 
   };
 }
 
+// ---- La planche de référence : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos ----
+
+/** La fiche d'une planche et, s'il est nommé, l'un de ses éléments (aux accents et aux majuscules près). */
+function elementDe(depot, nom, element) {
+  const fichier = join(dossier(depot, nom), 'reference.json'), fiche = lireJson(fichier);
+  if (!Array.isArray(fiche.elements)) throw new Souci(`${nom} n'est pas une planche.`, 'Une planche se crée avec la commande « planche ».');
+  const e = element === undefined ? undefined : fiche.elements.find((x) => slug(x.nom) === slug(element));
+  if (element !== undefined && !e) throw new Souci(`Élément inconnu : ${element}`, `Les éléments de ${nom} : ${fiche.elements.map((x) => x.nom).join(', ') || 'aucun pour le moment'}.`, 404);
+  return { fichier, fiche, e };
+}
+
+/**
+ * Crée une planche (une collection d'images rangée par éléments) ou la complète : un élément nouveau s'ajoute, un élément connu
+ * change de mots cherchés. Un élément se donne par son nom, ou par { nom, mots }. Un élément retiré laisse ses images dans la planche.
+ */
+export function planche(titre, elements = [], { retirer: aRetirer = [], depot = DEPOT, videos = VIDEOS } = {}) {
+  titre = String(titre ?? '').trim().slice(0, 200);
+  if (!titre) throw new Souci('Il manque le titre de la planche.', 'Par exemple : planche "Port de Brume" "Le phare" "Les barques".');
+  const nom = slug(titre), ref = join(depot, 'references', nom), fichier = join(ref, 'reference.json');
+  const fiche = lireJson(fichier) ?? { plateforme: 'images', titre, auteur: '', source: 'web', ajoute_le: new Date().toLocaleDateString('sv'), pourquoi: '' };
+  if (fiche.plateforme !== 'images') throw new Souci(`${nom} est une vidéo, pas une planche.`, 'Donne un autre titre à la planche.');
+  const liste = [...(fiche.elements ?? [])];
+  const rang = (n) => liste.findIndex((x) => slug(x.nom) === slug(n));
+  for (const donne of elements) {
+    const e = typeof donne === 'string' ? { nom: donne } : donne ?? {};
+    const n = String(e.nom ?? '').trim().slice(0, 80), mots = String(e.mots ?? '').trim().slice(0, 200);
+    if (!n) throw new Souci("Il manque le nom d'un élément.", 'Un élément est un lieu, un bâtiment ou un objet de la vidéo : « Le phare », « Les barques ».');
+    if (rang(n) < 0) liste.push({ nom: n, mots: mots || n, images: [] });
+    else if (mots) liste[rang(n)] = { ...liste[rang(n)], mots };
+  }
+  for (const r of aRetirer) {
+    if (rang(r) < 0) throw new Souci(`Élément inconnu : ${r}`, `Les éléments de ${nom} : ${liste.map((x) => x.nom).join(', ') || 'aucun'}.`, 404);
+    liste.splice(rang(r), 1);
+  }
+  mkdirSync(join(ref, 'images'), { recursive: true });
+  mkdirSync(join(videos, nom, 'originaux'), { recursive: true });
+  ecrireJson(fichier, { ...fiche, elements: liste });
+  return { nom, titre: fiche.titre, elements: liste };
+}
+
+/** Range des images de la planche dans un élément ; elles quittent celui où elles étaient. Rend l'élément. */
+export function ranger(nom, element, images, { depot = DEPOT } = {}) {
+  const { fichier, fiche, e } = elementDe(depot, nom, String(element));
+  const mauvaise = images.find((f) => !IMAGE.test(String(f)) || !existsSync(join(depot, 'references', nom, 'images', f)));
+  if (mauvaise !== undefined) throw new Souci(`Image inconnue : ${mauvaise}`, 'Choisis parmi les images de la planche.', 404);
+  for (const x of fiche.elements) x.images = x === e ? [...new Set([...x.images, ...images])] : x.images.filter((f) => !images.includes(f));
+  ecrireJson(fichier, fiche);
+  return e;
+}
+
+const sansBalises = (html) => sansEntites(String(html ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+
+/**
+ * Interroge Wikimedia Commons (l'API de MediaWiki, sans clé) et rend ses fichiers dans l'ordre de la recherche, avec une image
+ * réduite à « largeur ». Ce qui n'est pas une image (un PDF, un film, un son) porte une « raison » au lieu d'une adresse.
+ */
+async function commons(params, largeur, api = COMMONS) {
+  const u = new URL(api);
+  u.search = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata',
+    iiextmetadatafilter: 'Artist|LicenseShortName', iiurlwidth: String(largeur), ...params });
+  const r = await fetch(u, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': AGENT } }).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  if (!j || j.error) {
+    throw new Souci(`Wikimedia Commons ne répond pas${j?.error?.info ? ` (${j.error.info})` : r ? ` (code ${r.status})` : ''}.`,
+      r?.status === 403 ? "Commons refuse l'outil : il réclame sans doute un contact dans son nom. On peut lui en donner un avec la variable REFERENCES_AGENT." : 'Réessaie dans un moment.');
+  }
+  return Object.values(j.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map((p) => {
+    const i = p.imageinfo?.[0], m = i?.extmetadata ?? {};
+    if (!i) return { id: p.pageid, titre: String(p.pageid), raison: 'introuvable sur Commons' };
+    const titre = String(p.title ?? p.pageid).replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').slice(0, 200);
+    if (!/^image\//.test(i.mime ?? '') || !DU_WEB.test(i.thumburl ?? '') || !DU_WEB.test(i.descriptionurl ?? '')) return { id: p.pageid, titre, raison: "ce n'est pas une image" };
+    return { id: p.pageid, titre, auteur: sansBalises(m.Artist?.value) || 'auteur inconnu', licence: sansBalises(m.LicenseShortName?.value) || 'licence à vérifier',
+      largeur: i.width, hauteur: i.height, vignette: i.thumburl, page: i.descriptionurl };
+  });
+}
+
+/** Les pages d'origine des images déjà dans la planche : une photo de Commons ne se prend qu'une fois. */
+const pagesDe = (depot, nom) => new Set(Object.values(lireJson(join(depot, 'references', nom, 'textes.json')) ?? {}).map((t) => t.lien).filter(Boolean));
+
+/** Cherche sur Wikimedia Commons des photos pour un élément de la planche : avec ses mots cherchés, ou d'autres le temps d'une recherche. */
+export async function chercherCommons(nom, element, { mots, depot = DEPOT, outils = {} } = {}) {
+  const { e } = elementDe(depot, nom, String(element));
+  mots = String(mots ?? '').trim().slice(0, 200) || e.mots;
+  const la = pagesDe(depot, nom);
+  // ponytail: les vingt premiers résultats seulement, films et PDF écartés après coup ; paginer (gsroffset) si vingt ne suffisent pas.
+  const trouvees = await commons({ generator: 'search', gsrsearch: mots, gsrnamespace: '6', gsrlimit: '20' }, 330, outils.commons);
+  return { nom, element: e.nom, mots, photos: trouvees.filter((p) => !p.raison).map((p) => ({ ...p, deja: la.has(p.page) })) };
+}
+
+/**
+ * Les photos cochées entrent dans l'élément. Seuls leurs numéros sont donnés : l'adresse, l'auteur, la licence et la page d'origine
+ * viennent de Commons. C'est l'image réduite à 1920 de large qui est gardée (un original peut peser 50 Mo, ou être un TIFF).
+ * Une photo déjà dans la planche n'est pas reprise.
+ */
+export async function prendreCommons(nom, element, ids, { depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
+  const { e } = elementDe(depot, nom, String(element));
+  ids = Array.isArray(ids) ? ids.map(String) : [];
+  if (!ids.length) throw new Souci('Aucune photo cochée.', 'Coche des photos dans la grille, ou donne leurs numéros : --prendre 123,456.');
+  if (ids.length > 20) throw new Souci(`${ids.length} photos cochées : c'est 20 photos au plus à la fois.`, 'Ajoute-les en deux fois.');
+  const numeros = ids.filter((id) => /^\d{1,12}$/.test(id));
+  const fiches = new Map(numeros.length ? (await commons({ pageids: numeros.join('|') }, 1920, outils.commons)).map((p) => [String(p.id), p]) : []);
+  const la = pagesDe(depot, nom), images = [], refusees = [], tmp = mkdtempSync(join(tmpdir(), 'commons-'));
+  let deja = 0;
+  try {
+    for (const [rang, id] of ids.entries()) {
+      const p = fiches.get(id);
+      const refuser = (raison) => refusees.push({ photo: p?.titre ?? id, raison });
+      if (!p) refuser(numeros.includes(id) ? 'introuvable sur Commons' : "ce n'est pas un numéro de Commons");
+      else if (p.raison) refuser(p.raison);
+      else if (la.has(p.page)) deja++;
+      else {
+        try {
+          const recu = await telechargerImage(p.vignette, join(tmp, String(rang)), AGENT);
+          const fichier = join(tmp, String(rang), `${slug(p.titre)}${extname(recu)}`); // l'image porte le titre de la photo, pas « 1920px-… »
+          renameSync(recu, fichier);
+          const { images: [image] } = await importer([fichier], { nom, depot, videos, outils });
+          decrire(`${nom}/${image}`, { sujet: p.titre, lien: p.page, auteur: p.auteur, licence: p.licence }, { depot });
+          la.add(p.page);
+          images.push(image);
+        } catch (x) {
+          if (!(x instanceof Souci)) throw x;
+          refuser(x.refusees?.[0]?.raison ?? x.message);
+        }
+      }
+    }
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  if (images.length) ranger(nom, e.nom, images, { depot });
+  return { nom, element: e.nom, images, deja, refusees };
+}
+
+/** Les crédits d'une planche : une ligne par photo de Wikimedia Commons, à mettre sous la vidéo. Une image prise sur le web n'en a pas : c'est un modèle. */
+export function credits(nom, { depot = DEPOT } = {}) {
+  const { fiche } = elementDe(depot, nom);
+  const textes = lireJson(join(depot, 'references', nom, 'textes.json')) ?? {};
+  const rangees = fiche.elements.flatMap((e) => e.images);
+  const lignes = [...rangees, ...Object.keys(textes).filter((f) => !rangees.includes(f))].map((f) => textes[f]).filter((t) => t?.licence)
+    .map((t) => `« ${t.sujet} », ${t.auteur}, ${t.licence}, ${t.lien}`);
+  return { photos: lignes.length, texte: lignes.length ? ['Photos : Wikimedia Commons', ...lignes].join('\n') : '' };
+}
+
+/** La recherche Google Images d'un élément : une adresse à ouvrir, rien de plus. C'est lui qui choisit et prend les images. */
+const adresseGoogle = (mots) => `https://www.google.com/search?udm=2&q=${encodeURIComponent(mots)}`;
+
 /** Envoie un fichier, en entier ou par morceau (Range) : le lecteur vidéo en a besoin pour se déplacer dans la vidéo. */
 function envoyer(req, res, chemin, type) {
   const taille = statSync(chemin, { throwIfNoEntry: false })?.size;
@@ -665,7 +817,7 @@ function envoyer(req, res, chemin, type) {
  * À lancer sur 127.0.0.1 seulement. Elle refuse ce qui vient d'un autre site : un autre nom d'hôte (DNS rebinding),
  * une autre origine, ou une écriture qui n'est pas du JSON (un formulaire d'un autre site ne peut pas en envoyer).
  */
-export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = ouvrirDossier } = {}) {
+export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = ouvrirDossier, naviguer = ouvrirAdresse } = {}) {
   const ou = { depot, videos, outils };
   const fiche = (nom) => {
     const ref = dossier(depot, nom);
@@ -677,8 +829,12 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     // Les photos choisies d'une vidéo : ce qui, dans ses images, n'est pas un plan.
     const photos = donnees.plateforme === 'images' || !existsSync(join(ref, 'images')) ? [] : readdirSync(join(ref, 'images')).filter((f) => IMAGE.test(f) && !gardees.includes(f)).sort();
     const lie = lireJson(join(ref, 'pinterest.json'));
+    // Une planche : ses éléments avec leur recherche Google Images, et d'où vient chaque photo (Commons : auteur et licence).
+    const textes = donnees.elements ? lireJson(join(ref, 'textes.json')) ?? {} : null;
     return {
       ...donnees, nom, images: gardees, photos, plans: [...new Set([...images(join(videos, nom, 'plans')), ...gardees])].sort(),
+      ...(textes && { elements: donnees.elements.map((e) => ({ ...e, cle: slug(e.nom), google: adresseGoogle(e.mots) })),
+        provenances: Object.fromEntries(Object.entries(textes).map(([f, t]) => [f, { lien: t.lien || undefined, auteur: t.auteur, licence: t.licence }])) }),
       pinterest: lie?.tableau ? { tableau: lie.tableau, prises: lie.epingles?.length ?? 0 } : null,
       transcript: existsSync(texte) ? readFileSync(texte, 'utf8') : '', video: existsSync(join(videos, nom, 'video.mkv')),
     };
@@ -713,7 +869,24 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
         return json({ dossier: aTrier, attente: existsSync(aTrier) ? readdirSync(aTrier).filter((f) => A_IMPORTER.test(f)).length : 0 });
       }
       if (api && !nom) return json(references(depot).filter((r) => (r.url || r.plateforme === 'images') && slug(r.nom) === r.nom).map((r) => fiche(r.nom)));
+      if (api && action === 'commons') return json(await chercherCommons(nom, adresse.searchParams.get('element') ?? '', { ...ou, mots: adresse.searchParams.get('mots') ?? undefined }));
+      if (api && action === 'credits') return json(credits(nom, ou));
       if (api && !action) return json(fiche(nom));
+    } else if (a === 'api' && b === 'planches' && req.method === 'POST' && !nom) {
+      const { titre, elements } = await corps(req);
+      return json(planche(titre, Array.isArray(elements) ? elements : [], ou));
+    } else if (api && req.method === 'POST' && action === 'elements') {
+      dossier(depot, nom); // cette route complète une planche : elle n'en crée pas
+      const { nom: element, mots, retirer: aRetirer } = await corps(req);
+      return json(planche(nom, element === undefined ? [] : [{ nom: element, mots }], { ...ou, retirer: aRetirer === undefined ? [] : [String(aRetirer)] }));
+    } else if (api && req.method === 'POST' && action === 'commons') {
+      // Les photos cochées : seuls leurs numéros viennent du navigateur ; le reste est redemandé à Commons.
+      const { element, ids } = await corps(req);
+      return json(await prendreCommons(nom, element, ids, ou));
+    } else if (api && req.method === 'POST' && action === 'recherches') {
+      // Une recherche Google Images par élément s'ouvre dans le navigateur habituel du PC. L'adresse se déduit des mots enregistrés : rien ne vient du navigateur.
+      const adresses = elementDe(depot, nom).fiche.elements.map((e) => adresseGoogle(e.mots));
+      return json({ ouvert: adresses.map((x) => !!naviguer(x)).every(Boolean) && adresses.length > 0, adresses });
     } else if (api && req.method === 'POST' && !nom) {
       // L'ajout dure (téléchargement, découpage) : l'avancement part ligne par ligne, la dernière ligne est le résultat en JSON.
       const { lien, nom: voulu, pourquoi } = await corps(req);
@@ -748,18 +921,19 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     } else if (api && req.method === 'POST' && action === 'photos') {
       // Une photo choisie dans la page arrive en octets (base64, 30 Mo au plus), jamais comme un chemin du PC ; de son nom, seul un nom propre est gardé.
       dossier(depot, nom);
-      const { nom: fichier, donnees, url, lien, source } = await corps(req, 40e6);
+      const { nom: fichier, donnees, url, lien, source, element: voulu } = await corps(req, 40e6);
+      const element = voulu === undefined ? undefined : String(voulu); // dans une planche : l'élément en cours, où va l'image
       // Une image glissée depuis une page web arrive par son adresse (url) ; une image copiée arrive en octets, avec l'adresse d'où elle vient (lien).
       // Rien d'autre qu'une adresse http(s) : jamais un chemin du PC.
       for (const adresse of [url, lien]) if (adresse !== undefined && !DU_WEB.test(String(adresse))) throw new Souci(`Adresse refusée : ${adresse}`, "Seule l'adresse http ou https d'une image est acceptée.");
-      if (url !== undefined) return json(await importer([String(url)], { ...ou, nom, source: source || undefined }));
+      if (url !== undefined) return json(await importer([String(url)], { ...ou, nom, source: source || undefined, element }));
       const ext = extname(String(fichier ?? '')).toLowerCase();
       if (!A_IMPORTER.test(ext)) throw new Souci(`${fichier} n'est pas une image jpg, png ou webp.`);
       const tmp = mkdtempSync(join(tmpdir(), 'photo-'));
       try {
         const chemin = join(tmp, `${slug(basename(String(fichier), extname(String(fichier))))}${ext}`);
         writeFileSync(chemin, Buffer.from(String(donnees ?? ''), 'base64'));
-        const r = await importer([chemin], { ...ou, nom, source: source || undefined });
+        const r = await importer([chemin], { ...ou, nom, source: source || undefined, element });
         if (lien) decrire(`${r.nom}/${r.images[0]}`, { lien: String(lien) }, ou);
         return json(r);
       } finally { rmSync(tmp, { recursive: true, force: true }); }
@@ -839,11 +1013,17 @@ export function fenetre(url, plateforme = process.platform) {
 export function explorateur(dossier, plateforme = process.platform) {
   return plateforme === 'win32' ? ['explorer.exe', [dossier]] : null;
 }
-function ouvrirDossier(dossier) {
-  const [programme, args] = explorateur(dossier) ?? [];
+/** De quoi ouvrir une adresse dans le navigateur habituel du PC, sans shell (une adresse contient des « & »). Ailleurs rien n'est lancé. */
+export function navigateur(adresse, plateforme = process.platform) {
+  return plateforme === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', adresse]] : null;
+}
+function detacher(quoi) {
+  const [programme, args] = quoi ?? [];
   if (programme) spawn(programme, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
   return !!programme;
 }
+function ouvrirDossier(dossier) { return detacher(explorateur(dossier)); }
+function ouvrirAdresse(adresse) { return detacher(navigateur(adresse)); }
 
 const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devient une fiche, un transcript et des images.
 
@@ -857,6 +1037,15 @@ const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devi
       range des images dans une collection (un artiste, un thème) ; sans chemin, prend celles du dossier _a-trier
       une adresse d'image est téléchargée et devient le lien d'origine de l'image
       avec le nom d'une vidéo, ce sont des photos choisies qui entrent dans sa fiche
+      avec le nom d'une planche et --element "Les barques", les images se rangent dans cet élément
+  node outil/reference.mjs planche "<titre>" ["Élément" ou "Élément=mots cherchés"…] [--retirer "Élément"]
+      crée ou complète une planche : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos
+  node outil/reference.mjs commons <planche> "<élément>" [mots…]
+      cherche des photos libres sur Wikimedia Commons ; une ligne par photo : numéro, titre, auteur, licence, taille
+  node outil/reference.mjs commons <planche> "<élément>" --prendre 123,456
+      range ces photos dans l'élément, avec leur auteur, leur licence et leur page d'origine
+  node outil/reference.mjs credits <planche>
+      le texte des crédits à mettre sous la vidéo : une ligne par photo de Commons
   node outil/reference.mjs retirer <reference/image.jpg>
       retire une image de sa référence, de ses textes et des groupes ; l'original reste sur le PC
   node outil/reference.mjs renommer <nom> "<nouveau titre>"
@@ -887,7 +1076,7 @@ async function main() {
   const { values, positionals: [commande, ...cibles] } = parseArgs({
     allowPositionals: true,
     options: { nom: texte, pourquoi: texte, seuil: texte, port: texte, source: texte, auteur: texte, sujet: texte, composition: texte, style: texte, art: texte,
-      categorie: texte, pour: texte, texte, lien: texte, relu: oui, remplacer: oui },
+      categorie: texte, pour: texte, texte, lien: texte, relu: oui, remplacer: oui, element: texte, prendre: texte, retirer: texte },
   });
   const [cible, ...autres] = cibles;
   const dire = (l) => console.log(l);
@@ -901,9 +1090,25 @@ async function main() {
   } else if (commande === 'transcrire') {
     await transcrit(cible, { dire });
   } else if (commande === 'importer') {
-    const r = await importer(cibles, { nom: values.nom, source: values.source, auteur: values.auteur });
+    const r = await importer(cibles, { nom: values.nom, source: values.source, auteur: values.auteur, element: values.element });
     dire(`${r.nom} : ${pluriel(r.images.length, 'image')} ajoutée${r.images.length > 1 ? 's' : ''} (${r.images.join(', ')})`);
     for (const x of r.refusees) dire(`refusée : ${x.fichier} (${x.raison})`);
+  } else if (commande === 'planche') {
+    // « Le phare=phare des Sablons » : l'élément et ses mots cherchés.
+    const r = planche(cible, autres.map((a) => ({ nom: a.split('=')[0], mots: a.split('=').slice(1).join('=') })), { retirer: values.retirer === undefined ? [] : [values.retirer] });
+    dire(`${r.nom} : ${pluriel(r.elements.length, 'élément')}${r.elements.length ? ` (${r.elements.map((e) => e.nom).join(', ')})` : ''}`);
+  } else if (commande === 'commons') {
+    const [element, ...mots] = autres;
+    if (values.prendre === undefined) {
+      const r = await chercherCommons(cible, element, { mots: mots.join(' ') });
+      dire(r.photos.map((p) => [p.id, p.titre, p.auteur, p.licence, `${p.largeur}x${p.hauteur}`, ...(p.deja ? ['déjà dans la planche'] : [])].join('\t')).join('\n') || 'Rien trouvé.');
+    } else {
+      const r = await prendreCommons(cible, element, liste(values.prendre));
+      dire(`${r.nom}, ${r.element} : ${pluriel(r.images.length, 'photo')} ajoutée${r.images.length > 1 ? 's' : ''}${r.images.length ? ` (${r.images.join(', ')})` : ''}${r.deja ? `, ${r.deja} déjà dans la planche` : ''}`);
+      for (const x of r.refusees) dire(`refusée : ${x.photo} (${x.raison})`);
+    }
+  } else if (commande === 'credits') {
+    dire(credits(cible).texte || 'Aucune photo de Commons dans cette planche : rien à créditer.');
   } else if (commande === 'retirer') {
     retirer(cible);
     dire(`Image retirée : ${cible}`);

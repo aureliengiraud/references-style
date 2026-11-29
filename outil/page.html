@@ -77,20 +77,28 @@
   #bib-images small { color: var(--doux); }
   #choix-barre input { width: 14rem; }
   #image-grande { width: 100%; max-height: 70vh; object-fit: contain; background: var(--fond2); border-radius: 8px; }
-  #prompt { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 12px; border-radius: 8px; background: var(--fond2); font: .85rem/1.5 ui-monospace, Consolas, monospace; min-height: 3rem; user-select: all; }
+  #prompt, #credits { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 12px; border-radius: 8px; background: var(--fond2); font: .85rem/1.5 ui-monospace, Consolas, monospace; min-height: 3rem; user-select: all; }
   #nouveau-groupe { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; max-width: 520px; margin-top: 12px; }
   .rangee { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 8px; }
   .rangee label { flex: 0 1 280px; }
   #renommer label { flex: 1 1 320px; max-width: 560px; }
-  #photos li { display: grid; gap: 6px; align-content: start; justify-items: start; }
-  #photos a { width: 100%; }
+  #photos li, .element li { display: grid; gap: 6px; align-content: start; justify-items: start; }
+  #photos a, .element li a { width: 100%; }
+  .element { margin-top: 20px; padding: 16px; border: 1px solid var(--bord); border-radius: 12px; }
+  .element h3 { margin: 0; }
+  .element .rangee > a { padding: 8px 0; }
+  .element .cartes { margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  dialog { width: min(960px, 94vw); max-height: 90vh; padding: 20px; border: 1px solid var(--bord); border-radius: 16px; background: Canvas; color: CanvasText; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog h2 { margin: 0; }
+  dialog .plans small { color: var(--doux); }
   @media (max-width: 800px) { #ajout, #collection, .deux, .filtres { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <h1><a href="#">Références de style</a></h1>
-  <nav aria-label="Rubriques"><a href="#">Références</a><a href="#/bibliotheque">Bibliothèque</a><a href="#/groupes">Groupes</a></nav>
+  <nav aria-label="Rubriques"><a href="#">Références</a><a href="#/bibliotheque">Bibliothèque</a><a href="#/groupes">Groupes</a><a href="#/planches">Planches</a></nav>
   <p class="doux">Les vidéos et les images d'origine restent sur ce PC. Les fiches, les textes et des images légères vont dans le dépôt, prêts à être donnés à une IA.</p>
 </header>
 <main>
@@ -202,6 +210,49 @@
     <div id="liste-groupes"></div>
   </section>
 
+  <section id="planches" hidden>
+    <h2>Planches</h2>
+    <p class="doux">Une planche réunit les éléments d'une vidéo (un lieu, un bâtiment, un objet) et, pour chacun, des photos : celles de Wikimedia Commons, libres et à créditer, et celles que tu prends toi-même sur le web, comme modèles.</p>
+    <form id="nouvelle-planche" class="rangee">
+      <label>Nom de la planche <input id="nom-planche" required maxlength="200" placeholder="le titre de la vidéo, par exemple"></label>
+      <button class="fort">Créer la planche</button>
+      <span id="message-planches" role="status"></span>
+    </form>
+    <ul id="liste-planches" class="cartes"></ul>
+  </section>
+
+  <section id="planche" hidden>
+    <a href="#/planches">Toutes les planches</a>
+    <h2 id="planche-titre"></h2>
+    <p id="planche-meta" class="doux"></p>
+    <div class="rangee">
+      <button id="toutes-recherches">Ouvrir toutes les recherches Google Images</button>
+      <button id="copier-credits">Copier les crédits</button>
+      <button id="planche-dossier">Ouvrir le dossier</button>
+    </div>
+    <p id="en-cours"></p>
+    <p id="message-planche" role="status"></p>
+    <p class="doux">Commons : des photos sous licence libre, à créditer dans la vidéo. Web : des modèles pour dessiner, à ne pas montrer telles quelles.</p>
+    <pre id="credits" hidden></pre>
+    <div id="elements"></div>
+    <form id="nouvel-element" class="rangee">
+      <label>Nouvel élément <input id="nom-element" required maxlength="80" placeholder="un lieu, un bâtiment, un objet"></label>
+      <button>Ajouter l'élément</button>
+    </form>
+    <dialog id="commons" aria-labelledby="commons-titre">
+      <h2 id="commons-titre">Chercher sur Wikimedia Commons</h2>
+      <p id="commons-pour" class="doux"></p>
+      <form id="commons-recherche" class="rangee">
+        <label>Mots cherchés <input id="commons-mots" type="search" required maxlength="200"></label>
+        <button>Chercher</button>
+      </form>
+      <p id="commons-compte" role="status"></p>
+      <ul id="commons-photos" class="plans"></ul>
+      <p class="doux">Ces photos sont sous licence libre. La planche garde l'auteur, la licence et la page d'origine de chacune : « Copier les crédits » donne le texte à mettre sous la vidéo.</p>
+      <div class="rangee"><button type="button" id="commons-annuler">Annuler</button> <button type="button" id="commons-ajouter" class="fort"></button></div>
+    </dialog>
+  </section>
+
   <section id="image" hidden>
     <button id="retour">Retour</button>
     <h2 id="image-titre"></h2>
@@ -259,7 +310,7 @@ async function accueil() {
   const [liste, etat, aTrier] = await Promise.all([api('GET', '/api/references'), api('GET', '/api/etat'), api('GET', '/api/import')]);
   $('#attente').replaceChildren(aTrier.attente ? `${pluriel(aTrier.attente, 'image')} ${aTrier.attente > 1 ? 'attendent' : 'attend'} dans ` : "Aucune image n'attend dans ", el('code', {}, aTrier.dossier));
   // Une collection d'images s'ouvre dans la bibliothèque ; une vidéo, sur sa fiche.
-  $('#liste').replaceChildren(...liste.map((r) => el('li', {}, el('a', { href: r.plateforme === 'images' ? `#/bibliotheque?ref=${r.nom}` : `#${r.nom}` },
+  $('#liste').replaceChildren(...liste.map((r) => el('li', {}, el('a', { href: r.elements ? `#/planche/${r.nom}` : r.plateforme === 'images' ? `#/bibliotheque?ref=${r.nom}` : `#${r.nom}` },
     r.images[0] ? el('img', { src: `/image/${r.nom}/${r.images[0]}`, alt: '', loading: 'lazy' }) : el('div', { className: 'vide' }),
     el('strong', {}, r.titre ?? r.nom), el('span', {}, [r.auteur, `${r.images.length} image${r.images.length > 1 ? 's' : ''}`].filter(Boolean).join(' · '))))));
   $('#etat').replaceChildren(...etat.filter((l) => !l.ok).map((l) => el('li', {}, `${l.quoi} : manque${l.facultatif ? ' (facultatif)' : ''}. `, el('code', {}, l.geste))));
@@ -398,23 +449,26 @@ $('#epingles').onclick = () => essayer(direPinterest, async () => {
 // Seules les photos sont relues : les cases cochées des images de la vidéo, pas encore enregistrées, restent.
 const relirePhotos = async () => { fiche.photos = (await api('GET', reference())).photos; photos(); };
 const bilanPhotos = (n, refusees) => `${n} photo${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}.${refusees.length ? ` Refusées : ${refusees.join(', ')}.` : ''}`;
-/** Des photos entrent dans la fiche : des fichiers (choisis, collés ou glissés) et des adresses d'images glissées depuis une page web. */
-const envoyerPhotos = (fichiers, adresses = [], lien) => essayer(direPhotos, async () => {
+/** Où vont les photos reçues : la fiche d'une vidéo, ou l'élément en cours d'une planche. */
+const versFiche = () => ({ chemin: reference('/photos'), source: $('#source-photos').value, plus: {}, dire: direPhotos, relire: relirePhotos });
+const versPlanche = () => ({ chemin: dePlanche('/photos'), source: 'web', plus: { element: enCours }, dire: direPlanche, relire: relirePlanche });
+/** Des photos entrent dans la fiche ou la planche : des fichiers (choisis, collés ou glissés) et des adresses d'images glissées depuis une page web. */
+const envoyerPhotos = (fichiers, adresses = [], lien, vers = versFiche()) => essayer(vers.dire, async () => {
   let ajoutees = 0;
-  const refusees = [], source = $('#source-photos').value, duWeb = source === 'fichier' ? 'web' : source;
-  const envoyer = (quoi, corps) => api('POST', reference('/photos'), corps).then(() => ajoutees++, (e) => refusees.push(`${quoi} (${e.message})`));
+  const refusees = [], { source } = vers, duWeb = source === 'fichier' ? 'web' : source;
+  const envoyer = (quoi, corps) => api('POST', vers.chemin, { ...corps, ...vers.plus }).then(() => ajoutees++, (e) => refusees.push(`${quoi} (${e.message})`));
   // Une photo par envoi : ses octets partent à la page locale, jamais son chemin sur le PC.
   for (const f of fichiers) {
-    direPhotos(`J'ajoute ${f.name}…`);
+    vers.dire(`J'ajoute ${f.name}…`);
     const donnees = await new Promise((ok, non) => { const l = new FileReader(); l.onload = () => ok(l.result.split(',')[1] ?? ''); l.onerror = () => non(l.error); l.readAsDataURL(f); });
     await envoyer(f.name, { nom: f.name, donnees, source: lien ? duWeb : source, lien });
   }
   // Une adresse vient du web : c'est la page locale qui va chercher l'image.
   for (const url of adresses) {
-    direPhotos("J'ajoute l'image glissée…");
+    vers.dire("J'ajoute l'image glissée…");
     await envoyer(url, { url, source: duWeb });
   }
-  await relirePhotos();
+  await vers.relire();
   return bilanPhotos(ajoutees, refusees);
 });
 $('#choisir-photos').onchange = async () => { await envoyerPhotos([...$('#choisir-photos').files]); $('#choisir-photos').value = ''; };
@@ -436,18 +490,19 @@ async function recevoir(evenement, transfert, texteAussi) {
   evenement.preventDefault();
   // Certaines pages glissent une miniature écrite dans la page elle-même (data:) : elle devient un fichier.
   if (miniature) { const b = await (await fetch(miniature)).blob(); fichiers.push(new File([b], `image.${b.type.split('/')[1]}`, { type: b.type })); }
-  envoyerPhotos(fichiers, adresses, lien);
+  envoyerPhotos(fichiers, adresses, lien, $('#planche').hidden ? versFiche() : versPlanche());
 }
 const champ = (e) => e.target.closest?.('input, textarea');
+const recoit = () => !$('#detail').hidden || !$('#planche').hidden; // la fiche d'une vidéo et la planche reçoivent des images
 // Glisser : écouté sur toute la page, pour qu'une image lâchée à côté de la fiche n'envoie pas le navigateur afficher l'image à la place de la page.
 document.addEventListener('dragover', (e) => { if (!champ(e) || e.dataTransfer.types.includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', (e) => {
   if (champ(e) && !e.dataTransfer.files.length) return; // du texte glissé dans un champ reste un glisser ordinaire
   e.preventDefault();
-  if (!$('#detail').hidden) recevoir(e, e.dataTransfer);
+  if (recoit()) recevoir(e, e.dataTransfer);
 });
 // Coller : une image copiée entre toujours dans la fiche ; une adresse seulement hors d'un champ, où coller du texte reste ordinaire.
-document.addEventListener('paste', (e) => { if (!$('#detail').hidden) recevoir(e, e.clipboardData, !champ(e)); });
+document.addEventListener('paste', (e) => { if (recoit()) recevoir(e, e.clipboardData, !champ(e)); });
 $('#photos-a-trier').onclick = () => essayer(direPhotos, async () => {
   const r = await api('POST', '/api/import', { nom: fiche.nom, source: $('#source-photos').value });
   await relirePhotos();
@@ -644,19 +699,155 @@ $('#collection').onsubmit = async (evenement) => {
   });
 };
 
+// ---- Les planches : les éléments d'une vidéo, et pour chacun des photos (Commons, le web) ----
+let planche, enCours, grille = { element: null, photos: [], coches: new Set() };
+const direPlanche = (texte) => { $('#message-planche').textContent = texte; };
+const dePlanche = (suite = '') => `/api/references/${planche.nom}${suite}`;
+const accord = (n, mot, participe) => `${pluriel(n, mot)} ${participe}${n > 1 ? 's' : ''}`; // « 2 photos ajoutées »
+
+async function voirPlanches() {
+  const liste = (await api('GET', '/api/references')).filter((r) => r.elements);
+  $('#liste-planches').replaceChildren(...liste.map((r) => el('li', {}, el('a', { href: `#/planche/${r.nom}` },
+    r.images[0] ? el('img', { src: `/image/${r.nom}/${r.images[0]}`, alt: '', loading: 'lazy' }) : el('div', { className: 'vide' }),
+    el('strong', {}, r.titre ?? r.nom), el('span', {}, `${pluriel(r.elements.length, 'élément')} · ${pluriel(r.images.length, 'photo')}`)))));
+}
+$('#nouvelle-planche').onsubmit = (evenement) => {
+  evenement.preventDefault();
+  essayer((texte) => { $('#message-planches').textContent = texte; }, async () => {
+    const r = await api('POST', '/api/planches', { titre: $('#nom-planche').value });
+    $('#nouvelle-planche').reset();
+    location.hash = `/planche/${r.nom}`;
+  });
+};
+
+async function voirPlanche(nom) {
+  $('#credits').hidden = true;
+  try { planche = await api('GET', `/api/references/${encodeURIComponent(nom)}`); } catch { planche = {}; }
+  if (!planche.elements) return void (location.hash = '/planches');
+  montrerPlanche();
+}
+const relirePlanche = async () => { planche = await api('GET', dePlanche()); montrerPlanche(); };
+
+function montrerPlanche() {
+  const { elements, images, provenances } = planche;
+  if (!elements.some((e) => e.cle === enCours)) enCours = elements[0]?.cle;
+  const courant = elements.find((e) => e.cle === enCours);
+  $('#planche-titre').textContent = planche.titre ?? planche.nom;
+  $('#planche-meta').textContent = `${pluriel(elements.length, 'élément')} · ${pluriel(images.length, 'photo')}`;
+  $('#en-cours').replaceChildren(...(courant ? ['Une image glissée ou collée (Ctrl+V) va dans : ', el('strong', {}, courant.nom), '.'] : ["Ajoute un premier élément : c'est là qu'iront les images."]));
+  // D'où vient une photo : Commons (libre, à créditer), le web (un modèle), ou un fichier du PC.
+  const provenance = (f) => { const p = provenances[f] ?? {}; return p.licence ? `Commons · ${p.auteur}, ${p.licence}` : p.lien ? 'Web · modèle seulement' : 'Fichier du PC'; };
+  const vignettes = (fichiers) => el('ul', { className: 'cartes' }, ...fichiers.map((f) => el('li', {},
+    el('a', { href: `#/image/${planche.nom}/${f}`, ariaLabel: `Écrire le texte de ${f}` }, el('img', { src: `/image/${planche.nom}/${f}`, alt: '', loading: 'lazy' }), el('span', {}, provenance(f))),
+    el('button', { ariaLabel: `Retirer ${f}`, onclick: () => essayer(direPlanche, async () => { await api('DELETE', `/api/images/${planche.nom}/${f}`); await relirePlanche(); return `Photo retirée : ${f}`; }) }, 'Retirer'))));
+  const rangees = new Set(elements.flatMap((e) => e.images)), sans = images.filter((f) => !rangees.has(f));
+  $('#elements').replaceChildren(...elements.map((e) => {
+    const mots = el('input', { value: e.mots, maxLength: 200, ariaLabel: `Mots cherchés pour ${e.nom}`, onchange: () => essayer(direPlanche, async () => {
+      await api('POST', dePlanche('/elements'), { nom: e.nom, mots: mots.value });
+      await relirePlanche();
+      return `Mots enregistrés pour ${e.nom}.`;
+    }) });
+    return el('section', { className: 'element' },
+      el('h3', {}, e.nom),
+      el('p', { className: 'doux' }, `${pluriel(e.images.length, 'photo')} · `, e.cle === enCours ? el('strong', {}, 'Élément en cours')
+        : el('button', { ariaLabel: `Mettre en cours : ${e.nom}`, onclick: () => { enCours = e.cle; montrerPlanche(); } }, 'Mettre en cours')),
+      el('div', { className: 'rangee' },
+        el('label', {}, 'Mots cherchés', mots),
+        el('button', { ariaLabel: `Chercher sur Commons : ${e.nom}`, onclick: () => ouvrirGrille(e, mots.value) }, 'Chercher sur Commons'),
+        el('a', { href: e.google, target: '_blank', rel: 'noreferrer', ariaLabel: `Ouvrir Google Images : ${e.nom}` }, 'Ouvrir Google Images'),
+        el('button', { ariaLabel: `Retirer l'élément ${e.nom}`, onclick: () => essayer(direPlanche, async () => {
+          if (!confirm(`Retirer l'élément « ${e.nom} » ? Ses photos restent dans la planche.`)) return '';
+          await api('POST', dePlanche('/elements'), { retirer: e.cle });
+          await relirePlanche();
+          return `Élément retiré : ${e.nom}.`;
+        }) }, "Retirer l'élément")),
+      vignettes(e.images));
+  }), ...(sans.length ? [el('section', { className: 'element' }, el('h3', {}, 'Sans élément'), vignettes(sans))] : []));
+}
+
+$('#nouvel-element').onsubmit = (evenement) => {
+  evenement.preventDefault();
+  essayer(direPlanche, async () => { await api('POST', dePlanche('/elements'), { nom: $('#nom-element').value }); $('#nouvel-element').reset(); await relirePlanche(); });
+};
+$('#planche-dossier').onclick = () => essayer(direPlanche, () => ouvrirDossier(planche.nom));
+// Les recherches s'ouvrent dans le navigateur habituel du PC, une par élément : c'est la page locale qui les ouvre (une page web n'ouvre qu'un onglet par clic).
+$('#toutes-recherches').onclick = () => essayer(direPlanche, async () => {
+  const r = await api('POST', dePlanche('/recherches'));
+  if (!r.adresses.length) return "Ajoute d'abord un élément.";
+  return r.ouvert ? `${accord(r.adresses.length, 'recherche', 'ouverte')} dans ton navigateur. Glisse une image ici, ou copie-la puis fais Ctrl+V.` : 'Ouvre-les une par une, avec « Ouvrir Google Images » sur chaque élément.';
+});
+$('#copier-credits').onclick = () => essayer(direPlanche, async () => {
+  const { texte, photos } = await api('GET', dePlanche('/credits'));
+  $('#credits').textContent = texte;
+  $('#credits').hidden = !texte;
+  if (!texte) return 'Aucune photo de Commons dans cette planche : rien à créditer.';
+  const copie = await navigator.clipboard.writeText(texte).then(() => true, () => false);
+  return copie ? `${accord(photos, 'crédit', 'copié')} : colle-les sous la vidéo.` : 'Voici le texte des crédits, à copier.';
+});
+
+// La grille de Wikimedia Commons : chercher, cocher, ajouter. Seuls les numéros des photos cochées repartent vers la page locale.
+function compterGrille(message) {
+  const { photos, coches } = grille, deja = photos.filter((p) => p.deja).length;
+  $('#commons-compte').textContent = message ?? [accord(coches.size, 'photo', 'cochée'), accord(photos.length, 'photo', 'trouvée'),
+    ...(deja ? [deja > 1 ? `${deja} sont déjà dans la planche` : '1 est déjà dans la planche'] : [])].join(' · ');
+  $('#commons-ajouter').textContent = `Ajouter ${pluriel(coches.size, 'photo')}`;
+  $('#commons-ajouter').disabled = !coches.size;
+}
+async function chercherGrille() {
+  const moi = grille = { ...grille, photos: [], coches: new Set() };
+  $('#commons-photos').replaceChildren();
+  compterGrille('Je cherche sur Commons…');
+  try {
+    const r = await api('GET', dePlanche(`/commons?element=${moi.element.cle}&mots=${encodeURIComponent($('#commons-mots').value)}`));
+    if (moi !== grille) return; // une recherche plus récente est partie entre-temps
+    moi.photos = r.photos;
+  } catch (e) { return void (moi === grille && compterGrille(e.message)); }
+  $('#commons-photos').replaceChildren(...moi.photos.map((p) => {
+    const coche = el('input', { type: 'checkbox', disabled: p.deja, onchange: () => { coche.checked ? moi.coches.add(p.id) : moi.coches.delete(p.id); compterGrille(); } });
+    return el('li', {}, el('img', { src: p.vignette, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }),
+      el('label', {}, coche, el('span', {}, el('strong', {}, p.titre), el('br'), el('small', {}, `${p.auteur} · ${p.licence} · ${p.largeur} × ${p.hauteur}${p.deja ? ' · déjà dans la planche' : ''}`))));
+  }));
+  compterGrille();
+}
+function ouvrirGrille(element, mots) {
+  grille = { element, photos: [], coches: new Set() };
+  $('#commons-pour').textContent = `Pour l'élément « ${element.nom} », planche « ${planche.titre ?? planche.nom} ».`;
+  $('#commons-mots').value = mots;
+  $('#commons').showModal();
+  chercherGrille();
+}
+$('#commons-recherche').onsubmit = (evenement) => { evenement.preventDefault(); chercherGrille(); };
+$('#commons-annuler').onclick = () => $('#commons').close();
+$('#commons-ajouter').onclick = async () => {
+  const { element, coches } = grille;
+  compterGrille('Je télécharge les photos cochées…');
+  $('#commons-ajouter').disabled = true; // pas deux envois pour un double clic
+  try {
+    const r = await api('POST', dePlanche('/commons'), { element: element.cle, ids: [...coches] });
+    $('#commons').close();
+    await relirePlanche();
+    direPlanche(`${accord(r.images.length, 'photo', 'ajoutée')} à ${r.element}.${r.deja ? ` ${r.deja} déjà dans la planche.` : ''}${r.refusees.length ? ` Refusées : ${r.refusees.map((x) => `${x.photo} (${x.raison})`).join(', ')}.` : ''}`);
+  } catch (e) { compterGrille(e.message); }
+};
+
 async function afficher() {
   const brut = location.hash.slice(1);
   const [chemin, requete = ''] = brut.split('?');
-  const vue = !brut ? 'accueil' : chemin === '/bibliotheque' ? 'bibliotheque' : chemin === '/groupes' ? 'groupes' : chemin.startsWith('/image/') ? 'image' : 'detail';
-  for (const v of ['accueil', 'detail', 'bibliotheque', 'groupes', 'image']) $(`#${v}`).hidden = v !== vue;
-  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === (vue === 'accueil' || vue === 'detail' ? '#' : vue === 'image' ? '#/bibliotheque' : `#/${vue}`));
+  const vue = !brut ? 'accueil' : chemin === '/bibliotheque' ? 'bibliotheque' : chemin === '/groupes' ? 'groupes' : chemin === '/planches' ? 'planches'
+    : chemin.startsWith('/planche/') ? 'planche' : chemin.startsWith('/image/') ? 'image' : 'detail';
+  if ($('#commons').open) $('#commons').close();
+  for (const v of ['accueil', 'detail', 'bibliotheque', 'groupes', 'planches', 'planche', 'image']) $(`#${v}`).hidden = v !== vue;
+  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === (vue === 'accueil' || vue === 'detail' ? '#' : vue === 'image' ? '#/bibliotheque' : vue === 'planche' ? '#/planches' : `#/${vue}`));
   dire('');
   direBib('');
   direPhotos('');
+  direPlanche('');
   if (vue !== 'detail') video.pause();
   if (vue === 'accueil') return accueil();
   if (vue === 'bibliotheque') return voirBibliotheque(requete);
   if (vue === 'groupes') return voirGroupes();
+  if (vue === 'planches') return voirPlanches();
+  if (vue === 'planche') return voirPlanche(decodeURIComponent(chemin.slice('/planche/'.length)));
   if (vue === 'image') return voirImage(decodeURIComponent(chemin.slice('/image/'.length)));
   try { montrer(await api('GET', `/api/references/${encodeURIComponent(decodeURIComponent(brut))}`)); } catch (e) { location.hash = ''; }
 }

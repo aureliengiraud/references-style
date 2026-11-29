@@ -17,7 +17,9 @@ const ici = () => mkdtempSync(join(tmpdir(), 'ref-'));
 function film(sources, { muet = false, video = 'mpeg4', audio = 'aac' } = {}) {
   const fichier = join(ici(), 'video.mkv');
   const entrees = sources.flatMap((s) => ['-f', 'lavfi', '-i', s]);
-  const son = muet ? [] : ['-f', 'lavfi', '-i', 'sine=frequency=440', '-map', `${sources.length}:a`, '-shortest', '-c:a', audio];
+  // Le son dure exactement ce que durent les images : un son sans fin coupé par « -shortest » débordait parfois, et la durée lue changeait.
+  const secondes = sources.reduce((total, s) => total + Number(/:d=(\d+)/.exec(s)?.[1] ?? 0), 0);
+  const son = muet ? [] : ['-f', 'lavfi', '-i', `sine=frequency=440:duration=${secondes}`, '-map', `${sources.length}:a`, '-c:a', audio];
   const r = spawnSync('ffmpeg', ['-v', 'error', ...entrees, ...son, '-filter_complex', `concat=n=${sources.length}[v]`, '-map', '[v]', '-c:v', video, '-y', fichier], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return fichier;

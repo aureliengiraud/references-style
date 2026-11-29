@@ -7,6 +7,7 @@ use crate::bibliotheque::{Texte, decrire};
 use crate::decoupe::{ffmpeg, lancer};
 use crate::fiches::{MAX_TITRE, court, deplacer};
 use crate::images::{SOURCES, est_collection, est_un_plan};
+use crate::planches::{element_de, ranger_dans};
 use crate::{Lieux, Rendu, Souci, ecrire_fiche, ecrire_json, references, slug};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -74,24 +75,31 @@ fn decode(nom: &str) -> String {
     String::from_utf8(octets).unwrap_or_else(|_| nom.into())
 }
 
+/// Un nom de fichier sans son extension : « quai.png » devient « quai ».
+pub(crate) fn sans_extension(nom: &str) -> &str {
+    match nom.rsplit_once('.') {
+        Some((tige, extension)) if !extension.is_empty() && extension.bytes().all(|c| c.is_ascii_alphanumeric()) => tige,
+        _ => nom,
+    }
+}
+
 /// Le nom que prend une image du web : le dernier mot du chemin de son adresse, sans son extension.
 fn nom_d_image(adresse: &str) -> String {
     let chemin = adresse.split(['?', '#']).next().unwrap_or("");
     let chemin = chemin.split_once("://").and_then(|(_, suite)| suite.split_once('/')).map_or("", |(_, chemin)| chemin).trim_end_matches('/');
-    let nom = decode(chemin.rsplit('/').next().unwrap_or(""));
-    let tige = match nom.rsplit_once('.') {
-        Some((tige, extension)) if !extension.is_empty() && extension.bytes().all(|c| c.is_ascii_alphanumeric()) => tige,
-        _ => nom.as_str(),
-    };
-    slug(tige)
+    slug(sans_extension(&decode(chemin.rsplit('/').next().unwrap_or(""))))
 }
+
+/// Le nom sous lequel l'outil va chercher une image choisie sur le web, sur le site qu'il a désigné.
+const NAVIGATEUR: &str = "Mozilla/5.0 (references-style)";
 
 /// Télécharge dans ce dossier l'image qu'une adresse du web désigne, et rend son chemin ; sinon, pourquoi elle est refusée.
 /// Vingt secondes au plus, 30 Mo au plus, et seulement ce que le site annonce comme une image jpg, png ou webp.
-fn telecharger_image(adresse: &str, dossier: &Path) -> Rendu<Result<PathBuf, &'static str>> {
+/// « agent » : le nom que l'outil se donne. « nom » : celui du fichier, sans extension ; sans lui, c'est l'adresse qui le donne.
+pub(crate) fn telecharger_image(adresse: &str, dossier: &Path, agent: &str, nom: Option<&str>) -> Rendu<Result<PathBuf, &'static str>> {
     const ABSENTE: &str = "l'adresse ne répond pas";
     const LOURDE: &str = "elle pèse plus de 30 Mo";
-    let reglage = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).user_agent("Mozilla/5.0 (references-style)").http_status_as_error(false).build();
+    let reglage = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).user_agent(agent).http_status_as_error(false).build();
     let Ok(mut reponse) = ureq::Agent::new_with_config(reglage).get(adresse).call() else {
         return Ok(Err(ABSENTE));
     };
@@ -113,7 +121,7 @@ fn telecharger_image(adresse: &str, dossier: &Path) -> Rendu<Result<PathBuf, &'s
         Err(ureq::Error::BodyExceedsLimit(_)) => return Ok(Err(LOURDE)),
         Err(_) => return Ok(Err(ABSENTE)),
     };
-    let fichier = dossier.join(format!("{}{extension}", nom_d_image(adresse)));
+    let fichier = dossier.join(format!("{}{extension}", nom.map_or_else(|| nom_d_image(adresse), String::from)));
     fs::create_dir_all(dossier).and_then(|()| fs::write(&fichier, octets)).map_err(panne)?;
     Ok(Ok(fichier))
 }
@@ -121,9 +129,16 @@ fn telecharger_image(adresse: &str, dossier: &Path) -> Rendu<Result<PathBuf, &'s
 /// Des images (fichiers ou dossiers ; sans chemin, le dossier « _a-trier » du PC) entrent dans une collection, créée au besoin.
 /// Le nom d'une vidéo déjà là : ce sont des photos choisies qui entrent dans sa fiche, à côté de ses images de plan.
 /// Une adresse http(s) désigne une image choisie sur le web : elle est téléchargée, et l'adresse devient son lien d'origine.
-pub fn importer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>) -> Rendu<Import> {
+/// « element » : dans une planche, l'élément où ces images se rangent. Inconnu, il est refusé avant de rien importer.
+pub fn importer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>, element: Option<&str>) -> Rendu<Import> {
+    if let (Some(element), Some(nom)) = (element, nom.map(str::trim).filter(|nom| !nom.is_empty())) {
+        element_de(&lieux.depot, &slug(nom), element)?;
+    }
     let r = entrer(lieux, chemins, nom, source, auteur, &[], deplacer)?;
     if !r.images.is_empty() {
+        if let Some(element) = element {
+            ranger_dans(&lieux.depot, &r.nom, element, &r.images)?;
+        }
         return Ok(r);
     }
     let raisons: Vec<String> = r.refusees.iter().map(|(fichier, raison)| format!("{fichier} : {raison}")).collect();
@@ -184,7 +199,7 @@ pub(crate) fn entrer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, sourc
             let recu;
             let fichier = match adresse {
                 None => donne,
-                Some(adresse) => match telecharger_image(adresse, &recus.join(rang.to_string()))? {
+                Some(adresse) => match telecharger_image(adresse, &recus.join(rang.to_string()), NAVIGATEUR, None)? {
                     Ok(chemin) => {
                         recu = chemin;
                         &recu
@@ -260,7 +275,7 @@ pub(crate) fn entrer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, sourc
         Some(_) => {}
     }
     for (image, lien) in &liens {
-        decrire(&lieux.depot, &format!("{cle}/{image}"), Texte { parties: [None, None, None, None, Some(lien)], categories: None, pour: None, relu: None })?;
+        decrire(&lieux.depot, &format!("{cle}/{image}"), Texte { parties: [None, None, None, None, Some(lien)], categories: None, pour: None, relu: None, credit: None })?;
     }
     fini?;
     images.sort();

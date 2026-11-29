@@ -45,6 +45,7 @@ fn fiche_dit_ce_qu_il_faut_pour_montrer_la_fiche_d_une_video() {
         "texte": true, "transcript": "references/une-balade/transcript.md",
         "video": true,
         "pinterest": { "tableau": "https://www.pinterest.com/lina/canal/", "prises": 2 },
+        "elements": null,
     }));
 }
 

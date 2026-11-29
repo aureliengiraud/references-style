@@ -109,7 +109,7 @@ fn schema_decrit_chaque_commande_ce_qu_elle_attend_et_ce_qu_elle_rend() {
 
     let commandes = schema["commandes"].as_array().unwrap();
     let noms: Vec<&str> = commandes.iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(noms, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decouper", "capturer", "transcrire", "ajouter", "importer", "lot", "decrire", "grouper", "groupes", "chercher", "retirer", "lier", "synchroniser"]);
+    assert_eq!(noms, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decouper", "capturer", "transcrire", "ajouter", "importer", "lot", "decrire", "grouper", "groupes", "chercher", "retirer", "lier", "synchroniser", "planche", "commons", "prendre", "credits"]);
     for c in commandes {
         assert!(c["resume"].as_str().unwrap().len() > 10, "{c}");
         for partie in ["entree", "sortie"] {
@@ -133,7 +133,7 @@ fn schema_d_une_seule_commande() {
 
     assert_eq!(schema["commandes"].as_array().unwrap().len(), 1);
     assert_eq!(schema["commandes"][0]["nom"], "images");
-    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : liste, ranger, categories, categorie, images, provenance, fiche, decouper, capturer, transcrire, ajouter, importer, lot, decrire, grouper, groupes, chercher, retirer, lier, synchroniser.\n");
+    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : liste, ranger, categories, categorie, images, provenance, fiche, decouper, capturer, transcrire, ajouter, importer, lot, decrire, grouper, groupes, chercher, retirer, lier, synchroniser, planche, commons, prendre, credits.\n");
 }
 
 #[test]

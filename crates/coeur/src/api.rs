@@ -10,6 +10,7 @@ use crate::transcript::transcrire;
 use crate::import::importer;
 use crate::lots::{Passage, lot};
 use crate::pinterest::{lier, synchroniser};
+use crate::planches::{chercher_commons, credits, planche, prendre_commons, recherche_google};
 use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
 use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
 use std::path::Path;
@@ -203,6 +204,8 @@ pub fn catalogue() -> Vec<Commande> {
                 ("transcript", texte("Où lire son texte, depuis le dépôt : « references/<nom>/transcript.md ». Vide s'il n'y en a pas.")),
                 ("pinterest", json!({ "type": ["object", "null"], "description": "Le tableau Pinterest lié, et le nombre d'épingles déjà prises ; rien sans tableau.",
                     "properties": { "tableau": { "type": "string" }, "prises": { "type": "integer" } }, "required": ["tableau", "prises"] })),
+                ("elements", json!({ "type": ["array", "null"], "description": "Pour une planche : ses éléments, chacun avec ses images ; rien si ce n'en est pas une.",
+                    "items": element_dit(&[("google", texte("L'adresse de sa recherche Google Images, à ouvrir : l'outil n'y prend rien, c'est lui qui choisit."))]) })),
             ]),
             reserves: &["titre", "pourquoi", "images"],
             chemins: &[],
@@ -278,6 +281,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("nom", texte("Le nom de la collection (un artiste, un thème). Celui d'une vidéo déjà là : les images deviennent ses photos ajoutées.")),
                 ("source", texte("D'où viennent ces images : pinterest, midjourney, web, fichier (d'habitude) ou moi.")),
                 ("auteur", texte("L'auteur des images, noté quand la collection est créée.")),
+                ("element", texte("Dans une planche : l'élément où ces images se rangent.")),
             ], &["nom"]),
             sortie: objet(&[
                 ("nom", texte("Le nom de la référence qui a reçu les images.")),
@@ -416,7 +420,91 @@ pub fn catalogue() -> Vec<Commande> {
             reserves: &[TOUTE],
             chemins: &[],
         },
+        Commande {
+            nom: "planche",
+            resume: "Crée ou complète une planche de référence : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos. Range aussi des images de la planche dans un élément.",
+            cibles: Some(("titre", false)),
+            entree: objet(&[
+                ("titre", texte("Le titre de la planche, ou son nom. Une collection d'images déjà là devient une planche.")),
+                ("elements", textes("Des éléments : « Le phare », ou « Le phare=phare des Sablons » pour donner ses mots cherchés (sans virgule). Nouveau, il s'ajoute ; déjà là, il change de mots.")),
+                ("retirer", texte("Un élément à retirer. Ses images restent dans la planche.")),
+                ("element", texte("L'élément où ranger les images données.")),
+                ("images", textes("Des images de la planche (« coque.jpg ») à ranger dans cet élément : elles quittent celui où elles étaient.")),
+            ], &["titre"]),
+            sortie: objet(&[
+                ("nom", texte("Le nom de la planche, pour les autres commandes.")), ("titre", texte("")),
+                ("elements", liste_de(element_dit(&[]), "Dans l'ordre où ils ont été ajoutés.")),
+            ], &["nom", "titre", "elements"]),
+            reserves: &["retirer"],
+            chemins: &[],
+        },
+        Commande {
+            nom: "commons",
+            resume: "Cherche sur Wikimedia Commons des photos libres pour un élément d'une planche : vingt au plus, avec leur auteur et leur licence. Rien n'est téléchargé : « prendre » range celles qu'il coche.",
+            cibles: Some(("planche", false)),
+            entree: objet(&[
+                ("planche", texte("Le nom de la planche.")),
+                ("element", texte("L'élément pour lequel chercher.")),
+                ("mots", texte("D'autres mots, le temps de cette recherche. Sans eux : les mots cherchés de l'élément.")),
+            ], &["planche", "element"]),
+            sortie: objet(&[
+                ("nom", texte("La planche.")), ("element", texte("L'élément, sous son vrai nom.")), ("mots", texte("Les mots cherchés.")),
+                ("photos", liste_de(objet(&[
+                    ("id", texte("Son numéro sur Commons : c'est lui qu'on donne à « prendre ».")), ("titre", texte("")),
+                    ("auteur", texte("« auteur inconnu » si Commons ne le dit pas.")), ("licence", texte("« licence à vérifier » si Commons ne la dit pas.")),
+                    ("largeur", nombre("De l'original, en points.")), ("hauteur", nombre("")),
+                    ("vignette", texte("L'adresse d'une petite image, pour la montrer.")), ("page", texte("Sa page sur Commons.")),
+                    ("deja", oui("Elle est déjà dans la planche.")),
+                ], &["id", "titre", "auteur", "licence", "largeur", "hauteur", "vignette", "page", "deja"]), "Dans l'ordre de Commons. Ce qui n'est pas une image (PDF, film, son) est écarté.")),
+            ], &["nom", "element", "mots", "photos"]),
+            // Le MCP n'appelle jamais Internet : chercher sur Commons reste un geste de la personne.
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
+        Commande {
+            nom: "prendre",
+            resume: "Range dans un élément d'une planche les photos de Wikimedia Commons qu'il a cochées, vingt au plus : l'image réduite à 1920 de large est téléchargée, avec son auteur, sa licence et sa page d'origine.",
+            cibles: Some(("planche", false)),
+            entree: objet(&[
+                ("planche", texte("Le nom de la planche.")),
+                ("element", texte("L'élément qui reçoit les photos.")),
+                ("photos", textes("Les numéros des photos, ceux de « commons ».")),
+            ], &["planche", "element", "photos"]),
+            sortie: objet(&[
+                ("nom", texte("La planche.")), ("element", texte("L'élément, sous son vrai nom.")),
+                ("images", textes("Les images entrées, dans l'ordre demandé.")),
+                ("deja", nombre("Les photos cochées qui étaient déjà dans la planche : elles ne sont pas reprises.")),
+                ("refusees", liste_de(objet(&[("photo", texte("Son titre, sinon ce qui a été donné.")), ("raison", texte(""))], &["photo", "raison"]), "Ce qui n'est pas entré, et pourquoi.")),
+            ], &["nom", "element", "images", "deja", "refusees"]),
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
+        Commande {
+            nom: "credits",
+            resume: "Les crédits d'une planche, à mettre sous la vidéo : une ligne par photo de Wikimedia Commons (titre, auteur, licence, page). Une image prise ailleurs n'en a pas : c'est un modèle.",
+            cibles: Some(("planche", false)),
+            entree: objet(&[("planche", texte("Le nom de la planche."))], &["planche"]),
+            sortie: objet(&[("photos", nombre("Les photos créditées.")), ("texte", texte("Le texte à copier ; vide s'il n'y a rien à créditer."))], &["photos", "texte"]),
+            reserves: &[],
+            chemins: &[],
+        },
     ]
+}
+
+/// Un élément de planche, tel qu'il se lit dans une réponse.
+fn element_dit(en_plus: &[(&str, Value)]) -> Value {
+    let mut proprietes = vec![
+        ("nom", texte("Un lieu, un bâtiment, un objet de la vidéo.")), ("mots", texte("Ses mots cherchés, sur Commons comme sur Google Images.")),
+        ("images", textes("Ses images, par leur nom dans la planche.")),
+    ];
+    proprietes.extend(en_plus.iter().cloned());
+    let requis: Vec<&str> = proprietes.iter().map(|(cle, _)| *cle).collect();
+    objet(&proprietes, &requis)
+}
+
+/// Un élément lu dans une fiche : seulement ce que son schéma annonce.
+fn element(lu: &Value) -> Value {
+    json!({ "nom": lu["nom"].as_str().unwrap_or(""), "mots": lu["mots"].as_str().unwrap_or(""), "images": lu["images"].as_array().cloned().unwrap_or_default() })
 }
 
 const FAMILLE: &str = "Ce que ce texte étudie : style, composition, art-digital. Rien à voir avec les catégories où se rangent les références.";
@@ -429,6 +517,7 @@ fn texte_d_image(mut debut: Vec<(&'static str, Value)>) -> Vec<(&'static str, Va
         ("sujet", texte("Ce que l'image montre.")), ("composition", texte("")), ("style", texte("")), ("art", texte("Ce qui relève de l'art digital.")),
         ("categories", textes("style, composition, art-digital.")), ("pour", textes("storyboard, parallaxe, texte-video.")),
         ("lien", texte("La page d'où vient l'image, vide sinon.")), ("relu", oui("Il a relu ce texte.")),
+        ("auteur", texte("Pour une photo de Wikimedia Commons seulement : son auteur.")), ("licence", texte("Pour une photo de Wikimedia Commons seulement : sa licence.")),
     ]);
     debut.extend(groupes);
     debut
@@ -604,6 +693,11 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             fiche["plans"] = json!(plans);
             fiche["transcript"] = if dossier.join("transcript.md").is_file() { format!("references/{nom}/transcript.md") } else { String::new() }.into();
             fiche["pinterest"] = tableau.map_or(Value::Null, |t| json!({ "tableau": t, "prises": lie.as_ref().and_then(|l| l["epingles"].as_array()).map_or(0, Vec::len) }));
+            fiche["elements"] = f.champs.get("elements").and_then(Value::as_array).map_or(Value::Null, |elements| elements.iter().map(|e| {
+                let mut dit = element(e);
+                dit["google"] = recherche_google(e["mots"].as_str().unwrap_or("")).into();
+                dit
+            }).collect());
             fiche
         }
         "decouper" | "capturer" | "transcrire" => {
@@ -624,7 +718,7 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             json!({ "nom": r.nom, "titre": r.titre, "video": r.video, "lignes": r.lignes, "decoupees": r.decoupees, "images": r.images })
         }
         "importer" => {
-            let r = importer(lieux, &a.textes("chemins"), a.texte("nom"), a.texte("source"), a.texte("auteur"))?;
+            let r = importer(lieux, &a.textes("chemins"), a.texte("nom"), a.texte("source"), a.texte("auteur"), a.texte("element"))?;
             let refusees: Vec<Value> = r.refusees.iter().map(|(fichier, raison)| json!({ "fichier": fichier, "raison": raison })).collect();
             json!({ "nom": r.nom, "images": r.images, "refusees": refusees })
         }
@@ -637,11 +731,16 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         }
         "decrire" => {
             let image = a.texte("image").ok_or_else(|| Souci::new("Il manque l'image.", "Par exemple : reference decrire une-balade/000m04s.jpg --sujet \"Un pont dans la brume\"."))?;
-            let donne = Texte { parties: PARTIES.map(|partie| a.texte(partie)), categories: a.textes_donnes("categories"), pour: a.textes_donnes("pour"), relu: a.0.get("relu").and_then(Value::as_bool) };
+            let donne = Texte { parties: PARTIES.map(|partie| a.texte(partie)), categories: a.textes_donnes("categories"), pour: a.textes_donnes("pour"), relu: a.0.get("relu").and_then(Value::as_bool), credit: None };
             let ecrit = decrire(depot, image, donne)?;
             let mut reponse = json!({ "image": image });
             for partie in ["sujet", "composition", "style", "art", "categories", "pour", "lien", "relu"] {
                 reponse[partie] = ecrit[partie].clone();
+            }
+            for partie in ["auteur", "licence"] {
+                if let Some(dit) = ecrit.get(partie) {
+                    reponse[partie] = dit.clone();
+                }
             }
             reponse
         }
@@ -669,6 +768,38 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
                 json!({ "nom": r.nom, "tableau": r.tableau, "nouvelles": r.nouvelles, "deja": r.deja, "refusees": refusees, "ignorees": r.ignorees })
             }).collect();
             json!({ "tableaux": tableaux })
+        }
+        "planche" => {
+            let images = a.textes_donnes("images");
+            let r = planche(lieux, a.texte("titre").unwrap_or(""), &a.textes("elements"), a.texte("retirer"), a.texte("element"), images.as_deref())?;
+            json!({ "nom": r.nom, "titre": r.titre, "elements": r.elements.iter().map(element).collect::<Vec<_>>() })
+        }
+        "commons" | "prendre" | "credits" => {
+            let exemple = match nom {
+                "commons" => "commons port-de-brume --element \"Le phare\"",
+                "prendre" => "prendre port-de-brume --element \"Le phare\" --photos 123,456",
+                _ => "credits port-de-brume",
+            };
+            let donne = |cle: &str, manque: &str| a.texte(cle).filter(|dit| !dit.trim().is_empty()).ok_or_else(|| Souci::new(manque, format!("Par exemple : reference {exemple}.")));
+            let cible = donne("planche", "Il manque le nom de la planche.")?;
+            match nom {
+                "commons" => {
+                    let r = chercher_commons(depot, cible, donne("element", "Il manque l'élément.")?, a.texte("mots"))?;
+                    let photos: Vec<Value> = r.photos.iter().map(|p| json!({
+                        "id": p.id, "titre": p.titre, "auteur": p.auteur, "licence": p.licence, "largeur": p.largeur, "hauteur": p.hauteur, "vignette": p.vignette, "page": p.page, "deja": p.deja,
+                    })).collect();
+                    json!({ "nom": r.nom, "element": r.element, "mots": r.mots, "photos": photos })
+                }
+                "prendre" => {
+                    let r = prendre_commons(lieux, cible, donne("element", "Il manque l'élément.")?, &a.textes("photos"))?;
+                    let refusees: Vec<Value> = r.refusees.iter().map(|(photo, raison)| json!({ "photo": photo, "raison": raison })).collect();
+                    json!({ "nom": r.nom, "element": r.element, "images": r.images, "deja": r.deja, "refusees": refusees })
+                }
+                _ => {
+                    let (photos, texte) = credits(depot, cible)?;
+                    json!({ "photos": photos, "texte": texte })
+                }
+            }
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

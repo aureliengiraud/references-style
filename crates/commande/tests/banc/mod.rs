@@ -1,5 +1,6 @@
 //! Le banc d'essai : une bibliothèque jetable, la commande Rust et l'outil Node lancés dessus.
 #![allow(dead_code)]
+use serde_json::json;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -346,5 +347,143 @@ impl Site {
     /// Ce qu'on lui a demandé, dans l'ordre : les chemins.
     pub fn vues(&self) -> Vec<String> {
         self.vues.lock().unwrap().clone()
+    }
+}
+
+/// Ce qu'on a demandé au faux Commons : le chemin, les réglages de la demande, et le nom que l'outil s'est donné.
+#[derive(Clone)]
+pub struct Demande {
+    pub chemin: String,
+    reglages: Vec<(String, String)>,
+    pub agent: String,
+}
+
+impl Demande {
+    /// Un réglage de la demande (« gsrsearch », « pageids »…), vide s'il n'est pas donné.
+    pub fn q(&self, cle: &str) -> &str {
+        self.reglages.iter().find(|(c, _)| c == cle).map_or("", |(_, v)| v.as_str())
+    }
+}
+
+/// Un faux Wikimedia Commons, sur cette machine : la recherche d'un élément, les fiches par numéro, les images réduites.
+/// Quatre fichiers répondent à toute recherche : deux photos (11, 12), une carte postale en TIFF (13), un PDF (14).
+/// Trois autres ne se trouvent que par leur numéro : le 15, dont l'image réduite est perdue ; le 16, dont la page n'est pas une
+/// adresse du web ; le 17, dont l'image réduite n'en est pas une non plus. Les mots « rien », « panne », « refus » et « erreur » jouent ces cas.
+pub struct Commons {
+    /// L'adresse à donner à l'outil, dans la variable COMMONS.
+    pub api: String,
+    site: String,
+    demandes: Arc<Mutex<Vec<Demande>>>,
+}
+
+/// Comme « encodeURIComponent » : ce que Commons fait des noms de fichiers dans ses adresses.
+fn encode(texte: &str) -> String {
+    texte.bytes().map(|c| if c.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&c) { (c as char).to_string() } else { format!("%{c:02X}") }).collect()
+}
+
+fn decode(texte: &str, plus: bool) -> String {
+    let (mut octets, mut reste) = (Vec::new(), texte.as_bytes());
+    while let Some((&c, suite)) = reste.split_first() {
+        match (c, suite.get(..2).and_then(|h| u8::from_str_radix(&String::from_utf8_lossy(h), 16).ok())) {
+            (b'%', Some(octet)) => {
+                octets.push(octet);
+                reste = &suite[2..];
+            }
+            _ => {
+                octets.push(if plus && c == b'+' { b' ' } else { c });
+                reste = suite;
+            }
+        }
+    }
+    String::from_utf8_lossy(&octets).into_owned()
+}
+
+/// La page d'un fichier sur le vrai Commons : c'est elle qui est notée comme origine d'une photo.
+pub fn page_commons(fichier: &str) -> String {
+    format!("https://commons.wikimedia.org/wiki/File:{}", encode(fichier))
+}
+
+impl Commons {
+    /// « image » : ce que le faux sert comme image réduite, quel que soit le fichier.
+    pub fn nouveau(image: Vec<u8>) -> Commons {
+        // Rendues dans le désordre, comme Commons : c'est « index » qui donne le rang d'une recherche.
+        // Le numéro, le fichier, son genre, sa largeur, sa hauteur, son auteur et sa licence tels que Commons les écrit.
+        type Fichier = (u64, &'static str, &'static str, u32, u32, Option<&'static str>, Option<&'static str>);
+        const FICHES: [Fichier; 7] = [
+            (13, "Carte postale de 1910.tif", "image/tiff", 1500, 960, None, Some("Public domain")),
+            (14, "Plan du phare.pdf", "application/pdf", 1240, 1754, None, None),
+            (11, "Le phare vu de la jetée.jpg", "image/jpeg", 4000, 3000, Some("<a href=\"//commons.wikimedia.org/wiki/User:Tessier\" title=\"User:Tessier\">M. Tessier</a>"), Some("CC BY-SA 4.0")),
+            (12, "Phare, côté port.png", "image/png", 2400, 1600, Some("P.&nbsp;Varenne\n"), Some("CC BY-SA 3.0")),
+            (15, "Quai sans image.jpg", "image/jpeg", 800, 600, Some("L. Brun"), Some("CC0")),
+            (16, "Page tordue.jpg", "image/jpeg", 800, 600, Some("L. Brun"), Some("CC0")),
+            (17, "Image tordue.jpg", "image/jpeg", 800, 600, Some("L. Brun"), Some("CC0")),
+        ];
+        const RANG: [u64; 4] = [11, 12, 13, 14];
+        let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+        let site = format!("http://{}", ecoute.local_addr().unwrap());
+        let demandes = Arc::new(Mutex::new(Vec::new()));
+        let (notees, base) = (demandes.clone(), site.clone());
+        std::thread::spawn(move || {
+            for fil in ecoute.incoming().flatten() {
+                let mut demande = BufReader::new(fil);
+                let (mut premiere, mut ligne, mut agent) = (String::new(), String::new(), String::new());
+                let _ = demande.read_line(&mut premiere);
+                while demande.read_line(&mut ligne).is_ok_and(|lus| lus > 2) {
+                    if let Some((nom, valeur)) = ligne.split_once(':') && nom.eq_ignore_ascii_case("user-agent") {
+                        agent = valeur.trim().to_string();
+                    }
+                    ligne.clear();
+                }
+                let cible = premiere.split(' ').nth(1).unwrap_or("");
+                let (chemin, suite) = cible.split_once('?').unwrap_or((cible, ""));
+                let reglages: Vec<(String, String)> = suite.split('&').filter_map(|paire| paire.split_once('=')).map(|(c, v)| (decode(c, true), decode(v, true))).collect();
+                let vu = Demande { chemin: decode(chemin, false), reglages, agent };
+                notees.lock().unwrap().push(vu.clone());
+                let (statut, genre, corps): (&str, &str, Vec<u8>) = match (vu.chemin.as_str(), vu.q("gsrsearch")) {
+                    (c, _) if c.starts_with("/reduites/") && !c.contains("Quai sans image") => ("200 OK", "image/png", image.clone()),
+                    ("/w/api.php", "refus") => ("403 Forbidden", "text/plain", b"qui es-tu ?".to_vec()),
+                    ("/w/api.php", "erreur") => ("200 OK", "application/json", json!({ "error": { "code": "internal", "info": "la recherche est fermée" } }).to_string().into_bytes()),
+                    ("/w/api.php", mots) if mots != "panne" => {
+                        let voulues: Vec<u64> = match (vu.q("pageids"), mots) {
+                            ("", "rien") => Vec::new(),
+                            ("", _) => RANG.to_vec(),
+                            (numeros, _) => numeros.split('|').filter_map(|n| n.parse().ok()).collect(),
+                        };
+                        let mut pages: Vec<serde_json::Value> = FICHES.iter().filter(|f| voulues.contains(&f.0)).map(|&(id, fichier, mime, largeur, hauteur, auteur, licence)| {
+                            let mut meta = serde_json::Map::new();
+                            meta.extend(auteur.map(|a| ("Artist".to_string(), json!({ "value": a }))));
+                            meta.extend(licence.map(|l| ("LicenseShortName".to_string(), json!({ "value": l }))));
+                            let mut page = json!({ "pageid": id, "ns": 6, "title": format!("File:{fichier}"), "imageinfo": [{
+                                "width": largeur, "height": hauteur, "mime": mime, "url": format!("{base}/originaux/{}", encode(fichier)),
+                                "thumburl": if id == 17 { "file:///C:/Windows/win.ini".to_string() } else { format!("{base}/reduites/{}px-{}.png", vu.q("iiurlwidth"), encode(fichier)) },
+                                "descriptionurl": if id == 16 { "javascript:alert(1)".to_string() } else { page_commons(&fichier.replace(' ', "_")) }, "extmetadata": meta,
+                            }] });
+                            if !vu.q("generator").is_empty() {
+                                page["index"] = json!(RANG.iter().position(|r| *r == id).map_or(0, |rang| rang + 1));
+                            }
+                            page
+                        }).collect();
+                        pages.extend(voulues.iter().filter(|id| !FICHES.iter().any(|f| f.0 == **id)).map(|id| json!({ "pageid": id, "missing": true })));
+                        let reponse = if pages.is_empty() { json!({ "batchcomplete": true }) } else { json!({ "batchcomplete": true, "query": { "pages": pages } }) };
+                        ("200 OK", "application/json", reponse.to_string().into_bytes())
+                    }
+                    // Une panne qui répond quand même du JSON : c'est le code de la réponse qui dit la panne.
+                    _ => ("503 Service Unavailable", "application/json", json!({ "batchcomplete": true }).to_string().into_bytes()),
+                };
+                let mut fil = demande.into_inner();
+                let _ = fil.write_all(format!("HTTP/1.1 {statut}\r\nContent-Type: {genre}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", corps.len()).as_bytes()).and_then(|()| fil.write_all(&corps));
+            }
+        });
+        Commons { api: format!("{site}/w/api.php"), site, demandes }
+    }
+
+    /// Ce qu'on lui a demandé, dans l'ordre.
+    pub fn demandes(&self) -> Vec<Demande> {
+        self.demandes.lock().unwrap().clone()
+    }
+
+    /// L'adresse de l'image réduite d'un fichier, à cette largeur.
+    pub fn reduite(&self, largeur: u32, fichier: &str) -> String {
+        format!("{}/reduites/{largeur}px-{}.png", self.site, encode(fichier))
     }
 }

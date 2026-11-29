@@ -63,7 +63,7 @@ fn chercher_donne_la_table_des_commandes_puis_le_detail_d_une() {
     let r = b.mcp(&[appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))]);
 
     let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
-    assert_eq!(table.len(), 11);
+    assert_eq!(table.len(), 13);
     assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume"]); // la table reste courte : pas de schéma
     // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.
     let detail = r[1]["result"]["structuredContent"]["commandes"].as_array().unwrap();
@@ -194,7 +194,7 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
 
     // Découper ou capturer lance ffmpeg sur son PC et remplace ses images gardées : ces commandes ne sont ni annoncées ni lancées par le MCP.
     let table: Vec<&str> = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decrire", "grouper", "groupes", "chercher"]);
+    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decrire", "grouper", "groupes", "chercher", "planche", "credits"]);
     assert_eq!(r[1]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(r[2]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(r[6]["result"]["structuredContent"]["commandes"], json!([]));
@@ -251,6 +251,37 @@ fn par_le_mcp_une_ia_ecrit_le_texte_d_une_image_et_range_dans_un_groupe_sans_rie
     assert!(b.depot.join("references/essai/images/digue.jpg").is_file());
     // Elle cherche dans la bibliothèque.
     assert_eq!(r[8]["result"]["structuredContent"]["resultats"][0]["reponse"]["images"][0]["id"], "essai/digue.jpg", "{}", r[8]);
+}
+
+#[test]
+fn par_le_mcp_une_ia_prepare_une_planche_sans_retirer_d_element_et_sans_jamais_appeler_internet() {
+    let b = Banc::nouveau();
+    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
+
+    let r = b.mcp(&[
+        appeler("planche", json!({ "titre": "Port de Brume", "elements": ["Le phare=phare des Sablons", "Les barques"] })),
+        appeler("planche", json!({ "titre": "Port de Brume", "retirer": "Les barques" })),
+        appeler("commons", json!({ "planche": "port-de-brume", "element": "Le phare" })),
+        appeler("prendre", json!({ "planche": "port-de-brume", "element": "Le phare", "photos": ["11"] })),
+        appeler("credits", json!({ "planche": "port-de-brume" })),
+        appel(6, "chercher", json!({ "mots": "prendre" })), appel(7, "chercher", json!({ "mots": "commons" })),
+    ]);
+    let erreur = |i: usize| r[i]["result"]["structuredContent"]["erreur"]["message"].as_str().unwrap_or("").to_string();
+    let reserve = |quoi: &str| format!("« {quoi} » reste un geste de la personne : il ne passe pas par le MCP.");
+
+    // Elle crée la planche et ses éléments ; retirer un élément reste son geste à lui.
+    assert_eq!(r[0]["result"]["isError"], false, "{}", r[0]);
+    assert_eq!(erreur(1), reserve("retirer"));
+    assert_eq!(b.json("references/port-de-brume/reference.json")["elements"], json!([
+        { "nom": "Le phare", "mots": "phare des Sablons", "images": [] }, { "nom": "Les barques", "mots": "Les barques", "images": [] },
+    ]));
+    // Chercher sur Wikimedia Commons et y prendre des photos, c'est aller sur Internet : ni annoncé, ni lancé.
+    assert_eq!(erreur(2), reserve("commons"));
+    assert_eq!(erreur(3), reserve("prendre"));
+    assert_eq!(r[5]["result"]["structuredContent"]["commandes"], json!([]));
+    let trouvees: Vec<&str> = r[6]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
+    assert_eq!(trouvees, ["credits"], "seuls les crédits, qui se lisent sur ce PC, parlent de Commons");
+    assert_eq!(r[4]["result"]["structuredContent"]["resultats"][0]["reponse"], json!({ "photos": 0, "texte": "" }), "{}", r[4]);
 }
 
 #[test]

@@ -25,6 +25,8 @@ pub struct Texte<'a> {
     pub categories: Option<Vec<String>>,
     pub pour: Option<Vec<String>>,
     pub relu: Option<bool>,
+    /// L'auteur et la licence d'une photo de Wikimedia Commons, pour ses crédits : seul « prendre » les écrit.
+    pub credit: Option<(&'a str, &'a str)>,
 }
 
 /// Un groupe : des images et un texte qui vont ensemble. Sans image, c'est un thème.
@@ -143,6 +145,10 @@ pub fn decrire(depot: &Path, id: &str, donne: Texte) -> Rendu<Map<String, Value>
     }
     if let Some(relu) = donne.relu {
         texte.insert("relu".into(), relu.into());
+    }
+    if let Some((auteur, licence)) = donne.credit {
+        texte.insert("auteur".into(), court(auteur, MAX_TEXTE, "texte")?.into());
+        texte.insert("licence".into(), court(licence, MAX_TEXTE, "texte")?.into());
     }
     textes.insert(fichier.into(), Value::Object(texte.clone()));
     ecrire_json(&depot.join(chemin), &Value::Object(textes))?;

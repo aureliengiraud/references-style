@@ -31,7 +31,7 @@ fn debut_de_bloc(ligne: &str) -> Option<f64> {
 }
 
 /// Sans les balises : tout ce qui tient entre « < » et « > ».
-fn sans_balises(ligne: &str) -> String {
+pub(crate) fn sans_balises(ligne: &str) -> String {
     let mut reste = ligne;
     let mut texte = String::new();
     while let Some(debut) = reste.find('<') {
@@ -50,7 +50,7 @@ fn sans_balises(ligne: &str) -> String {
 }
 
 /// « &amp; », « &#39; », « &#x2764; » redeviennent leur caractère. Ce qui n'est pas connu reste tel quel.
-fn sans_entites(ligne: &str) -> String {
+pub(crate) fn sans_entites(ligne: &str) -> String {
     let mut reste = ligne;
     let mut texte = String::new();
     while let Some(debut) = reste.find('&') {

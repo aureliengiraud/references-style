@@ -38,10 +38,11 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference ajouter <lien> [--nom <nom>] [--pourquoi \"<ce que tu aimes dans ce style>\"] [--serie \"<série>\"] [--textes]
       Un lien YouTube ou Instagram devient une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte
       et dix images au plus vont dans le dépôt. --textes : la fiche et le texte seulement ; le même lien sans --textes fait venir la vidéo.
-  reference importer [fichiers, dossiers ou adresses https://…] --nom \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--auteur \"…\"]
+  reference importer [fichiers, dossiers ou adresses https://…] --nom \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--auteur \"…\"] [--element \"Les barques\"]
       Des images de ce PC entrent dans une collection, créée au besoin, ou dans la fiche d'une vidéo si c'est son nom :
       une copie légère dans le dépôt, l'original sur ce PC. Sans chemin : les images du dossier « _a-trier », qui le quittent.
       L'adresse d'une image choisie sur le web : elle est téléchargée (30 Mo au plus) et l'adresse devient son lien d'origine.
+      Avec le nom d'une planche et --element, les images se rangent dans cet élément.
   reference lot <lien d'une chaîne ou d'une liste de lecture YouTube> [--mots map,carte] [--max 20] [--textes] [--serie \"<série>\"] [--pause 10]
       Les vidéos d'une chaîne, par passages : vingt au plus à la fois, dix secondes entre deux. Ce qui est déjà là n'est pas refait :
       relancer la même commande reprend où le lot s'est arrêté. --max 0 compte sans rien prendre. --mots ne garde que les titres
@@ -66,6 +67,16 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference synchroniser [nom…]
       Prend les nouvelles images des tableaux liés (gallery-dl lit le tableau) ; une ligne par référence. Sans nom : tous les tableaux liés.
       Une épingle prise ne revient pas, même si son image est retirée. Si Pinterest refuse, on n'insiste pas : on revient plus tard.
+  reference planche \"<titre>\" [--elements \"Le phare=phare des Sablons,Les barques\"] [--retirer \"Élément\"] [--element \"Les barques\" --images coque.jpg,jetee.jpg]
+      Crée ou complète une planche : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos.
+      « Élément=mots » donne les mots cherchés de l'élément. --element et --images rangent des images de la planche dans un élément.
+      Un élément retiré laisse ses images dans la planche. « fiche <planche> » montre ses éléments.
+  reference commons <planche> --element \"Le phare\" [--mots \"lanterne rouge\"]
+      Cherche des photos libres sur Wikimedia Commons ; une ligne par photo : numéro, titre, auteur, licence, taille. Rien n'est téléchargé.
+  reference prendre <planche> --element \"Le phare\" --photos 123,456
+      Range ces photos de Commons dans l'élément, avec leur auteur, leur licence et leur page d'origine. Vingt au plus à la fois.
+  reference credits <planche>
+      Le texte des crédits à mettre sous la vidéo : une ligne par photo de Commons.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -77,10 +88,11 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference mcp
       Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit, il range, et il écrit le texte d'une image
       tant que ce texte n'est pas relu. Il ne supprime rien (retirer), ne change pas une fiche (titre, « pourquoi », images gardées) ni les mots
-      d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne télécharge rien, ne prend aucun fichier de ce PC
-      et n'y lance aucun programme (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire).
+      d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne retire pas un élément d'une planche, ne télécharge rien,
+      n'appelle jamais Internet (commons, prendre), ne prend aucun fichier de ce PC et n'y lance aucun programme
+      (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire).
 
-Le reste (planche, extraire…) est encore dans : node outil/reference.mjs";
+Le reste (extraire, regler, extraits…) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -201,6 +213,10 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             if let Some(tableau) = r["pinterest"]["tableau"].as_str() {
                 lignes.push(format!("Tableau Pinterest : {tableau} (épingles prises : {})", nombre(&r["pinterest"]["prises"])));
             }
+            if let Some(elements) = r["elements"].as_array() {
+                let dits: Vec<String> = elements.iter().map(|e| format!("{} ({})", texte(&e["nom"]), pluriel(liste(&e["images"]).len() as u64, "image"))).collect();
+                lignes.push(format!("Éléments : {}", if dits.is_empty() { "aucun pour le moment".into() } else { dits.join(", ") }));
+            }
             if !texte(&r["pourquoi"]).is_empty() {
                 lignes.push(format!("Pourquoi : {}", texte(&r["pourquoi"])));
             }
@@ -276,6 +292,29 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             }).collect();
             if lignes.is_empty() { vec!["Aucun tableau Pinterest n'est lié : « reference lier <nom> --tableau https://www.pinterest.com/<compte>/<tableau>/ » en lie un.".into()] } else { lignes }
         }
+        "planche" => {
+            let noms: Vec<String> = liste(&r["elements"]).iter().map(|e| texte(&e["nom"])).collect();
+            vec![format!("{} : {}{}", texte(&r["nom"]), pluriel(noms.len() as u64, "élément"), if noms.is_empty() { String::new() } else { format!(" ({})", noms.join(", ")) })]
+        }
+        "commons" => {
+            let lignes: Vec<String> = liste(&r["photos"]).iter().map(|p| {
+                let mut ligne = [texte(&p["id"]), texte(&p["titre"]), texte(&p["auteur"]), texte(&p["licence"]), format!("{}x{}", nombre(&p["largeur"]), nombre(&p["hauteur"]))].join("\t");
+                if p["deja"] == true {
+                    ligne += "\tdéjà dans la planche";
+                }
+                ligne
+            }).collect();
+            if lignes.is_empty() { vec!["Rien trouvé.".into()] } else { lignes }
+        }
+        "prendre" => {
+            let images: Vec<String> = liste(&r["images"]).iter().map(texte).collect();
+            let (n, deja) = (images.len() as u64, nombre(&r["deja"]));
+            let mut lignes = vec![format!("{}, {} : {} ajoutée{}{}{}", texte(&r["nom"]), texte(&r["element"]), pluriel(n, "photo"), if n > 1 { "s" } else { "" },
+                if images.is_empty() { String::new() } else { format!(" ({})", images.join(", ")) }, if deja > 0 { format!(", {deja} déjà dans la planche") } else { String::new() })];
+            lignes.extend(liste(&r["refusees"]).iter().map(|x| format!("refusée : {} ({})", texte(&x["photo"]), texte(&x["raison"]))));
+            lignes
+        }
+        "credits" => vec![if nombre(&r["photos"]) == 0 { "Aucune photo de Commons dans cette planche : rien à créditer.".into() } else { texte(&r["texte"]) }],
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }

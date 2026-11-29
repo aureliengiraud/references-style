@@ -5,6 +5,7 @@
 use crate::ajout::{Demande, ajouter};
 use crate::bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, chercher, decrire, groupes, grouper, retirer};
 use crate::decoupe::{capturer, decouper};
+use crate::extraits::{Extraction, Retouche, extraire, extraits, regler_extrait, retirer_extrait};
 use crate::fiches::{Changement, regler_fiche};
 use crate::transcript::transcrire;
 use crate::import::importer;
@@ -58,6 +59,10 @@ fn nombre(description: &str) -> Value {
 
 fn textes(description: &str) -> Value {
     json!({ "type": "array", "items": { "type": "string" }, "description": description })
+}
+
+fn entiers(description: &str) -> Value {
+    json!({ "type": "array", "items": { "type": "integer" }, "description": description })
 }
 
 fn liste_de(element: Value, description: &str) -> Value {
@@ -488,7 +493,84 @@ pub fn catalogue() -> Vec<Commande> {
             reserves: &[],
             chemins: &[],
         },
+        Commande {
+            nom: "extraire",
+            resume: "Découpe un passage d'une vidéo (ffmpeg), dans un cadre, et le garde sur ce PC comme modèle animé : son clip, un dessin par pose, la cadence et le sens de la boucle mesurés.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("Le nom de la référence, celui de « liste ». Sa vidéo doit être sur ce PC.")),
+                ("element", texte("Ce que l'extrait montre, 80 caractères au plus : « L'ouvrier à la pioche ». Il donne son nom à l'extrait.")),
+                ("debut", decimal("Le début du passage dans la vidéo, en secondes : 134.")),
+                ("fin", decimal("Sa fin, en secondes : 136.5. Vingt secondes au plus après le début.")),
+                ("cadre", entiers("Ce qui est gardé de l'image, en points : x, y, largeur, hauteur ; 16 de côté au moins. Sans cadre : toute l'image.")),
+                ("genre", texte("boucle (d'habitude), rotation, deplacement ou effet. Une rotation ou un déplacement ne garde qu'un dessin, le premier.")),
+                ("seuil", decimal("L'écart, de 0 à 255, au-delà duquel deux images sont deux poses : 14 d'habitude. Plus bas, plus de poses.")),
+                ("remplacer", oui("Refait l'extrait qui porte déjà ce nom. L'ancien reste si le nouveau rate.")),
+            ], &["nom", "element", "debut", "fin"]),
+            sortie: extrait_dit(),
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
+        Commande {
+            nom: "regler",
+            resume: "Règle un extrait animé : ses poses gardées, sa cadence, le sens de sa boucle, son genre, sa note, son nom affiché. L'ordre des poses suit.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("Le nom de la référence.")),
+                ("extrait", texte("Le nom de l'extrait, celui de « extraits ».")),
+                ("poses", textes("Les poses gardées deviennent exactement celles-ci, par leur numéro : 1, 03 ou 01.png. Les dessins des autres restent dans le dossier.")),
+                ("cadence", nombre("Le nombre de dessins par seconde, de 1 à 30.")),
+                ("sens", texte("allerRetour (1, 2, 3, 2) ou rond (1, 2, 3).")),
+                ("genre", texte("boucle, rotation, deplacement ou effet.")),
+                ("note", texte("Une note libre, 4000 caractères au plus. Vide : elle est effacée.")),
+                ("element", texte("Le nom affiché, 80 caractères au plus. Le dossier garde son premier nom.")),
+            ], &["nom", "extrait"]),
+            sortie: extrait_dit(),
+            // Les poses gardées, la cadence, le sens : ses choix sur le modèle. Le MCP les lit, il ne les change pas.
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
+        Commande {
+            nom: "extraits",
+            resume: "Les extraits animés d'une vidéo, dans l'ordre du film : leurs poses, leur cadence, leur dossier sur ce PC, et les demandes prêtes à coller dans Studio Image et Studio Motion.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("Le nom de la référence, celui de « liste ».")),
+                ("extrait", texte("Seulement cet extrait.")),
+                ("retirer", texte("Un extrait à retirer : son dossier part, la vidéo reste.")),
+            ], &["nom"]),
+            sortie: objet(&[("extraits", liste_de(extrait_dit(), "Dans l'ordre du film ; après un retrait, ceux qui restent."))], &["extraits"]),
+            reserves: &["retirer"],
+            chemins: &[],
+        },
     ]
+}
+
+/// Un extrait animé, tel qu'il se lit dans une réponse.
+fn extrait_dit() -> Value {
+    let proprietes = [
+        ("nom", texte("Le nom de son dossier : c'est par lui qu'on le désigne.")),
+        ("element", texte("Ce qu'il montre.")), ("genre", texte("boucle, rotation, deplacement ou effet.")),
+        ("debut", decimal("Où il commence dans la vidéo, en secondes.")), ("fin", decimal("Où il finit.")),
+        ("cadre", json!({ "type": ["object", "null"], "description": "Ce qui est gardé de l'image, en points ; rien pour toute l'image.",
+            "properties": { "x": { "type": "integer" }, "y": { "type": "integer" }, "l": { "type": "integer" }, "h": { "type": "integer" } }, "required": ["x", "y", "l", "h"] })),
+        ("images_par_seconde", decimal("Celles de la vidéo.")),
+        ("poses", liste_de(objet(&[
+            ("fichier", texte("Son dessin, dans le dossier « poses » : 01.png.")), ("tenue", nombre("Le nombre d'images de la vidéo où elle tient.")), ("gardee", oui("")),
+        ], &["fichier", "tenue", "gardee"]), "Un dessin par pose, numérotés d'un bout à l'autre du geste.")),
+        ("suite", liste_de(json!({ "type": "integer" }), "Les poses dans l'ordre où la vidéo les montre.")),
+        ("cadence", nombre("Le nombre de dessins par seconde ; 0 pour un seul dessin qui tourne ou qui glisse.")),
+        ("sens", texte("allerRetour ou rond.")),
+        ("ordre", liste_de(json!({ "type": "integer" }), "L'ordre où défilent les poses gardées : 1, 2, 3, 2.")),
+        ("note", texte("")), ("cree_le", texte("")),
+        ("dossier", texte("Son dossier sur ce PC : clip.mkv, et les dessins dans « poses ».")),
+        ("detail", texte("Son résumé en une ligne : « 3 poses · 3 dessins par seconde · 2,6 s ».")),
+        ("demandes", objet(&[
+            ("image", texte("Pour Studio Image.")), ("motion", texte("Pour Studio Motion.")), ("rotoscopie", texte("Seulement si besoin.")),
+        ], &["image", "motion", "rotoscopie"])),
+    ];
+    let requis: Vec<&str> = proprietes.iter().map(|(cle, _)| *cle).collect();
+    objet(&proprietes, &requis)
 }
 
 /// Un élément de planche, tel qu'il se lit dans une réponse.
@@ -569,6 +651,10 @@ impl Args<'_> {
         self.0.get(cle).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default()
     }
 
+    fn entiers(&self, cle: &str) -> Option<Vec<i64>> {
+        self.0.get(cle).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_i64).collect())
+    }
+
     /// La liste, seulement si elle est donnée : une liste vide n'est pas une liste absente.
     fn textes_donnes(&self, cle: &str) -> Option<Vec<String>> {
         self.0.contains_key(cle).then(|| self.textes(cle))
@@ -589,6 +675,7 @@ fn verifier(c: &Commande, arguments: &Map<String, Value>) -> Rendu<()> {
             Some("boolean") => (valeur.is_boolean(), "vrai ou faux"),
             Some("number") => (valeur.is_number(), "un nombre"),
             Some("integer") => (valeur.as_i64().is_some(), "un nombre entier"),
+            Some("array") if schema["items"]["type"] == "integer" => (valeur.as_array().is_some_and(|l| l.iter().all(|n| n.as_i64().is_some())), "une liste de nombres entiers"),
             Some("array") => (valeur.as_array().is_some_and(|l| l.iter().all(Value::is_string)), "une liste de textes"),
             _ => (true, ""),
         };
@@ -798,6 +885,28 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
                 _ => {
                     let (photos, texte) = credits(depot, cible)?;
                     json!({ "photos": photos, "texte": texte })
+                }
+            }
+        }
+        "extraire" | "regler" | "extraits" => {
+            let exemple = if nom == "regler" { "regler une-balade --extrait le-meunier --cadence 4" } else { &format!("{nom} une-balade") };
+            let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {exemple}. Les noms sont ceux de la commande « liste ».")))?;
+            match nom {
+                "extraire" => extraire(lieux, cible, Extraction {
+                    element: a.texte("element"), genre: a.texte("genre"), debut: a.decimal("debut"), fin: a.decimal("fin"),
+                    cadre: a.entiers("cadre"), seuil: a.decimal("seuil"), remplacer: a.oui("remplacer"),
+                })?,
+                "regler" => {
+                    let extrait = a.texte("extrait").ok_or_else(|| Souci::new("Il manque l'extrait.", format!("Par exemple : reference {exemple}. Les extraits d'une vidéo sont listés par la commande « extraits ».")))?;
+                    regler_extrait(lieux, cible, extrait, Retouche {
+                        poses: a.textes_donnes("poses"), cadence: a.entier("cadence"), sens: a.texte("sens"), genre: a.texte("genre"), note: a.texte("note"), element: a.texte("element"),
+                    })?
+                }
+                _ => {
+                    if let Some(retire) = a.texte("retirer") {
+                        retirer_extrait(lieux, cible, retire)?;
+                    }
+                    json!({ "extraits": extraits(lieux, cible, a.texte("extrait"))? })
                 }
             }
         }

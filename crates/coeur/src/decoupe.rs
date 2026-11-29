@@ -55,7 +55,7 @@ fn nom_d_image(seconde: f64) -> String {
 }
 
 /// Les secondes des images sorties, lues dans le journal de ffmpeg (filtre showinfo).
-fn temps_des_plans(journal: &str) -> Vec<f64> {
+pub(crate) fn temps_des_plans(journal: &str) -> Vec<f64> {
     journal.lines().filter_map(|ligne| {
         let apres = ligne.split_once("showinfo")?.1.split_once("pts_time:")?.1;
         apres.split(|c: char| !(c.is_ascii_digit() || c == '.')).next()?.parse().ok()
@@ -63,7 +63,7 @@ fn temps_des_plans(journal: &str) -> Vec<f64> {
 }
 
 /// Au plus max éléments, pris à intervalles réguliers, le premier et le dernier compris.
-fn repartir(liste: &[String], max: usize) -> Vec<String> {
+pub(crate) fn repartir<T: Clone>(liste: &[T], max: usize) -> Vec<T> {
     if liste.len() <= max {
         return liste.to_vec();
     }

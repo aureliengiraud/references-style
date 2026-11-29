@@ -77,6 +77,15 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Range ces photos de Commons dans l'élément, avec leur auteur, leur licence et leur page d'origine. Vingt au plus à la fois.
   reference credits <planche>
       Le texte des crédits à mettre sous la vidéo : une ligne par photo de Commons.
+  reference extraire <nom> --element \"L'ouvrier à la pioche\" --debut 134 --fin 136.5 [--cadre x,y,largeur,hauteur] [--genre boucle|rotation|deplacement|effet] [--seuil 14] [--remplacer]
+      Garde un passage animé de la vidéo comme modèle, vingt secondes au plus (ffmpeg) : clip.mkv, un dessin par pose, la cadence et le sens mesurés.
+      rotation, deplacement : un seul dessin. --seuil (0 à 255) : plus bas donne plus de poses, plus haut en donne moins.
+      Tout reste sur ce PC, à côté de la vidéo. --remplacer refait un extrait du même nom ; l'ancien reste si le nouveau rate.
+  reference regler <nom> --extrait <extrait> [--poses 1,3] [--cadence 4] [--sens allerRetour|rond] [--genre …] [--note \"…\"] [--element \"…\"]
+      Règle un extrait : les poses gardées, le nombre de dessins par seconde, le sens de la boucle, sa note, son nom affiché.
+  reference extraits <nom> [--extrait <extrait>] [--retirer <extrait>]
+      Une ligne par extrait : nom, genre, résumé, dossier. Avec --extrait : les demandes prêtes à coller dans Studio Image,
+      Studio Motion et la rotoscopie. --retirer : le dossier de l'extrait part, la vidéo reste.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -88,11 +97,11 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference mcp
       Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit, il range, et il écrit le texte d'une image
       tant que ce texte n'est pas relu. Il ne supprime rien (retirer), ne change pas une fiche (titre, « pourquoi », images gardées) ni les mots
-      d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne retire pas un élément d'une planche, ne télécharge rien,
-      n'appelle jamais Internet (commons, prendre), ne prend aucun fichier de ce PC et n'y lance aucun programme
-      (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire).
+      d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne retire pas un élément d'une planche, ne règle
+      et ne retire pas un extrait animé (il les lit), ne télécharge rien, n'appelle jamais Internet (commons, prendre),
+      ne prend aucun fichier de ce PC et n'y lance aucun programme (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire, extraire).
 
-Le reste (extraire, regler, extraits…) est encore dans : node outil/reference.mjs";
+Le reste (etat, et les écrans de la page) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -123,6 +132,8 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
         } else {
             match collee.map(String::from).or_else(|| reste.next().cloned()) {
                 // Une liste se donne en une fois, séparée par des virgules ; vide, c'est la liste vide.
+                // Une liste de nombres mal écrite reste une liste de textes : le cœur la refuse en le disant.
+                Some(v) if proprietes[&cle]["items"]["type"] == "integer" => json!(v.split(',').map(|n| n.trim().parse::<i64>().map_or(json!(n), |n| json!(n))).collect::<Vec<_>>()),
                 Some(v) if proprietes[&cle]["type"] == "array" => json!(v.split(',').map(str::trim).filter(|e| !e.is_empty()).collect::<Vec<_>>()),
                 // Un nombre mal écrit reste un texte : le cœur le refuse en le disant.
                 Some(v) if proprietes[&cle]["type"] == "number" => v.parse::<f64>().ok().filter(|n| n.is_finite()).map_or(json!(v), |n| json!(n)),
@@ -147,8 +158,8 @@ fn pluriel(n: u64, mot: &str) -> String {
     format!("{n} {mot}{}", if n > 1 { "s" } else { "" })
 }
 
-/// La réponse du cœur, en lignes à lire.
-fn dire(commande: &str, r: &Value) -> Vec<String> {
+/// La réponse du cœur, en lignes à lire. Ce qui a été demandé dit parfois quoi en montrer.
+fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
     let texte = |v: &Value| v.as_str().unwrap_or("").to_string();
     let liste = |v: &Value| v.as_array().cloned().unwrap_or_default();
     let nombre = |v: &Value| v.as_u64().unwrap_or(0);
@@ -315,6 +326,19 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             lignes
         }
         "credits" => vec![if nombre(&r["photos"]) == 0 { "Aucune photo de Commons dans cette planche : rien à créditer.".into() } else { texte(&r["texte"]) }],
+        "extraire" => vec![format!("Extrait prêt : {} ({})", texte(&r["nom"]), texte(&r["detail"])), format!("  dossier : {}", texte(&r["dossier"]))],
+        "regler" => vec![format!("{} : {}, ordre {}", texte(&r["nom"]), texte(&r["detail"]), liste(&r["ordre"]).iter().map(Value::to_string).collect::<Vec<_>>().join(", "))],
+        "extraits" => {
+            let tous = liste(&r["extraits"]);
+            match (demande["retirer"].as_str(), demande["extrait"].as_str()) {
+                (Some(retire), _) => vec![format!("Extrait retiré : {retire}")],
+                // Un seul extrait : ses demandes pour les autres outils, prêtes à coller.
+                (None, Some(_)) => tous.iter().map(|e| format!("Studio Image :\n{}\n\nStudio Motion :\n{}\n\nRotoscopie, seulement si besoin :\n{}",
+                    texte(&e["demandes"]["image"]), texte(&e["demandes"]["motion"]), texte(&e["demandes"]["rotoscopie"]))).collect(),
+                _ if tous.is_empty() => vec!["Aucun extrait.".into()],
+                _ => tous.iter().map(|e| [texte(&e["nom"]), texte(&e["genre"]), texte(&e["detail"]), texte(&e["dossier"])].join("\t")).collect(),
+            }
+        }
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }
@@ -353,7 +377,7 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     if json {
         println!("{}", en_json(&reponse));
     } else {
-        for ligne in dire(nom, &reponse) {
+        for ligne in dire(nom, &arguments, &reponse) {
             println!("{ligne}");
         }
     }

@@ -14,7 +14,7 @@ use std::path::Path;
 const FAMILLES: [&str; 3] = ["style", "composition", "art-digital"];
 /// À quoi une image peut servir.
 const USAGES: [&str; 3] = ["storyboard", "parallaxe", "texte-video"];
-const MAX_TEXTE: usize = 4000;
+pub(crate) const MAX_TEXTE: usize = 4000;
 /// Les parties d'un texte qui s'écrivent en mots, dans l'ordre où « Texte » les reçoit.
 pub const PARTIES: [&str; 5] = ["sujet", "composition", "style", "art", "lien"];
 
@@ -64,7 +64,7 @@ pub struct Trouvailles {
 }
 
 /// La valeur donnée si elle est permise ; rien si elle est vide ; un refus qui dit le choix sinon.
-fn permise<'a>(valeur: &'a str, permises: &[&str], quoi: &str) -> Rendu<Option<&'a str>> {
+pub(crate) fn permise<'a>(valeur: &'a str, permises: &[&str], quoi: &str) -> Rendu<Option<&'a str>> {
     if valeur.is_empty() || permises.contains(&valeur) {
         return Ok(Some(valeur).filter(|v| !v.is_empty()));
     }

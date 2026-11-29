@@ -36,7 +36,7 @@ pub(crate) fn deplacer(de: &Path, vers: &Path) -> io::Result<()> {
     patiemment(10, Duration::from_millis(300), || fs::rename(de, vers))
 }
 
-fn patiemment(essais: u32, attente: Duration, mut geste: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn patiemment(essais: u32, attente: Duration, mut geste: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     for essai in 1.. {
         match geste() {
             Err(e) if essai < essais && matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy) => thread::sleep(attente),

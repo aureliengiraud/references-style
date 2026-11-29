@@ -63,7 +63,7 @@ fn chercher_donne_la_table_des_commandes_puis_le_detail_d_une() {
     let r = b.mcp(&[appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))]);
 
     let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
-    assert_eq!(table.len(), 13);
+    assert_eq!(table.len(), 14);
     assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume"]); // la table reste courte : pas de schéma
     // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.
     let detail = r[1]["result"]["structuredContent"]["commandes"].as_array().unwrap();
@@ -194,7 +194,7 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
 
     // Découper ou capturer lance ffmpeg sur son PC et remplace ses images gardées : ces commandes ne sont ni annoncées ni lancées par le MCP.
     let table: Vec<&str> = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decrire", "grouper", "groupes", "chercher", "planche", "credits"]);
+    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decrire", "grouper", "groupes", "chercher", "planche", "credits", "extraits"]);
     assert_eq!(r[1]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(r[2]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(r[6]["result"]["structuredContent"]["commandes"], json!([]));
@@ -282,6 +282,39 @@ fn par_le_mcp_une_ia_prepare_une_planche_sans_retirer_d_element_et_sans_jamais_a
     let trouvees: Vec<&str> = r[6]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
     assert_eq!(trouvees, ["credits"], "seuls les crédits, qui se lisent sur ce PC, parlent de Commons");
     assert_eq!(r[4]["result"]["structuredContent"]["resultats"][0]["reponse"], json!({ "photos": 0, "texte": "" }), "{}", r[4]);
+}
+
+#[test]
+fn par_le_mcp_une_ia_lit_les_extraits_animes_sans_en_decouper_en_regler_ni_en_retirer() {
+    let b = Banc::nouveau();
+    b.fiche("une-balade", r#"{ "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "titre": "Une balade" }"#);
+    let dossier = b.videos.join("une-balade/extraits/le-meunier");
+    std::fs::create_dir_all(&dossier).unwrap();
+    let fiche = r#"{ "element": "Le meunier", "genre": "boucle", "debut": 0, "fin": 2.6, "cadre": null, "images_par_seconde": 12, "poses": [{ "fichier": "01.png", "tenue": 4, "gardee": true }, { "fichier": "02.png", "tenue": 4, "gardee": true }], "suite": [1, 2], "cadence": 3, "sens": "rond", "ordre": [1, 2], "note": "", "cree_le": "2026-11-29" }"#;
+    std::fs::write(dossier.join("extrait.json"), fiche).unwrap();
+    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
+
+    let r = b.mcp(&[
+        appeler("extraits", json!({ "nom": "une-balade" })),
+        appeler("extraits", json!({ "nom": "une-balade", "retirer": "le-meunier" })),
+        appeler("regler", json!({ "nom": "une-balade", "extrait": "le-meunier", "cadence": 6 })),
+        appeler("extraire", json!({ "nom": "une-balade", "element": "Le meunier", "debut": 0, "fin": 1 })),
+        appel(5, "chercher", json!({ "mots": "extrait" })),
+    ]);
+    let erreur = |i: usize| r[i]["result"]["structuredContent"]["erreur"]["message"].as_str().unwrap_or("").to_string();
+    let reserve = |quoi: &str| format!("« {quoi} » reste un geste de la personne : il ne passe pas par le MCP.");
+
+    // Elle lit les extraits, avec les demandes prêtes pour les autres outils.
+    let lu = &r[0]["result"]["structuredContent"]["resultats"][0]["reponse"]["extraits"][0];
+    assert_eq!((&lu["nom"], &lu["detail"]), (&json!("le-meunier"), &json!("2 poses · 3 dessins par seconde · 2,6 s")), "{}", r[0]);
+    assert!(lu["demandes"]["motion"].as_str().unwrap().starts_with("Pose mes 2 dessins de « Le meunier »"), "{lu}");
+    // Retirer un extrait, le régler (ses poses gardées, sa cadence) et en découper un (ffmpeg) restent ses gestes à lui.
+    assert_eq!(erreur(1), reserve("retirer"));
+    assert_eq!(erreur(2), reserve("regler"));
+    assert_eq!(erreur(3), reserve("extraire"));
+    let trouvees: Vec<&str> = r[4]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
+    assert_eq!(trouvees, ["extraits"]);
+    assert_eq!(std::fs::read_to_string(dossier.join("extrait.json")).unwrap(), fiche);
 }
 
 #[test]

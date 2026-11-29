@@ -15,7 +15,7 @@ use std::path::Path;
 use std::time::Duration;
 use std::{env, fs};
 
-const MAX_NOM: usize = 80;
+pub(crate) const MAX_NOM: usize = 80;
 const MAX_MOTS: usize = 200;
 /// Les photos de Commons se prennent par vingt au plus.
 const MAX_PHOTOS: usize = 20;

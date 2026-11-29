@@ -205,9 +205,12 @@ Déjà refaits : l'accueil par catégories (une carte par catégorie avec sa min
 
 La page passe par la même porte que la commande et le MCP : `POST /api/<commande>` avec les arguments en JSON rend la réponse de la commande. Ses protections sont celles de l'ancienne page, plus deux : elle n'écoute que 127.0.0.1 ; elle refuse un autre nom d'hôte, une autre origine, une écriture qui n'est pas du JSON, une demande de plus de 64 Ko, un chemin qui sort de son dossier ; elle dit au navigateur de ne charger que ses propres fichiers et de ne pas se laisser afficher dans un autre site. Aucune police ni aucun script ne vient d'Internet.
 
-Sur le PC, sans rien installer : l'envoi « Programme pour Windows » de GitHub (onglet Actions, à lancer à la demande) fabrique `reference.exe` et la page. Le paquet téléchargé se dépose tel quel à la racine du dépôt (`reference.exe`, et `web\dist`), puis `ouvrir-la-nouvelle-page.cmd` lance le tout. Git ignore ces fichiers.
+Sur le PC, deux façons d'avoir le programme, puis `ouvrir-la-nouvelle-page.cmd` lance le tout :
 
-Pour la construire et l'essayer soi-même, dans `web/` : `npm install` une fois, puis `npm run build` (la page arrive dans `web/dist`, que `reference ui` sert). `npm run e2e` construit la page et le programme, puis essaie les écrans dans un vrai navigateur, contre le vrai programme lancé sur une bibliothèque jetable.
+- le PC le fabrique (il faut Rust et Node) : dans `web/`, `npm ci` puis `npm run build` ; à la racine, `cargo build --release -p commande` ;
+- ou GitHub le fabrique : l'envoi « Programme pour Windows » (onglet Actions, à lancer à la demande) donne un paquet à déposer tel quel à la racine du dépôt (`reference.exe`, et `web\dist`). Git ignore ces fichiers.
+
+Pour construire et essayer la page pendant qu'on la change, dans `web/` : `npm install` une fois, puis `npm run build` (la page arrive dans `web/dist`, que `reference ui` sert). `npm run e2e` construit la page et le programme, puis essaie les écrans dans un vrai navigateur, contre le vrai programme lancé sur une bibliothèque jetable.
 
 Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `liste`, mêmes noms de dossier pour un même titre).
 

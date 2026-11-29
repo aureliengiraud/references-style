@@ -191,6 +191,8 @@ cargo run -q -p commande -- provenance <collection | reference/image.jpg …> --
 
 Les catégories rangent les références sans rien déplacer : la fiche d'une référence note `categorie` et `dossier`, et `categories.json`, à la racine, garde l'ordre, les titres et les miniatures. `--dans ""` remet une référence à ranger. Une catégorie sans miniature choisie montre la première image de ses références.
 
+Pour une IA qui écrit un petit programme au lieu d'appeler les commandes une par une (le « code mode ») : `--json` sur chaque commande rend la réponse en JSON, toujours de la même forme, et `schema [commande]` décrit ce que chacune attend et ce qu'elle rend. Les réponses restent courtes : des noms, des nombres, jamais une image.
+
 `images` range les images d'un dossier par provenance : Pinterest, autres vidéos (les images d'une vidéo de référence), mon parcours. La provenance est celle déjà notée par l'outil Node (la `source` d'une collection, les `photos` d'une vidéo) ; `provenance … --source moi` marque tes propres photos.
 
 Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `liste`, mêmes noms de dossier pour un même titre).

@@ -2,8 +2,10 @@
 //! La commande, le MCP et la page appellent ces fonctions, donc ils ne peuvent pas se contredire.
 //! Il lit et écrit les mêmes fichiers que l'outil Node qu'il remplace.
 
+mod api;
 mod categories;
 mod images;
+pub use api::{Commande, appeler, catalogue, commande};
 pub use categories::{Categorie, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use images::{Image, Rang, SOURCES, changer_provenance, images, rangs, titre_de_source};
 

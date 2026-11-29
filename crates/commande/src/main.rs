@@ -1,18 +1,10 @@
-//! La commande « reference » : une porte sur le cœur. Une commande fait un travail entier et répond en quelques lignes.
+//! La commande « reference » : une porte sur le cœur. Une commande fait un travail entier et répond en quelques lignes,
+//! ou en JSON avec --json. Elle ne connaît aucune règle : elle traduit la ligne de commande en arguments, appelle le cœur
+//! et met sa réponse en phrases.
 
-use coeur::{Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, ranger, rangs, regler_categorie, selection};
-use std::collections::HashMap;
+use coeur::{Commande, Lieux, Rendu, Souci, appeler, catalogue, commande};
+use serde_json::{Map, Value, json};
 use std::process::ExitCode;
-
-/// Chaque commande, ses options (qui prennent une valeur) et ses drapeaux (qui n'en prennent pas).
-const COMMANDES: &[(&str, &[&str], &[&str])] = &[
-    ("liste", &["dans"], &["a-ranger"]),
-    ("ranger", &["dans", "serie"], &[]),
-    ("categories", &[], &[]),
-    ("categorie", &["titre", "miniature"], &["retirer"]),
-    ("images", &["dans", "source"], &[]),
-    ("provenance", &["source"], &[]),
-];
 
 const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déjà passées de l'outil Node.
 
@@ -30,107 +22,128 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
       Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : tes propres photos.
 
+  Pour une IA qui écrit un petit programme :
+  --json, sur chaque commande : la réponse en JSON, toujours de la même forme.
+  reference schema [commande]
+      Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
+
 Le reste (ajouter, lot, decouper, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
-struct Demande {
-    cibles: Vec<String>,
-    options: HashMap<String, String>,
-}
-
-impl Demande {
-    fn option(&self, nom: &str) -> Option<&str> {
-        self.options.get(nom).map(String::as_str)
-    }
-}
-
-/// Les mots sans tiret sont les cibles ; « --cle valeur » et « --cle=valeur » sont les options ; un drapeau vaut « oui ».
-fn lire(commande: &str, options: &[&str], drapeaux: &[&str], args: &[String]) -> Rendu<Demande> {
-    let mut demande = Demande { cibles: Vec::new(), options: HashMap::new() };
+/// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
+/// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
+fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
+    let proprietes = c.entree["properties"].as_object().expect("une entrée a des propriétés");
+    let options: Vec<&String> = proprietes.keys().filter(|cle| c.cibles.is_none_or(|(cible, _)| cible != cle.as_str())).collect();
+    let mut arguments = Map::new();
+    let mut cibles = Vec::new();
+    let mut en_json = false;
     let mut reste = args.iter();
     while let Some(arg) = reste.next() {
-        let Some(cle) = arg.strip_prefix("--") else {
-            demande.cibles.push(arg.clone());
+        let Some(option) = arg.strip_prefix("--") else {
+            cibles.push(arg.clone());
             continue;
         };
-        let (cle, collee) = match cle.split_once('=') { Some((c, v)) => (c, Some(v)), None => (cle, None) };
-        let valeur = if drapeaux.contains(&cle) {
-            "oui".to_string()
-        } else if options.contains(&cle) {
-            match collee.map(String::from).or_else(|| reste.next().cloned()) {
-                Some(v) => v,
-                None => return Err(Souci::new(format!("Il manque la valeur de --{cle}."), "")),
-            }
+        if option == "json" {
+            en_json = true;
+            continue;
+        }
+        let (option, collee) = match option.split_once('=') { Some((o, v)) => (o, Some(v)), None => (option, None) };
+        let cle = option.replace('-', "_");
+        if !options.iter().any(|o| **o == cle) {
+            let permises: Vec<String> = options.iter().map(|o| format!("--{}", o.replace('_', "-"))).collect();
+            return Err(Souci::new(format!("Option inconnue pour « {} » : --{option}", c.nom), format!("Options de « {} » : {}.", c.nom, permises.join(", "))));
+        }
+        let valeur = if proprietes[&cle]["type"] == "boolean" {
+            json!(true)
         } else {
-            let permises: Vec<String> = options.iter().chain(drapeaux).map(|o| format!("--{o}")).collect();
-            return Err(Souci::new(format!("Option inconnue pour « {commande} » : --{cle}"), format!("Options de « {commande} » : {}.", permises.join(", "))));
+            match collee.map(String::from).or_else(|| reste.next().cloned()) {
+                Some(v) => json!(v),
+                None => return Err(Souci::new(format!("Il manque la valeur de --{option}."), "")),
+            }
         };
-        demande.options.insert(cle.to_string(), valeur);
+        arguments.insert(cle, valeur);
     }
-    Ok(demande)
+    match c.cibles {
+        Some((cle, true)) => { arguments.insert(cle.into(), json!(cibles)); }
+        Some((cle, false)) if cibles.len() == 1 => { arguments.insert(cle.into(), json!(cibles[0])); }
+        Some((_, false)) if cibles.len() > 1 => return Err(Souci::new(format!("« {} » prend un seul nom.", c.nom), "Mets-le entre guillemets s'il a plusieurs mots.")),
+        None if !cibles.is_empty() => return Err(Souci::new(format!("« {} » ne prend pas de nom : {}", c.nom, cibles[0]), "")),
+        _ => {}
+    }
+    Ok((Value::Object(arguments), en_json))
 }
 
-fn pluriel(n: usize, mot: &str) -> String {
+fn pluriel(n: u64, mot: &str) -> String {
     format!("{n} {mot}{}", if n > 1 { "s" } else { "" })
 }
 
+/// La réponse du cœur, en lignes à lire.
+fn dire(commande: &str, r: &Value) -> Vec<String> {
+    let texte = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let liste = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let nombre = |v: &Value| v.as_u64().unwrap_or(0);
+    match commande {
+        "liste" => liste(&r["references"]).iter().map(|f| {
+            let serie = texte(&f["serie"]);
+            format!("{}\t{}\t{}\t{}{}", texte(&f["nom"]), texte(&f["titre"]), texte(&f["auteur"]), texte(&f["url"]), if serie.is_empty() { serie } else { format!("\t{serie}") })
+        }).collect(),
+        "ranger" => {
+            let n = nombre(&r["nombre"]);
+            let s = if n > 1 { "s" } else { "" };
+            let mut lignes: Vec<String> = liste(&r["creations"]).iter().map(texte).collect();
+            lignes.push(match r["ou"].as_str() {
+                Some(ou) => format!("{} rangée{s} dans {ou}", pluriel(n, "référence")),
+                None => format!("{} remise{s} à ranger", pluriel(n, "référence")),
+            });
+            lignes
+        }
+        "categories" => {
+            let ligne = |chemin: String, c: &Value| format!("{chemin}\t{}\t{}", pluriel(nombre(&c["nombre"]), "référence"), texte(&c["miniature"]));
+            let mut lignes = Vec::new();
+            for c in liste(&r["categories"]) {
+                lignes.push(ligne(texte(&c["titre"]), &c));
+                lignes.extend(liste(&c["dossiers"]).iter().map(|d| ligne(format!("{}/{}", texte(&c["titre"]), texte(&d["titre"])), d)));
+            }
+            lignes.push(format!("À ranger\t{}", pluriel(nombre(&r["a_ranger"]), "référence")));
+            lignes
+        }
+        "categorie" => vec![texte(&r["phrase"])],
+        "images" => liste(&r["rangs"]).iter().flat_map(|rang| match rang.get("images") {
+            Some(images) => liste(images).iter().map(texte).collect(),
+            None => vec![format!("{}\t{}", texte(&rang["titre"]), pluriel(nombre(&rang["nombre"]), "image"))],
+        }).collect(),
+        "provenance" => {
+            let n = nombre(&r["nombre"]);
+            vec![format!("{} passe{} dans « {} »", pluriel(n, "image"), if n > 1 { "nt" } else { "" }, texte(&r["rang"]))]
+        }
+        _ => unreachable!("toute commande du catalogue a ses phrases"),
+    }
+}
+
+fn en_json(valeur: &Value) -> String {
+    serde_json::to_string_pretty(valeur).expect("une valeur JSON s'écrit toujours")
+}
+
 fn executer(args: &[String], lieux: &Lieux) -> Rendu<()> {
-    let commande = args.first().map(String::as_str).unwrap_or("");
-    let Some((_, options, drapeaux)) = COMMANDES.iter().find(|(nom, ..)| *nom == commande) else {
+    let nom = args.first().map(String::as_str).unwrap_or("");
+    if nom == "schema" {
+        let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => catalogue() };
+        let commandes: Vec<Value> = choisies.iter().map(|c| json!({ "nom": c.nom, "resume": c.resume, "entree": c.entree, "sortie": c.sortie })).collect();
+        println!("{}", en_json(&json!({ "commandes": commandes })));
+        return Ok(());
+    }
+    let Some(c) = catalogue().into_iter().find(|c| c.nom == nom) else {
         println!("{MODE_D_EMPLOI}");
         return Ok(());
     };
-    let d = lire(commande, options, drapeaux, &args[1..])?;
-    let depot = &lieux.depot;
-    match commande {
-        "liste" => {
-            let ou = match (d.option("dans"), d.option("a-ranger")) {
-                (Some(chemin), _) => Ou::Dans(chemin),
-                (None, Some(_)) => Ou::ARanger,
-                (None, None) => Ou::Partout,
-            };
-            for r in selection(depot, ou)? {
-                let serie = r.texte("serie");
-                println!("{}\t{}\t{}\t{}{}", r.nom, r.texte("titre"), r.texte("auteur"), r.texte("url"), if serie.is_empty() { String::new() } else { format!("\t{serie}") });
-            }
+    let (arguments, json) = lire(&c, &args[1..])?;
+    let reponse = appeler(lieux, nom, &arguments)?;
+    if json {
+        println!("{}", en_json(&reponse));
+    } else {
+        for ligne in dire(nom, &reponse) {
+            println!("{ligne}");
         }
-        "ranger" => {
-            let r = ranger(depot, &d.cibles, d.option("serie"), d.option("dans"))?;
-            for creation in &r.creations {
-                println!("{creation}");
-            }
-            let s = if r.nombre > 1 { "s" } else { "" };
-            match r.ou {
-                Some(ou) => println!("{} rangée{s} dans {ou}", pluriel(r.nombre, "référence")),
-                None => println!("{} remise{s} à ranger", pluriel(r.nombre, "référence")),
-            }
-        }
-        "categories" => {
-            let r = categories(depot)?;
-            for c in &r.categories {
-                println!("{}\t{}\t{}", c.titre, pluriel(c.nombre, "référence"), c.miniature.as_deref().unwrap_or(""));
-                for dossier in &c.dossiers {
-                    println!("{}/{}\t{}\t{}", c.titre, dossier.titre, pluriel(dossier.nombre, "référence"), dossier.miniature.as_deref().unwrap_or(""));
-                }
-            }
-            println!("À ranger\t{}", pluriel(r.a_ranger, "référence"));
-        }
-        "categorie" => {
-            let chemin = d.cibles.first().ok_or_else(|| Souci::new("Il manque le nom de la catégorie.", "Par exemple : reference categorie \"Maps\"."))?;
-            let reglage = Reglage { titre: d.option("titre"), miniature: d.option("miniature"), retirer: d.option("retirer").is_some() };
-            println!("{}", regler_categorie(depot, chemin, reglage)?.phrase);
-        }
-        "images" => {
-            let toutes = images(depot, d.option("dans").map_or(Ou::Partout, Ou::Dans))?;
-            match d.option("source") {
-                Some(source) => toutes.iter().filter(|i| i.source == source).for_each(|i| println!("{}", i.id)),
-                None => rangs(toutes).iter().for_each(|r| println!("{}\t{}", r.titre, pluriel(r.images.len(), "image"))),
-            }
-        }
-        "provenance" => {
-            let (nombre, rang) = changer_provenance(depot, &d.cibles, d.option("source"))?;
-            println!("{} passe{} dans « {rang} »", pluriel(nombre, "image"), if nombre > 1 { "nt" } else { "" });
-        }
-        _ => unreachable!("toute commande de la table a son code"),
     }
     Ok(())
 }

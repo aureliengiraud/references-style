@@ -94,14 +94,54 @@ fn ajouter_ecrit_les_memes_fichiers_que_l_outil_node() {
 fn ajouter_refuse_la_meme_video_une_deuxieme_fois_avant_tout_telechargement() {
     let Some(e) = essai() else { return };
     e.ajouter(&[], &[LIEN]);
-    const DEJA: &str = "Déjà dans la bibliothèque : comment-les-cartes-mentent\nPour refaire ses images : la commande « decouper ».\n";
 
     // Le même lien, puis la même vidéo par d'autres formes de lien.
-    for lien in [LIEN, "https://youtu.be/abc?si=xyz", "https://m.youtube.com/watch?t=3&v=abc", "https://www.youtube.com/shorts/abc"] {
-        assert_eq!(e.commande(&[], &["ajouter", lien]).erreur.rsplit_once("Déjà").map(|(_, fin)| format!("Déjà{fin}")).unwrap_or_default(), DEJA, "{lien}");
+    for lien in [LIEN, "https://youtu.be/abc?si=xyz", "https://youtu.be/abc/", "https://m.youtube.com/watch?t=3&v=abc", "https://youtube.com/shorts/abc?is=xyz", "https://www.youtube.com/live/abc"] {
+        assert_eq!(deja_la(&e.commande(&[], &["ajouter", lien]).erreur), DEJA, "{lien}");
     }
     assert_eq!(e.commande(&[], &["ajouter", LIEN, "--textes"]).erreur, DEJA);
     assert_eq!(e.appels(), [format!("video {LIEN}")], "yt-dlp n'a pas été relancé");
+}
+
+/// La fin de ce que la commande dit en refusant une vidéo déjà là (avant, elle a pu dire où elle en était).
+fn deja_la(erreur: &str) -> String {
+    erreur.rsplit_once("Déjà").map(|(_, fin)| format!("Déjà{fin}")).unwrap_or_default()
+}
+const DEJA: &str = "Déjà dans la bibliothèque : comment-les-cartes-mentent\nPour refaire ses images : la commande « decouper ».\n";
+
+#[test]
+fn ajouter_refuse_le_meme_reel_instagram_par_un_autre_lien_et_laisse_entrer_un_autre_reel() {
+    let Some(e) = essai() else { return };
+    const REEL: &str = "https://www.instagram.com/reel/abc/";
+    e.ajouter(&[], &[REEL]);
+
+    for lien in [REEL, "https://www.instagram.com/reel/abc/?igsh=xyz", "https://instagram.com/reels/abc", "https://www.instagram.com/p/abc/", "https://www.instagram.com/tv/abc", "https://www.instagram.com/harvath.art/reel/abc/"] {
+        assert_eq!(deja_la(&e.commande(&[], &["ajouter", lien]).erreur), DEJA, "{lien}");
+    }
+    assert_eq!(e.appels(), [format!("video {REEL}")], "yt-dlp n'a pas été relancé");
+
+    assert_eq!(e.ajouter(&[], &["https://www.instagram.com/reel/abd/"])["nom"], "comment-les-cartes-mentent-2");
+    // Le même identifiant sur une autre plateforme n'est pas la même vidéo.
+    assert_eq!(e.ajouter(&[], &["https://youtu.be/abc"])["nom"], "comment-les-cartes-mentent-3");
+    // Deux liens où l'outil ne lit pas d'identifiant ne sont pas pris pour la même vidéo.
+    assert_eq!(e.ajouter(&[], &["https://www.instagram.com/stories/vox/1/"])["nom"], "comment-les-cartes-mentent-4");
+    assert_eq!(e.ajouter(&[], &["https://www.instagram.com/stories/vox/2/"])["nom"], "comment-les-cartes-mentent-5");
+}
+
+#[test]
+fn ajouter_refuse_apres_coup_une_video_que_la_plateforme_dit_deja_la_et_ne_laisse_rien_de_l_essai() {
+    let Some(e) = essai() else { return };
+    e.ajouter(&[], &["https://www.instagram.com/reel/abc/"]);
+
+    // Un lien de partage : l'outil n'y lit pas l'identifiant du reel. C'est la fiche rendue par yt-dlp qui dit de quelle vidéo
+    // il s'agit. C'est aussi ce qui arrête un deuxième ajout de la même vidéo lancé pendant que le premier télécharge encore.
+    let fiche = r#"{"id":"abc","title":"Le reel partagé","uploader":"Vox","duration":6,"webpage_url":"https://www.instagram.com/reel/abc/"}"#;
+    let refus = e.commande(&[("FAUX_FICHE", fiche)], &["ajouter", "https://www.instagram.com/share/reel/BAxyz"]);
+
+    assert!(!refus.reussie);
+    assert_eq!(deja_la(&refus.erreur), DEJA);
+    assert_eq!(Banc::noms(&e.b.depot.join("references")), ["_modele", "comment-les-cartes-mentent"]);
+    assert_eq!(Banc::noms(&e.b.videos), ["comment-les-cartes-mentent"]);
 }
 
 #[test]

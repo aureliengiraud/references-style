@@ -13,6 +13,7 @@ Tout passe par une commande, lancée à la racine de ce dépôt. Elle ne demande
 
 Elle récupère la vidéo (yt-dlp), écrit la fiche et le transcript, découpe une image par plan (ffmpeg) et en garde dix.
 La dernière ligne donne le dossier de la référence. En cas de panne, elle dit le geste à faire : le répéter à Aurelien tel quel.
+Une vidéo déjà là est refusée (« Déjà dans la bibliothèque : <nom> »), quelle que soit la forme du lien : ne pas contourner, lui dire où elle est.
 
 ## Les textes seulement, une chaîne par lots
 

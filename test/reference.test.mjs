@@ -516,7 +516,42 @@ test('ajouter : la même vidéo par un autre lien est refusée avant tout télé
   const b = banc();
   await outil.ajouter(LIEN, b);
   process.env.FAUX_ERREUR = 'ERROR: yt-dlp ne devait pas être relancé';
-  await assert.rejects(outil.ajouter('https://youtu.be/abc?si=xyz', b), /Déjà dans la bibliothèque : comment-les-cartes-mentent/);
+  for (const lien of ['https://youtu.be/abc?si=xyz', 'https://youtu.be/abc/', 'https://m.youtube.com/watch?t=3&v=abc', 'https://youtube.com/shorts/abc?is=xyz', 'https://www.youtube.com/live/abc']) {
+    await assert.rejects(outil.ajouter(lien, b), /Déjà dans la bibliothèque : comment-les-cartes-mentent/, lien);
+  }
+});
+
+test('ajouter : le même reel Instagram par un autre lien est refusé avant tout téléchargement ; un autre reel entre', UNIX, async () => {
+  const b = banc();
+  await outil.ajouter('https://www.instagram.com/reel/abc/', b);
+  process.env.FAUX_ERREUR = 'ERROR: yt-dlp ne devait pas être relancé';
+  for (const lien of ['https://www.instagram.com/reel/abc/?igsh=xyz', 'https://instagram.com/reels/abc', 'https://www.instagram.com/p/abc/', 'https://www.instagram.com/tv/abc', 'https://www.instagram.com/harvath.art/reel/abc/']) {
+    await assert.rejects(outil.ajouter(lien, b), /Déjà dans la bibliothèque : comment-les-cartes-mentent/, lien);
+  }
+  delete process.env.FAUX_ERREUR;
+  assert.equal((await outil.ajouter('https://www.instagram.com/reel/abd/', b)).nom, 'comment-les-cartes-mentent-2');
+  // Le même identifiant sur une autre plateforme n'est pas la même vidéo.
+  assert.equal((await outil.ajouter('https://youtu.be/abc', b)).nom, 'comment-les-cartes-mentent-3');
+});
+
+test("ajouter : deux liens dont l'outil ne sait pas lire l'identifiant ne sont pas pris pour la même vidéo", UNIX, async () => {
+  const b = banc();
+  const noms = [];
+  for (const lien of ['https://www.youtube.com/clip/un', 'https://www.youtube.com/clip/deux', 'https://www.instagram.com/stories/vox/1/', 'https://www.instagram.com/stories/vox/2/']) {
+    noms.push((await outil.ajouter(lien, b)).nom);
+  }
+  assert.deepEqual(noms, ['comment-les-cartes-mentent', 'comment-les-cartes-mentent-2', 'comment-les-cartes-mentent-3', 'comment-les-cartes-mentent-4']);
+});
+
+test("ajouter : une vidéo que la plateforme dit déjà là est refusée après coup, et rien ne reste de l'essai", UNIX, async () => {
+  const b = banc();
+  await outil.ajouter(LIEN, b);
+  // Un lien dont l'outil ne sait pas lire l'identifiant : c'est la fiche rendue par yt-dlp qui dit de quelle vidéo il s'agit.
+  // C'est aussi ce qui arrête un deuxième ajout de la même vidéo lancé pendant que le premier télécharge encore.
+  process.env.FAUX_FICHE = JSON.stringify({ id: 'abc', title: 'Un extrait des cartes', uploader: 'Vox', duration: 6, webpage_url: 'https://www.youtube.com/watch?v=abc' });
+  await assert.rejects(outil.ajouter('https://www.youtube.com/clip/Ugkx-extrait', b), /Déjà dans la bibliothèque : comment-les-cartes-mentent/);
+  assert.deepEqual(readdirSync(join(b.depot, 'references')).sort(), ['_modele', 'comment-les-cartes-mentent']);
+  assert.deepEqual(readdirSync(b.videos), ['comment-les-cartes-mentent']);
 });
 
 test("une plateforme qui bloque se reconnaît ; une vidéo réservée aux membres n'est pas un blocage", () => {

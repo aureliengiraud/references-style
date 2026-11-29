@@ -66,7 +66,7 @@ fn id_youtube(lien: &str) -> Option<&str> {
         return None;
     }
     let id = if site == "youtu.be" {
-        chemin.strip_prefix('/')?
+        chemin.strip_prefix('/')?.split('/').next()?
     } else if let Some(v) = question.split('&').find_map(|p| p.strip_prefix("v=")) {
         v
     } else {
@@ -75,8 +75,27 @@ fn id_youtube(lien: &str) -> Option<&str> {
     (!id.is_empty()).then_some(id)
 }
 
+/// L'identifiant d'un reel ou d'une publication Instagram, quelle que soit la forme de son lien : /reel/abc/, /reels/abc/,
+/// /p/abc/, /tv/abc/, avec ou sans le nom du compte devant. Rien pour un autre lien.
+fn id_instagram(lien: &str) -> Option<&str> {
+    let (site, chemin, _) = decoupe(lien)?;
+    if !INSTAGRAM.contains(&site) {
+        return None;
+    }
+    let morceaux: Vec<&str> = chemin.split('/').skip(1).take(3).collect();
+    let plein = |i: usize| morceaux.get(i).copied().filter(|m| !m.is_empty());
+    let sorte = |i: usize| plein(i).is_some_and(|m| ["reel", "reels", "p", "tv"].contains(&m));
+    if plein(0).is_some() && sorte(1) && plein(2).is_some() { plein(2) } else if sorte(0) { plein(1) } else { None }
+}
+
+/// La même vidéo, même par deux liens de formes différentes : même plateforme, même identifiant.
 pub(crate) fn meme_video(a: &str, b: &str) -> bool {
-    a == b || id_youtube(a).is_some_and(|id| id_youtube(b) == Some(id))
+    let id = |lien| id_youtube(lien).map(|id| ("youtube", id)).or_else(|| id_instagram(lien).map(|id| ("instagram", id)));
+    a == b || id(a).is_some_and(|de_a| id(b) == Some(de_a))
+}
+
+fn deja_la(nom: &str) -> Souci {
+    Souci::new(format!("Déjà dans la bibliothèque : {nom}"), "Pour refaire ses images : la commande « decouper ».")
 }
 
 /// La ligne de commande de yt-dlp : une seule vidéo, en MKV, ses sous-titres et sa fiche ; la configuration du PC est ignorée.
@@ -180,6 +199,8 @@ struct Arrivee {
     titre: String,
     auteur: String,
     duree: u64,
+    /// L'adresse que la plateforme donne à cette vidéo, quelle que soit la forme du lien reçu.
+    page: String,
 }
 
 /// Fait venir la vidéo dans ce dossier avec yt-dlp ; ses sous-titres et sa fiche arrivent à côté.
@@ -204,7 +225,7 @@ fn telecharger(lien: &str, dir: &Path, textes: bool) -> Rendu<Arrivee> {
         _ => texte("title"),
     };
     let duree = fiche["duration"].as_f64().unwrap_or_else(|| if textes { 0.0 } else { duree_lue(&dir.join("video.mkv")) });
-    Ok(Arrivee { titre, auteur: if texte("uploader").is_empty() { texte("channel") } else { texte("uploader") }, duree: duree.max(0.0).round() as u64 })
+    Ok(Arrivee { titre, auteur: if texte("uploader").is_empty() { texte("channel") } else { texte("uploader") }, duree: duree.max(0.0).round() as u64, page: texte("webpage_url") })
 }
 
 /// Le jour d'une seconde comptée depuis 1970, en temps universel : « 2026-11-29 » (le calcul de calendrier de Howard Hinnant).
@@ -265,7 +286,7 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
     let pourquoi = court(demande.pourquoi.unwrap_or(""), MAX_POURQUOI, "texte")?;
     if let Some(deja) = references(&lieux.depot)?.into_iter().find(|r| !r.texte("url").is_empty() && meme_video(r.texte("url"), lien)) {
         if demande.textes || lieux.videos.join(&deja.nom).join("video.mkv").is_file() {
-            return Err(Souci::new(format!("Déjà dans la bibliothèque : {}", deja.nom), "Pour refaire ses images : la commande « decouper »."));
+            return Err(deja_la(&deja.nom));
         }
         // Elle n'avait que ses textes : la vidéo vient, la fiche reste, un texte déjà écrit aussi.
         fs::create_dir_all(lieux.videos.join(&deja.nom)).map_err(panne)?;
@@ -287,6 +308,12 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
     fs::create_dir(&provisoire).map_err(panne)?;
     dire(if demande.textes { "Je récupère les textes de la vidéo (yt-dlp)…" } else { "Je récupère la vidéo (yt-dlp)…" });
     let rangee = telecharger(lien, &provisoire, demande.textes).and_then(|arrivee| {
+        // La plateforme dit de quelle vidéo il s'agit : un lien d'une forme que l'outil ne sait pas lire, ou un deuxième ajout
+        // lancé pendant que le premier téléchargeait encore, s'arrête ici, et rien ne reste de cet essai.
+        // ponytail: deux ajouts de la même vidéo qui finissent au même instant passent tous les deux ; un verrou par vidéo si ça arrive.
+        if let Some(jumelle) = references(&lieux.depot)?.into_iter().find(|r| !r.texte("url").is_empty() && meme_video(r.texte("url"), &arrivee.page)) {
+            return Err(deja_la(&jumelle.nom));
+        }
         let mut nom = voulu.clone().unwrap_or_else(|| slug(&arrivee.titre));
         let mut numero = 2;
         while pris(&nom) {

@@ -201,7 +201,8 @@ export async function telecharger(lien, dir, { ytDlp = YT_DLP, ffmpeg = FFMPEG, 
   // Instagram ne donne pas de titre (« Video by compte ») : le début de la légende en tient lieu.
   const legende = String(fiche.description ?? '').split('\n').map((l) => l.trim()).find(Boolean);
   const titre = /^Video by /.test(fiche.title ?? '') && legende ? legende.slice(0, 80) : fiche.title ?? '';
-  return { video, titre, auteur: fiche.uploader ?? fiche.channel ?? '', duree: Math.round(fiche.duration ?? (textes ? 0 : await duree(video, ffmpeg))) };
+  // « page » : l'adresse que la plateforme donne à cette vidéo, quelle que soit la forme du lien reçu.
+  return { video, titre, auteur: fiche.uploader ?? fiche.channel ?? '', duree: Math.round(fiche.duration ?? (textes ? 0 : await duree(video, ffmpeg))), page: fiche.webpage_url };
 }
 
 /** La durée d'une vidéo en secondes, lue par ffmpeg quand la plateforme ne la donne pas ; 0 s'il ne la dit pas non plus. */
@@ -304,13 +305,22 @@ async function renommer(de, vers) {
   }
 }
 
-/** L'identifiant d'une vidéo YouTube, quelle que soit la forme de son lien ; rien pour un autre lien. */
-function idYoutube(lien) {
+/** L'identifiant d'une vidéo, quelle que soit la forme de son lien : « youtube abc », « instagram abc ». Rien pour un lien qui n'en montre pas. */
+function idVideo(lien) {
   const u = URL.parse(String(lien ?? ''));
-  if (!u || !YOUTUBE.includes(u.hostname)) return undefined;
-  return (u.hostname === 'youtu.be' ? u.pathname.slice(1) : u.searchParams.get('v') ?? u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]) || undefined;
+  const dans = (forme) => u.pathname.match(forme)?.[1];
+  if (u && YOUTUBE.includes(u.hostname)) {
+    const id = u.hostname === 'youtu.be' ? dans(/^\/([^/]+)/) : u.searchParams.get('v') ?? dans(/^\/(?:shorts|embed|live)\/([^/]+)/);
+    return id ? `youtube ${id}` : undefined;
+  }
+  if (u && INSTAGRAM.includes(u.hostname)) {
+    // Un reel ou une publication : /reel/abc/, /reels/abc/, /p/abc/, /tv/abc/, avec ou sans le nom du compte devant.
+    const id = dans(/^\/(?:[^/]+\/)?(?:reels?|p|tv)\/([^/]+)/);
+    return id ? `instagram ${id}` : undefined;
+  }
+  return undefined;
 }
-const memeVideo = (a, b) => a === b || (idYoutube(a) !== undefined && idYoutube(a) === idYoutube(b));
+const memeVideo = (a, b) => a === b || (idVideo(a) !== undefined && idVideo(a) === idVideo(b));
 
 /** Le transcript qui dit pourquoi il manque et quoi faire. */
 function pasEncore(ref, message, geste, dire) {
@@ -359,6 +369,11 @@ export async function ajouter(lien, { nom, pourquoi = '', serie = '', textes = f
   try {
     dire(textes ? 'Je récupère les textes de la vidéo (yt-dlp)…' : 'Je récupère la vidéo (yt-dlp)…');
     t = await telecharger(lien, provisoire, { ytDlp: outils.ytDlp, ffmpeg: outils.ffmpeg, dire, textes });
+    // La plateforme dit de quelle vidéo il s'agit : un lien d'une forme que l'outil ne sait pas lire, ou un deuxième ajout
+    // lancé pendant que le premier téléchargeait encore, s'arrête ici, et rien ne reste de cet essai.
+    // ponytail: deux ajouts de la même vidéo qui finissent au même instant passent tous les deux ; un verrou par vidéo si ça arrive.
+    const jumelle = t.page && references(depot).find((r) => r.url && memeVideo(r.url, t.page));
+    if (jumelle) throw new Souci(`Déjà dans la bibliothèque : ${jumelle.nom}`, 'Pour refaire ses images : la commande « decouper ».');
     nom = slug(nom || t.titre);
     for (let i = 2; pris(nom); i++) nom = `${slug(t.titre)}-${i}`;
     await renommer(provisoire, join(videos, nom));

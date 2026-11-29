@@ -217,6 +217,52 @@ fn outil_node() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../outil/reference.mjs")
 }
 
+/// Le faux yt-dlp : un script sh qui écrit ce que le vrai écrirait, sans réseau. Il ne tourne pas sous Windows.
+pub fn faux_yt_dlp() -> String {
+    format!("{}/../../test/faux/yt-dlp", env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Une bibliothèque vide avec son modèle de fiche, un film prêt à être « téléchargé », et le faux yt-dlp.
+pub struct FauxYtDlp {
+    pub b: Banc,
+    pub film: String,
+    vu: String,
+}
+
+impl FauxYtDlp {
+    /// Rien sans ffmpeg : c'est lui qui fabrique le film et découpe les images.
+    pub fn nouveau() -> Option<FauxYtDlp> {
+        if !ffmpeg() {
+            return None;
+        }
+        let b = Banc::nouveau();
+        b.ecrire("references/_modele/style.md", &fs::read_to_string(format!("{}/../../references/_modele/style.md", env!("CARGO_MANIFEST_DIR"))).unwrap());
+        let racine = b.videos.parent().unwrap().to_path_buf();
+        fabriquer_film(&racine.join("film.mkv"), &["color=black:s=320x240:r=10:d=2", "color=white:s=320x240:r=10:d=2", "smptebars=s=320x240:r=10:d=2"]);
+        Some(FauxYtDlp { film: racine.join("film.mkv").display().to_string(), vu: racine.join("appels.txt").display().to_string(), b })
+    }
+
+    /// La commande, avec le faux yt-dlp réglé pour ce cas (FAUX_ERREUR, FAUX_SANS_SOUS_TITRES, FAUX_FICHE, FAUX_LISTE…).
+    pub fn commande(&self, faux: &[(&str, &str)], args: &[&str]) -> Rendu {
+        let yt_dlp = faux_yt_dlp();
+        let mut reglages = vec![("YT_DLP", yt_dlp.as_str()), ("FAUX_FILM", self.film.as_str()), ("FAUX_VU", self.vu.as_str())];
+        reglages.extend_from_slice(faux);
+        self.b.commande_reglee(&reglages, args)
+    }
+
+    /// La réponse en JSON d'une commande qui doit réussir.
+    pub fn json(&self, faux: &[(&str, &str)], args: &[&str]) -> serde_json::Value {
+        let r = self.commande(faux, &[args, &["--json"]].concat());
+        assert!(r.reussie, "{}", r.erreur);
+        serde_json::from_str(&r.sortie).unwrap_or_else(|e| panic!("{e} : {}", r.sortie))
+    }
+
+    /// Ce que yt-dlp a été appelé à faire, dans l'ordre : « liste <lien> », « video <lien> » ou « textes <lien> ».
+    pub fn appels(&self) -> Vec<String> {
+        fs::read_to_string(&self.vu).unwrap_or_default().lines().map(String::from).collect()
+    }
+}
+
 /// Un petit film fabriqué par ffmpeg : des images de synthèse qui se suivent.
 pub fn fabriquer_film(fichier: &Path, plans: &[&str]) {
     fs::create_dir_all(fichier.parent().unwrap()).unwrap();

@@ -7,6 +7,7 @@ use crate::decoupe::{capturer, decouper};
 use crate::fiches::{Changement, regler_fiche};
 use crate::transcript::transcrire;
 use crate::import::importer;
+use crate::lots::{Passage, lot};
 use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
 use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
 use std::path::Path;
@@ -283,6 +284,30 @@ pub fn catalogue() -> Vec<Commande> {
             reserves: &[TOUTE],
             chemins: &["chemins"],
         },
+        Commande {
+            nom: "lot",
+            resume: "Les vidéos d'une chaîne ou d'une liste de lecture YouTube, par passages : vingt au plus à la fois (yt-dlp). Ce qui est déjà là n'est pas refait : relancer la même commande reprend où le lot s'est arrêté.",
+            cibles: Some(("lien", false)),
+            entree: objet(&[
+                ("lien", texte("Le lien https d'une chaîne YouTube ou d'une liste de lecture. D'une chaîne, c'est l'onglet « Vidéos » qui est lu : sans les Shorts ni les directs.")),
+                ("mots", textes("Ne garde que les vidéos dont le titre porte un de ces mots. Les majuscules et les accents ne comptent pas.")),
+                ("max", nombre("Combien de vidéos prendre dans ce passage : 20 d'habitude. 0 compte sans rien prendre.")),
+                ("textes", oui("Les fiches et les textes seulement, sans les vidéos ni leurs images. Le même lot sans « textes » fait venir les vidéos.")),
+                ("serie", texte("Ce qui range ensemble les vidéos de ce lot, 80 caractères au plus.")),
+                ("pause", nombre("Les secondes laissées à la plateforme entre deux vidéos : 10 d'habitude.")),
+            ], &["lien"]),
+            sortie: objet(&[
+                ("trouvees", nombre("Les vidéos de la chaîne, une fois les mots appliqués.")),
+                ("deja", nombre("Celles qui étaient déjà là.")),
+                ("ajoutees", textes("Les noms des références ajoutées ou complétées dans ce passage.")),
+                ("erreurs", liste_de(objet(&[("lien", texte("")), ("titre", texte("")), ("raison", texte(""))], &["lien", "titre", "raison"]),
+                    "Les vidéos en panne (retirée, réservée aux membres…) : le lot a continué sans elles.")),
+                ("restent", nombre("Celles qui restent à prendre : relancer la même commande.")),
+                ("arret", texte_ou_rien("Pourquoi le lot s'est arrêté avant la fin de son passage (la plateforme bloque) ; rien s'il est allé au bout.")),
+            ], &["trouvees", "deja", "ajoutees", "erreurs", "restent", "arret"]),
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
     ]
 }
 
@@ -305,6 +330,10 @@ struct Args<'a>(&'a Map<String, Value>);
 impl Args<'_> {
     fn texte(&self, cle: &str) -> Option<&str> {
         self.0.get(cle).and_then(Value::as_str)
+    }
+
+    fn entier(&self, cle: &str) -> Option<i64> {
+        self.0.get(cle).and_then(Value::as_i64)
     }
 
     fn decimal(&self, cle: &str) -> Option<f64> {
@@ -333,6 +362,7 @@ fn verifier(c: &Commande, arguments: &Map<String, Value>) -> Rendu<()> {
             Some("string") => (valeur.is_string(), "un texte"),
             Some("boolean") => (valeur.is_boolean(), "vrai ou faux"),
             Some("number") => (valeur.is_number(), "un nombre"),
+            Some("integer") => (valeur.as_i64().is_some(), "un nombre entier"),
             Some("array") => (valeur.as_array().is_some_and(|l| l.iter().all(Value::is_string)), "une liste de textes"),
             _ => (true, ""),
         };
@@ -459,6 +489,13 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             let r = importer(lieux, &a.textes("chemins"), a.texte("nom"), a.texte("source"), a.texte("auteur"))?;
             let refusees: Vec<Value> = r.refusees.iter().map(|(fichier, raison)| json!({ "fichier": fichier, "raison": raison })).collect();
             json!({ "nom": r.nom, "images": r.images, "refusees": refusees })
+        }
+        "lot" => {
+            let mots = a.textes("mots");
+            let passage = Passage { mots: &mots, max: a.entier("max").unwrap_or(20), textes: a.oui("textes"), serie: a.texte("serie"), pause: a.entier("pause").map_or(10, |p| u64::try_from(p).unwrap_or(0)) };
+            let r = lot(lieux, a.texte("lien").unwrap_or(""), passage)?;
+            let erreurs: Vec<Value> = r.erreurs.iter().map(|e| json!({ "lien": e.lien, "titre": e.titre, "raison": e.raison })).collect();
+            json!({ "trouvees": r.trouvees, "deja": r.deja, "ajoutees": r.ajoutees, "erreurs": erreurs, "restent": r.restent, "arret": r.arret })
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

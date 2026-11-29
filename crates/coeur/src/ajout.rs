@@ -41,7 +41,7 @@ pub struct Ajout {
 /// Un lien https découpé à la main : le site, le chemin, la question. Le site est tout ce qui suit « https:// » jusqu'au
 /// premier « / », « ? » ou « # » : avec un identifiant, une porte, une majuscule ou une barre à l'envers, il ne ressemble
 /// à aucun site permis. yt-dlp ne peut donc pas lire dans le lien un autre site que celui vérifié ici.
-fn decoupe(lien: &str) -> Option<(&str, &str, &str)> {
+pub(crate) fn decoupe(lien: &str) -> Option<(&str, &str, &str)> {
     let reste = lien.strip_prefix("https://")?;
     let (site, suite) = reste.split_at(reste.find(['/', '?', '#']).unwrap_or(reste.len()));
     let suite = suite.split('#').next().unwrap_or_default();
@@ -50,7 +50,7 @@ fn decoupe(lien: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// « youtube » ou « instagram » pour un lien https vers l'un des deux ; tout le reste est refusé.
-fn plateforme(lien: &str) -> Rendu<&'static str> {
+pub(crate) fn plateforme(lien: &str) -> Rendu<&'static str> {
     let site = if lien.contains(|c: char| c.is_whitespace() || c.is_control()) { None } else { decoupe(lien).map(|(site, ..)| site) };
     match site {
         Some(site) if YOUTUBE.contains(&site) => Ok("youtube"),
@@ -75,7 +75,7 @@ fn id_youtube(lien: &str) -> Option<&str> {
     (!id.is_empty()).then_some(id)
 }
 
-fn meme_video(a: &str, b: &str) -> bool {
+pub(crate) fn meme_video(a: &str, b: &str) -> bool {
     a == b || id_youtube(a).is_some_and(|id| id_youtube(b) == Some(id))
 }
 
@@ -114,8 +114,8 @@ fn suivre(flux: impl Read) -> Vec<String> {
     lignes
 }
 
-/// Lance yt-dlp sans passer par un shell (aucun argument n'est réinterprété). Rend son code et ce qu'il a écrit : sa sortie, puis ses erreurs.
-fn lancer_yt_dlp(args: &[String]) -> Rendu<(Option<i32>, Vec<String>)> {
+/// Lance yt-dlp sans passer par un shell (aucun argument n'est réinterprété). Rend son code et ce qu'il a écrit : sa sortie, et ses erreurs.
+pub(crate) fn lancer_yt_dlp(args: &[String]) -> Rendu<(Option<i32>, Vec<String>, Vec<String>)> {
     let programme = env::var_os("YT_DLP").unwrap_or_else(|| "yt-dlp".into());
     let mut yt_dlp = Command::new(&programme).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| Souci::new(
         format!("yt-dlp introuvable ({}).", programme.to_string_lossy()),
@@ -124,13 +124,13 @@ fn lancer_yt_dlp(args: &[String]) -> Rendu<(Option<i32>, Vec<String>)> {
     let (sortie, erreurs) = (yt_dlp.stdout.take().expect("la sortie est suivie"), yt_dlp.stderr.take().expect("les erreurs sont suivies"));
     // Les deux se lisent en même temps : un programme qui remplit l'une pendant qu'on attend l'autre resterait bloqué.
     let a_cote = thread::spawn(move || suivre(erreurs));
-    let mut lignes = suivre(sortie);
-    lignes.extend(a_cote.join().unwrap_or_default());
-    Ok((yt_dlp.wait().ok().and_then(|fin| fin.code()), lignes))
+    let lignes = suivre(sortie);
+    let erreurs = a_cote.join().unwrap_or_default();
+    Ok((yt_dlp.wait().ok().and_then(|fin| fin.code()), lignes, erreurs))
 }
 
 /// Ce que yt-dlp a dit en échouant, traduit. Deno d'abord : sans lui, YouTube refuse pour d'autres raisons apparentes.
-fn erreur_yt_dlp(code: Option<i32>, lignes: &[String]) -> Souci {
+pub(crate) fn erreur_yt_dlp(code: Option<i32>, lignes: &[String]) -> Souci {
     let tout = lignes.join("\n").to_lowercase();
     let dit = |mots: &[&str]| mots.iter().any(|mot| tout.contains(mot));
     if dit(&["no supported javascript runtime"]) {
@@ -147,10 +147,11 @@ fn erreur_yt_dlp(code: Option<i32>, lignes: &[String]) -> Souci {
         return Souci::new("La vidéo est réservée aux membres de la chaîne ou à un public connecté.", "Choisis une autre vidéo.");
     }
     if dit(&["sign in to confirm", "http error 429", "too many requests", "rate-limit", "login required", "http error 403"]) {
-        return Souci::new(
+        // 429 : c'est ce qui arrête un lot.
+        return Souci { statut: 429, ..Souci::new(
             "La plateforme bloque le téléchargement : elle demande une connexion ou limite les robots.",
             "Réessaie dans une heure. En attendant, l'extension « Transcript YouTube en un clic » copie le transcript sans rien télécharger.",
-        );
+        ) };
     }
     if dit(&["video unavailable", "has been removed", "does not exist", "http error 404"]) {
         return Souci::new("Vidéo introuvable ou retirée par son auteur.", "Vérifie le lien dans le navigateur.");
@@ -184,7 +185,8 @@ struct Arrivee {
 /// Fait venir la vidéo dans ce dossier avec yt-dlp ; ses sous-titres et sa fiche arrivent à côté.
 /// « textes » : les sous-titres et la fiche, sans la vidéo.
 fn telecharger(lien: &str, dir: &Path, textes: bool) -> Rendu<Arrivee> {
-    let (code, lignes) = lancer_yt_dlp(&arguments_yt_dlp(lien, dir, textes))?;
+    let (code, sortie, erreurs) = lancer_yt_dlp(&arguments_yt_dlp(lien, dir, textes))?;
+    let lignes = [sortie, erreurs].concat();
     // En textes seulement, la plateforme laisse parfois passer la fiche et refuse les sous-titres : c'est un blocage, pas une vidéo muette.
     let refuses = textes && sous_titres(dir).is_none() && lignes.iter().any(|l| {
         let l = l.to_lowercase();

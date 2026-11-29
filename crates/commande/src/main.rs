@@ -41,6 +41,11 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference importer [fichiers ou dossiers…] --nom \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--auteur \"…\"]
       Des images de ce PC entrent dans une collection, créée au besoin, ou dans la fiche d'une vidéo si c'est son nom :
       une copie légère dans le dépôt, l'original sur ce PC. Sans chemin : les images du dossier « _a-trier », qui le quittent.
+  reference lot <lien d'une chaîne ou d'une liste de lecture YouTube> [--mots map,carte] [--max 20] [--textes] [--serie \"<série>\"] [--pause 10]
+      Les vidéos d'une chaîne, par passages : vingt au plus à la fois, dix secondes entre deux. Ce qui est déjà là n'est pas refait :
+      relancer la même commande reprend où le lot s'est arrêté. --max 0 compte sans rien prendre. --mots ne garde que les titres
+      qui portent un de ces mots. --textes : les fiches et les textes seulement ; le même lot sans --textes fait venir les vidéos.
+      Une vidéo en panne est notée et le lot continue. Si la plateforme bloque, le lot s'arrête : on revient plus tard, on n'insiste pas.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -52,9 +57,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference mcp
       Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit et il range. Il ne supprime rien, ne change pas
       une fiche (titre, « pourquoi », images gardées), ne télécharge rien, ne prend aucun fichier de ce PC et n'y lance aucun programme
-      (ajouter, importer, decouper, capturer, transcrire).
+      (ajouter, lot, importer, decouper, capturer, transcrire).
 
-Le reste (lot, une image par son adresse web, planche, extraire…) est encore dans : node outil/reference.mjs";
+Le reste (une image par son adresse web, planche, extraire…) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -88,6 +93,7 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
                 Some(v) if proprietes[&cle]["type"] == "array" => json!(v.split(',').map(str::trim).filter(|e| !e.is_empty()).collect::<Vec<_>>()),
                 // Un nombre mal écrit reste un texte : le cœur le refuse en le disant.
                 Some(v) if proprietes[&cle]["type"] == "number" => v.parse::<f64>().ok().filter(|n| n.is_finite()).map_or(json!(v), |n| json!(n)),
+                Some(v) if proprietes[&cle]["type"] == "integer" => v.parse::<i64>().map_or(json!(v), |n| json!(n)),
                 Some(v) => json!(v),
                 None => return Err(Souci::new(format!("Il manque la valeur de --{option}."), "")),
             }
@@ -206,6 +212,17 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             lignes.extend(liste(&r["refusees"]).iter().map(|x| format!("refusée : {} ({})", texte(&x["fichier"]), texte(&x["raison"]))));
             lignes
         }
+        "lot" => {
+            let (trouvees, ajoutees, restent) = (nombre(&r["trouvees"]), liste(&r["ajoutees"]).len() as u64, nombre(&r["restent"]));
+            let s = |n: u64| if n > 1 { "s" } else { "" };
+            let mut lignes = vec![format!("{trouvees} vidéo{} trouvée{}, {ajoutees} ajoutée{}, {} déjà là, {restent} reste{} à prendre{}",
+                s(trouvees), s(trouvees), s(ajoutees), nombre(&r["deja"]), if restent > 1 { "nt" } else { "" }, if restent > 0 { " : relance la même commande." } else { "." })];
+            lignes.extend(liste(&r["erreurs"]).iter().map(|e| format!("En panne : {} ({})", texte(&e["titre"]), texte(&e["raison"]))));
+            if let Some(arret) = r["arret"].as_str() {
+                lignes.push(format!("Arrêt : {arret}"));
+            }
+            lignes
+        }
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }
@@ -214,17 +231,18 @@ fn en_json(valeur: &Value) -> String {
     serde_json::to_string_pretty(valeur).expect("une valeur JSON s'écrit toujours")
 }
 
-fn executer(args: &[String], lieux: &Lieux) -> Rendu<()> {
+/// Fait ce que la ligne de commande demande. Rend faux quand le travail s'est arrêté avant la fin : sa réponse est dite, mais la commande n'a pas réussi.
+fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     let nom = args.first().map(String::as_str).unwrap_or("");
     if nom == "schema" {
         let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => catalogue() };
         let commandes: Vec<Value> = choisies.iter().map(|c| json!({ "nom": c.nom, "resume": c.resume, "entree": c.entree, "sortie": c.sortie })).collect();
         println!("{}", en_json(&json!({ "commandes": commandes })));
-        return Ok(());
+        return Ok(true);
     }
     if nom == "mcp" {
         mcp::servir(lieux, std::io::stdin().lock(), std::io::stdout().lock());
-        return Ok(());
+        return Ok(true);
     }
     if nom == "ui" {
         let port = match &args[1..] {
@@ -232,11 +250,11 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<()> {
             [option, port] if option == "--port" => port.parse().map_err(|_| Souci::new(format!("Ce port n'est pas un nombre : {port}"), ""))?,
             _ => return Err(Souci::new("« ui » ne prend que --port <numéro>.", "")),
         };
-        return page::servir(lieux, port);
+        return page::servir(lieux, port).map(|()| true);
     }
     let Some(c) = catalogue().into_iter().find(|c| c.nom == nom) else {
         println!("{MODE_D_EMPLOI}");
-        return Ok(());
+        return Ok(true);
     };
     let (arguments, json) = lire(&c, &args[1..])?;
     let reponse = appeler(lieux, nom, &arguments)?;
@@ -247,13 +265,14 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<()> {
             println!("{ligne}");
         }
     }
-    Ok(())
+    Ok(!reponse["arret"].is_string())
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match executer(&args, &Lieux::de_l_environnement()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
         Err(souci) => {
             eprintln!("{souci}");
             ExitCode::FAILURE

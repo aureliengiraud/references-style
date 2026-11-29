@@ -9,11 +9,13 @@ mod decoupe;
 mod fiches;
 mod images;
 mod import;
+mod lots;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
 pub use api::{Commande, TOUTE, appeler, catalogue, commande, verifier_appel};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use import::{Import, importer};
+pub use lots::{Lot, Panne, Passage, lot};
 pub use images::{Image, Rang, SOURCES, changer_provenance, chemin_d_image, images, rangs, titre_de_source};
 
 use serde_json::{Map, Value};
@@ -27,7 +29,7 @@ use unicode_normalization::char::is_combining_mark;
 pub struct Souci {
     pub message: String,
     pub geste: String,
-    /// Pour la page locale : 404 quand la chose demandée n'existe pas.
+    /// Pour la page locale : 404 quand la chose demandée n'existe pas. 429 quand la plateforme bloque : c'est ce qui arrête un lot.
     pub statut: u16,
 }
 

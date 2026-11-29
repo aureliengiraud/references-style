@@ -3,49 +3,25 @@
 //! sous Linux (le cloud, la CI), pas sous Windows. ffmpeg, lui, est le vrai.
 #![cfg(unix)]
 mod banc;
-use banc::Banc;
+use banc::{Banc, FauxYtDlp};
 use serde_json::{Value, json};
 
 const LIEN: &str = "https://www.youtube.com/watch?v=abc";
 const NOM: &str = "comment-les-cartes-mentent";
-const TROIS_PLANS: [&str; 3] = ["color=black:s=320x240:r=10:d=2", "color=white:s=320x240:r=10:d=2", "smptebars=s=320x240:r=10:d=2"];
 
-/// Une bibliothèque vide avec son modèle de fiche, un film prêt à être « téléchargé », et le faux yt-dlp.
-struct Essai {
-    b: Banc,
-    film: String,
-    vu: String,
+fn essai() -> Option<FauxYtDlp> {
+    FauxYtDlp::nouveau()
 }
 
-fn essai() -> Option<Essai> {
-    if !banc::ffmpeg() {
-        return None;
-    }
-    let b = Banc::nouveau();
-    b.ecrire("references/_modele/style.md", &std::fs::read_to_string(format!("{}/../../references/_modele/style.md", env!("CARGO_MANIFEST_DIR"))).unwrap());
-    let racine = b.videos.parent().unwrap().to_path_buf();
-    banc::fabriquer_film(&racine.join("film.mkv"), &TROIS_PLANS);
-    Some(Essai { film: racine.join("film.mkv").display().to_string(), vu: racine.join("appels.txt").display().to_string(), b })
+/// Ce que ces essais demandent en plus au banc.
+trait Ajoute {
+    fn ajouter(&self, faux: &[(&str, &str)], args: &[&str]) -> Value;
+    fn fiche(&self) -> Value;
 }
 
-impl Essai {
-    /// La commande, avec le faux yt-dlp réglé pour ce cas (FAUX_ERREUR, FAUX_SANS_SOUS_TITRES, FAUX_FICHE…).
-    fn commande(&self, faux: &[(&str, &str)], args: &[&str]) -> banc::Rendu {
-        let yt_dlp = format!("{}/../../test/faux/yt-dlp", env!("CARGO_MANIFEST_DIR"));
-        let mut reglages = vec![("YT_DLP", yt_dlp.as_str()), ("FAUX_FILM", self.film.as_str()), ("FAUX_VU", self.vu.as_str())];
-        reglages.extend_from_slice(faux);
-        self.b.commande_reglee(&reglages, args)
-    }
-
+impl Ajoute for FauxYtDlp {
     fn ajouter(&self, faux: &[(&str, &str)], args: &[&str]) -> Value {
-        let r = self.commande(faux, &[&["ajouter"], args, &["--json"]].concat());
-        assert!(r.reussie, "{}", r.erreur);
-        serde_json::from_str(&r.sortie).unwrap_or_else(|e| panic!("{e} : {}", r.sortie))
-    }
-
-    /// Ce que yt-dlp a été appelé à faire, dans l'ordre : « video <lien> » ou « textes <lien> ».
-    fn appels(&self) -> Vec<String> {
-        std::fs::read_to_string(&self.vu).unwrap_or_default().lines().map(String::from).collect()
+        self.json(faux, &[&["ajouter"], args].concat())
     }
 
     fn fiche(&self) -> Value {
@@ -97,7 +73,7 @@ fn ajouter_se_lit_en_quelques_lignes_et_dit_son_avancement_a_cote() {
 fn ajouter_ecrit_les_memes_fichiers_que_l_outil_node() {
     let (Some(e), Some(node)) = (essai(), banc::node()) else { return };
     let autre = essai().unwrap();
-    let yt_dlp = format!("{}/../../test/faux/yt-dlp", env!("CARGO_MANIFEST_DIR"));
+    let yt_dlp = banc::faux_yt_dlp();
     let outil = format!("{}/../../outil/reference.mjs", env!("CARGO_MANIFEST_DIR"));
 
     let par_node = std::process::Command::new(&node).args([outil.as_str(), "ajouter", LIEN, "--pourquoi", "Les cartes animées", "--serie", "Cartes"])

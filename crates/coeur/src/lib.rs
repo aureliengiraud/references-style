@@ -2,12 +2,14 @@
 //! La commande, le MCP et la page appellent ces fonctions, donc ils ne peuvent pas se contredire.
 //! Il lit et écrit les mêmes fichiers que l'outil Node qu'il remplace.
 
+mod ajout;
 mod api;
 mod categories;
 mod decoupe;
 mod fiches;
 mod images;
 mod transcript;
+pub use ajout::{Ajout, Demande, ajouter};
 pub use api::{Commande, TOUTE, appeler, catalogue, commande, verifier_appel};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use images::{Image, Rang, SOURCES, changer_provenance, chemin_d_image, images, rangs, titre_de_source};
@@ -107,6 +109,12 @@ pub(crate) fn illisible(nom: &str, geste: &str) -> Souci {
         format!("La fiche de {nom} est illisible."),
         format!("Ouvre references/{nom}/reference.json et répare-la : {geste} maintenant effacerait ce qu'elle contient."),
     )
+}
+
+/// Ce qui se dit pendant un travail long : où il en est.
+// ponytail: l'avancement part sur la sortie d'erreur du programme ; lui donner un vrai canal vers la page quand l'écran « Ajouter une vidéo » arrivera.
+pub(crate) fn dire(ligne: &str) {
+    eprintln!("{ligne}");
 }
 
 pub(crate) fn pluriel(n: usize, mot: &str) -> String {

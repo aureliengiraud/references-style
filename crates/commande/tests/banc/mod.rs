@@ -153,20 +153,17 @@ impl Banc {
 
     /// La commande Rust, avec un réglage de plus dans son environnement (par exemple un autre ffmpeg).
     pub fn commande_avec(&self, reglage: (&str, &str), args: &[&str]) -> Rendu {
-        self.lancer(Command::new(env!("CARGO_BIN_EXE_reference")).args(args).env(reglage.0, reglage.1))
+        self.commande_reglee(&[reglage], args)
     }
 
-    /// Un petit film fabriqué par ffmpeg (des images de synthèse qui se suivent), posé comme la vidéo d'une référence sur le PC.
+    /// La commande Rust, avec plusieurs réglages de plus dans son environnement.
+    pub fn commande_reglee(&self, reglages: &[(&str, &str)], args: &[&str]) -> Rendu {
+        self.lancer(Command::new(env!("CARGO_BIN_EXE_reference")).args(args).envs(reglages.iter().copied()))
+    }
+
+    /// Un petit film fabriqué par ffmpeg, posé comme la vidéo d'une référence sur le PC.
     pub fn film(&self, nom: &str, plans: &[&str]) {
-        let dossier = self.videos.join(nom);
-        fs::create_dir_all(&dossier).unwrap();
-        let mut ffmpeg = Command::new("ffmpeg");
-        ffmpeg.args(["-v", "error"]);
-        for plan in plans {
-            ffmpeg.args(["-f", "lavfi", "-i", plan]);
-        }
-        let r = ffmpeg.args(["-filter_complex", &format!("concat=n={}[v]", plans.len()), "-map", "[v]", "-c:v", "mpeg4", "-y"]).arg(dossier.join("video.mkv")).output().unwrap();
-        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        fabriquer_film(&self.videos.join(nom).join("video.mkv"), plans);
     }
 
     /// Les fichiers d'un dossier, par nom.
@@ -218,6 +215,18 @@ impl Drop for Banc {
 
 fn outil_node() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../outil/reference.mjs")
+}
+
+/// Un petit film fabriqué par ffmpeg : des images de synthèse qui se suivent.
+pub fn fabriquer_film(fichier: &Path, plans: &[&str]) {
+    fs::create_dir_all(fichier.parent().unwrap()).unwrap();
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.args(["-v", "error"]);
+    for plan in plans {
+        ffmpeg.args(["-f", "lavfi", "-i", plan]);
+    }
+    let r = ffmpeg.args(["-filter_complex", &format!("concat=n={}[v]", plans.len()), "-map", "[v]", "-c:v", "mpeg4", "-y"]).arg(fichier).output().unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
 }
 
 /// ffmpeg est-il sur cette machine ? Les essais qui découpent un vrai film sautent sans lui.

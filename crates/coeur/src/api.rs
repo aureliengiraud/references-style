@@ -2,6 +2,7 @@
 //! La commande, le MCP et la page passent tous par ici. Le catalogue décrit chaque commande (ce qu'elle attend,
 //! ce qu'elle rend) : c'est ce qui permet à une IA d'écrire un petit programme au lieu d'appeler les outils un par un.
 
+use crate::ajout::{Demande, ajouter};
 use crate::decoupe::{capturer, decouper};
 use crate::fiches::{Changement, regler_fiche};
 use crate::transcript::transcrire;
@@ -228,6 +229,27 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["lignes", "transcript"]),
             reserves: &[TOUTE],
         },
+        Commande {
+            nom: "ajouter",
+            resume: "Fait d'un lien YouTube ou Instagram une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte et dix images au plus vont dans le dépôt.",
+            cibles: Some(("lien", false)),
+            entree: objet(&[
+                ("lien", texte("Un seul lien https vers une vidéo : youtube.com, youtu.be ou instagram.com.")),
+                ("nom", texte("Le nom de la référence. Sans lui, le titre de la vidéo le donne.")),
+                ("pourquoi", texte("Ce qu'il aime dans ce style, 2000 caractères au plus.")),
+                ("serie", texte("Ce qui range ensemble les vidéos d'une même chaîne, 80 caractères au plus.")),
+                ("textes", oui("La fiche et le texte seulement, sans la vidéo ni ses images. Redonner le lien sans « textes » fait venir la vidéo.")),
+            ], &["lien"]),
+            sortie: objet(&[
+                ("nom", texte("Le nom de la référence, pour les autres commandes.")),
+                ("titre", texte("Le titre de la vidéo.")),
+                ("video", oui("La vidéo est sur ce PC.")),
+                ("lignes", json!({ "type": ["integer", "null"], "description": "Les lignes du texte écrit ; 0 si le texte manque encore (transcript.md dit pourquoi) ; rien si un texte déjà là a été gardé." })),
+                ("decoupees", nombre("Les images découpées, qui attendent sur ce PC.")),
+                ("images", textes("Celles gardées dans le dépôt.")),
+            ], &["nom", "titre", "video", "lignes", "decoupees", "images"]),
+            reserves: &[TOUTE],
+        },
     ]
 }
 
@@ -240,7 +262,7 @@ pub fn commande(nom: &str) -> Rendu<Commande> {
 }
 
 /// Le texte d'une référence est prêt quand son transcript existe et ne dit pas qu'il manque (même règle que l'outil Node).
-fn texte_pret(depot: &Path, nom: &str) -> bool {
+pub(crate) fn texte_pret(depot: &Path, nom: &str) -> bool {
     std::fs::read_to_string(depot.join("references").join(nom).join("transcript.md")).is_ok_and(|t| !t.contains("Pas encore de transcript"))
 }
 
@@ -394,6 +416,11 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
                     json!({ "decoupees": d.decoupees, "images": d.images })
                 }
             }
+        }
+        "ajouter" => {
+            let demande = Demande { nom: a.texte("nom"), pourquoi: a.texte("pourquoi"), serie: a.texte("serie"), textes: a.oui("textes") };
+            let r = ajouter(lieux, a.texte("lien").unwrap_or(""), demande)?;
+            json!({ "nom": r.nom, "titre": r.titre, "video": r.video, "lignes": r.lignes, "decoupees": r.decoupees, "images": r.images })
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

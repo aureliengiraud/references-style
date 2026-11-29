@@ -9,7 +9,7 @@ use std::time::Duration;
 use std::{fs, io, thread};
 
 const MAX_TITRE: usize = 200;
-const MAX_POURQUOI: usize = 2000;
+pub(crate) const MAX_POURQUOI: usize = 2000;
 /// Les images d'une vidéo gardées dans le dépôt : dix au plus.
 pub(crate) const MAX_IMAGES: usize = 10;
 
@@ -22,7 +22,7 @@ pub struct Changement<'a> {
 }
 
 /// Un texte sans ses blancs du bord, refusé s'il est trop long : rien n'est coupé en silence.
-fn court<'a>(texte: &'a str, max: usize, quoi: &str) -> Rendu<&'a str> {
+pub(crate) fn court<'a>(texte: &'a str, max: usize, quoi: &str) -> Rendu<&'a str> {
     let texte = texte.trim();
     let longueur = texte.chars().count();
     if longueur > max {
@@ -32,7 +32,7 @@ fn court<'a>(texte: &'a str, max: usize, quoi: &str) -> Rendu<&'a str> {
 }
 
 /// Renomme un dossier. Sous Windows, l'antivirus ou un lecteur tient parfois un fichier une seconde : on réessaie avant d'abandonner.
-fn deplacer(de: &Path, vers: &Path) -> io::Result<()> {
+pub(crate) fn deplacer(de: &Path, vers: &Path) -> io::Result<()> {
     patiemment(10, Duration::from_millis(300), || fs::rename(de, vers))
 }
 

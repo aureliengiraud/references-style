@@ -3,7 +3,7 @@
 
 use crate::decoupe::{ffmpeg, lancer, pas_une_collection, video_de};
 use crate::images::noms_dans;
-use crate::{Fiche, Lieux, Rendu, Souci, lire_json};
+use crate::{Fiche, Lieux, Rendu, Souci, dire, lire_json};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -118,7 +118,7 @@ fn par_minute(lignes: &[Ligne]) -> Vec<String> {
 
 /// Les meilleurs sous-titres rapportés par yt-dlp : ceux de la langue de la vidéo (les autres sont des traductions automatiques),
 /// puis ceux d'origine, puis français, puis anglais.
-fn sous_titres(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn sous_titres(dir: &Path) -> Option<PathBuf> {
     let langue = lire_json(&dir.join("video.info.json")).and_then(|i| i["language"].as_str().filter(|l| !l.is_empty()).map(|l| format!("video.{l}")));
     let rang = |f: &str| match () {
         _ if langue.as_ref().is_some_and(|l| f.starts_with(l)) => 0,
@@ -160,6 +160,7 @@ fn ecouter(lieux: &Lieux, nom: &str, dir: &Path) -> Rendu<PathBuf> {
     ))?;
     let dite = lire_json(&dir.join("video.info.json")).and_then(|i| i["language"].as_str().map(String::from)).unwrap_or_default();
     let langue = dite.get(..2).filter(|l| l.bytes().all(|c| c.is_ascii_lowercase())).unwrap_or("auto");
+    dire(&format!("Pas de sous-titres : je transcris l'audio (Whisper, {}). Compte quelques minutes…", modele.file_name().unwrap_or_default().to_string_lossy()));
     let _ = fs::remove_file(dir.join("video.whisper.srt"));
     let mut commande = ffmpeg();
     commande.current_dir(dir).args(["-hide_banner", "-nostats", "-i", "video.mkv", "-vn", "-af",
@@ -190,10 +191,17 @@ pub fn transcrire(lieux: &Lieux, fiche: &Fiche) -> Rendu<usize> {
             ecouter(lieux, &fiche.nom, &dir)?
         }
     };
-    let illisible = |e: std::io::Error| Souci::new(format!("Le texte de {} n'a pas pu être écrit : {e}", fiche.nom), "");
-    let lignes = lignes(&String::from_utf8_lossy(&fs::read(&source).map_err(illisible)?));
-    let texte = if lignes.is_empty() { "Aucune parole dans cette vidéo.".to_string() } else { par_minute(&lignes).join("\n\n") };
-    let fichier = lieux.depot.join("references").join(&fiche.nom).join("transcript.md");
-    fs::write(fichier, format!("# Transcript : {}\n\n{}\n\n{texte}\n", fiche.texte("titre"), fiche.texte("url"))).map_err(illisible)?;
+    let lignes = lignes(&String::from_utf8_lossy(&fs::read(&source).map_err(|e| illisible(fiche, e))?));
+    ecrire_transcript(lieux, fiche, &if lignes.is_empty() { "Aucune parole dans cette vidéo.".to_string() } else { par_minute(&lignes).join("\n\n") })?;
     Ok(lignes.len())
+}
+
+fn illisible(fiche: &Fiche, e: std::io::Error) -> Souci {
+    Souci::new(format!("Le texte de {} n'a pas pu être écrit : {e}", fiche.nom), "")
+}
+
+/// transcript.md : le titre de la vidéo, son lien, puis son texte (ou la phrase qui dit pourquoi il manque).
+pub(crate) fn ecrire_transcript(lieux: &Lieux, fiche: &Fiche, texte: &str) -> Rendu<()> {
+    let fichier = lieux.depot.join("references").join(&fiche.nom).join("transcript.md");
+    fs::write(fichier, format!("# Transcript : {}\n\n{}\n\n{texte}\n", fiche.texte("titre"), fiche.texte("url"))).map_err(|e| illisible(fiche, e))
 }

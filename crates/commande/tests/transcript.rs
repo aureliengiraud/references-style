@@ -126,6 +126,8 @@ fn sans_sous_titres_l_audio_est_transcrit_par_whisper() {
 
     assert!(r.reussie, "{}", r.erreur);
     assert_eq!(r.sortie, "Transcript écrit (2 lignes) : references/une-balade/transcript.md\n");
+    // Transcrire prend des minutes : la commande le dit avant de commencer, à côté de sa réponse.
+    assert_eq!(r.erreur, "Pas de sous-titres : je transcris l'audio (Whisper, ggml-essai.bin). Compte quelques minutes…\n");
     assert!(b.lire("references/une-balade/transcript.md").ends_with("\n\n**0:00** Bonjour à tous.\n\n**1:00** On roule.\n"));
     // Dans un filtre ffmpeg, « : » et « \ » ont un sens : le modèle est donné par un chemin relatif au dossier de la vidéo.
     let recue = std::fs::read_to_string(b.videos.join("une-balade/commande-whisper.txt")).unwrap();

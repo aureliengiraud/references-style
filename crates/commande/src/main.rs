@@ -35,6 +35,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Ajoute aux images découpées celle de cette seconde. Elle attend sur ce PC : « fiche --images » la garde.
   reference transcrire <nom>
       Refait le texte de la vidéo (transcript.md) : ses sous-titres, sinon son audio transcrit par Whisper (dans ffmpeg).
+  reference ajouter <lien> [--nom <nom>] [--pourquoi \"<ce que tu aimes dans ce style>\"] [--serie \"<série>\"] [--textes]
+      Un lien YouTube ou Instagram devient une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte
+      et dix images au plus vont dans le dépôt. --textes : la fiche et le texte seulement ; le même lien sans --textes fait venir la vidéo.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -45,9 +48,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
   reference mcp
       Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit et il range. Il ne supprime rien, ne change pas
-      une fiche (titre, « pourquoi », images gardées) et ne lance aucun programme sur ce PC (decouper, capturer, transcrire).
+      une fiche (titre, « pourquoi », images gardées), ne télécharge rien et ne lance aucun programme sur ce PC (ajouter, decouper, capturer, transcrire).
 
-Le reste (ajouter, lot, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
+Le reste (lot, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -179,6 +182,19 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
         }
         "capturer" => vec![format!("Image capturée : {}", texte(&r["image"]))],
         "transcrire" => vec![format!("Transcript écrit ({}) : {}", pluriel(nombre(&r["lignes"]), "ligne"), texte(&r["transcript"]))],
+        "ajouter" => {
+            let (nom, decoupees, gardees) = (texte(&r["nom"]), nombre(&r["decoupees"]), liste(&r["images"]).len() as u64);
+            let s = |n: u64| if n > 1 { "s" } else { "" };
+            vec![
+                format!("Référence prête : {nom}"),
+                match r["lignes"].as_u64() {
+                    None => "Transcript gardé".into(),
+                    Some(0) => format!("Transcript : aucune ligne, references/{nom}/transcript.md dit pourquoi"),
+                    Some(n) => format!("Transcript : {}", pluriel(n, "ligne")),
+                },
+                if r["video"] == true { format!("Images : {gardees} gardée{} sur {decoupees} découpée{}", s(gardees), s(decoupees)) } else { "Textes seulement : la vidéo n'est pas sur ce PC".into() },
+            ]
+        }
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }

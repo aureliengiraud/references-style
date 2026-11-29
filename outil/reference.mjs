@@ -355,11 +355,35 @@ export async function capturer(nom, t, { depot = DEPOT, videos = VIDEOS, outils 
 
 export const SOURCES = ['pinterest', 'midjourney', 'web', 'fichier'];
 const A_IMPORTER = /\.(jpe?g|png|webp)$/i;
+const DU_WEB = /^https?:\/\//i;
+const TYPES_IMAGE = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+const MAX_OCTETS = 30e6;
+
+/** Télécharge dans dir l'image qu'une adresse du web désigne et rend son chemin. Ce qui n'est pas une image est refusé, avec la raison. */
+async function telechargerImage(adresse, dir) {
+  const r = await fetch(adresse, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 (references-style)' } }).catch(() => { throw new Souci("l'adresse ne répond pas"); });
+  const ext = r.ok && TYPES_IMAGE[(r.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()];
+  const lourde = Number(r.headers.get('content-length')) > MAX_OCTETS;
+  if (!ext || lourde) {
+    await r.body?.cancel().catch(() => {});
+    throw new Souci(ext ? 'elle pèse plus de 30 Mo' : "ce n'est pas une image jpg, png ou webp");
+  }
+  // ponytail: sans taille annoncée, l'image est lue en entier avant d'être pesée ; la lire par morceaux si un jour ça gêne.
+  const octets = Buffer.from(await r.arrayBuffer().catch(() => { throw new Souci("l'adresse ne répond pas"); }));
+  if (octets.length > MAX_OCTETS) throw new Souci('elle pèse plus de 30 Mo');
+  let nom = basename(new URL(adresse).pathname);
+  try { nom = decodeURIComponent(nom); } catch { /* un nom mal encodé reste tel quel */ }
+  mkdirSync(dir, { recursive: true });
+  const chemin = join(dir, `${slug(nom.replace(/\.[a-z0-9]+$/i, ''))}${ext}`);
+  writeFileSync(chemin, octets);
+  return chemin;
+}
 
 /**
  * Des images (fichiers ou dossiers ; sans chemin, le dossier « _a-trier » du PC) entrent dans une collection : un JPEG léger
  * dans le dépôt, l'original sur le PC. La collection est créée au besoin. Rend les images ajoutées et les fichiers refusés.
  * Le nom d'une vidéo déjà là : ce sont des photos choisies qui entrent dans sa fiche, à côté de ses images de plan.
+ * Une adresse http(s) désigne une image choisie sur le web : elle est téléchargée, et l'adresse devient son lien d'origine.
  */
 export async function importer(chemins, { nom, source = 'fichier', auteur = '', depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
   const titre = String(nom ?? '').trim();
@@ -376,22 +400,35 @@ export async function importer(chemins, { nom, source = 'fichier', auteur = '', 
   const fichiers = (deplacer ? [aTrier] : chemins).flatMap((c) => (statSync(c, { throwIfNoEntry: false })?.isDirectory()
     ? readdirSync(c).filter((f) => A_IMPORTER.test(f)).sort().map((f) => join(c, f)) : [c]));
 
-  const images = [], refusees = [];
+  const images = [], refusees = [], liens = [];
+  const provisoire = fichiers.some((f) => DU_WEB.test(f)) ? mkdtempSync(join(tmpdir(), 'image-')) : null;
   mkdirSync(join(ref, 'images'), { recursive: true });
   mkdirSync(originaux, { recursive: true });
-  for (const f of fichiers) {
+  for (const [rang, donne] of fichiers.entries()) {
+    let f = donne;
+    if (DU_WEB.test(donne)) {
+      try { f = await telechargerImage(donne, join(provisoire, String(rang))); } catch (e) {
+        if (!(e instanceof Souci)) throw e;
+        refusees.push({ fichier: donne, raison: e.message });
+        continue;
+      }
+    }
     const brut = slug(basename(f, extname(f)));
     const base = video && Number.isFinite(secondes(`${brut}.jpg`)) ? `photo-${brut}` : brut; // dans une vidéo, un nom de plan (003m12s) est réservé aux plans
     let image = `${base}.jpg`;
     for (let i = 2; existsSync(join(ref, 'images', image)); i++) image = `${base}-${i}.jpg`;
     const legere = join(ref, 'images', image);
-    const lue = A_IMPORTER.test(f) && (await lancer(outils.ffmpeg ?? FFMPEG, ['-hide_banner', '-nostats', '-i', f, '-frames:v', '1',
-      '-vf', "scale=-2:'min(720,ih)'", '-q:v', '3', '-y', legere], { quoi: 'ffmpeg' })).code === 0 && existsSync(legere);
-    if (!lue) { refusees.push({ fichier: basename(f), raison: A_IMPORTER.test(f) ? "ffmpeg n'a pas pu la lire" : "ce n'est pas une image jpg, png ou webp" }); continue; }
+    // Seul un vrai fichier du PC est confié à ffmpeg : il sait aussi ouvrir des adresses, et ce n'est pas à lui d'aller sur le réseau.
+    const raison = !A_IMPORTER.test(f) ? "ce n'est pas une image jpg, png ou webp" : !statSync(f, { throwIfNoEntry: false })?.isFile() ? 'fichier introuvable'
+      : (await lancer(outils.ffmpeg ?? FFMPEG, ['-hide_banner', '-nostats', '-i', f, '-frames:v', '1', '-vf', "scale=-2:'min(720,ih)'", '-q:v', '3', '-y', legere], { quoi: 'ffmpeg' })).code === 0
+        && existsSync(legere) ? '' : "ffmpeg n'a pas pu la lire";
+    if (raison) { refusees.push({ fichier: DU_WEB.test(donne) ? donne : basename(f), raison }); continue; }
     const original = join(originaux, existsSync(join(originaux, basename(f))) ? basename(image, '.jpg') + extname(f) : basename(f));
     if (deplacer) await renommer(f, original); else copyFileSync(f, original);
     images.push(image);
+    if (DU_WEB.test(donne)) liens.push([image, donne]);
   }
+  if (provisoire) rmSync(provisoire, { recursive: true, force: true });
 
   if (!images.length) {
     if (neuve) rmSync(ref, { recursive: true, force: true });
@@ -402,6 +439,7 @@ export async function importer(chemins, { nom, source = 'fichier', auteur = '', 
   if (!existsSync(fiche)) writeFileSync(fiche, `${JSON.stringify({ plateforme: 'images', titre, auteur, source, ajoute_le: new Date().toLocaleDateString('sv'), pourquoi: '' }, null, 2)}\n`);
   // Une collection a une seule source ; dans la fiche d'une vidéo, chaque photo note la sienne.
   if (video) { const f = lireJson(fiche); ecrireJson(fiche, { ...f, photos: { ...f.photos, ...Object.fromEntries(images.map((i) => [i, source])) } }); }
+  for (const [image, lien] of liens) decrire(`${cle}/${image}`, { lien }, { depot });
   return { nom: cle, images: images.sort(), refusees };
 }
 
@@ -641,14 +679,20 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     } else if (api && req.method === 'POST' && action === 'photos') {
       // Une photo choisie dans la page arrive en octets (base64, 30 Mo au plus), jamais comme un chemin du PC ; de son nom, seul un nom propre est gardé.
       dossier(depot, nom);
-      const { nom: fichier, donnees, source } = await corps(req, 40e6);
+      const { nom: fichier, donnees, url, lien, source } = await corps(req, 40e6);
+      // Une image glissée depuis une page web arrive par son adresse (url) ; une image copiée arrive en octets, avec l'adresse d'où elle vient (lien).
+      // Rien d'autre qu'une adresse http(s) : jamais un chemin du PC.
+      for (const adresse of [url, lien]) if (adresse !== undefined && !DU_WEB.test(String(adresse))) throw new Souci(`Adresse refusée : ${adresse}`, "Seule l'adresse http ou https d'une image est acceptée.");
+      if (url !== undefined) return json(await importer([String(url)], { ...ou, nom, source: source || undefined }));
       const ext = extname(String(fichier ?? '')).toLowerCase();
       if (!A_IMPORTER.test(ext)) throw new Souci(`${fichier} n'est pas une image jpg, png ou webp.`);
       const tmp = mkdtempSync(join(tmpdir(), 'photo-'));
       try {
         const chemin = join(tmp, `${slug(basename(String(fichier), extname(String(fichier))))}${ext}`);
         writeFileSync(chemin, Buffer.from(String(donnees ?? ''), 'base64'));
-        return json(await importer([chemin], { ...ou, nom, source: source || undefined }));
+        const r = await importer([chemin], { ...ou, nom, source: source || undefined });
+        if (lien) decrire(`${r.nom}/${r.images[0]}`, { lien: String(lien) }, ou);
+        return json(r);
       } finally { rmSync(tmp, { recursive: true, force: true }); }
     } else if (a === 'api' && b === 'images' && req.method === 'DELETE' && action) {
       retirer(`${nom}/${action}`, ou);
@@ -667,9 +711,10 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
       return json({});
     } else if (a === 'api' && b === 'dossier' && req.method === 'POST' && !nom) {
       // Le dossier s'ouvre sur le PC. Son chemin se déduit d'un nom de référence vérifié, ou c'est le dossier à trier : aucun chemin ne vient du navigateur.
-      const { nom: voulu } = await corps(req);
-      const dir = join(videos, voulu == null ? '_a-trier' : basename(dossier(depot, voulu)));
-      if (voulu == null) mkdirSync(dir, { recursive: true });
+      // « depot » : le dossier de la référence dans le dépôt (sa fiche, ses textes, ses images légères), ou celui de toutes les références.
+      const { nom: voulu, depot: fiches } = await corps(req);
+      const dir = fiches ? (voulu == null ? join(depot, 'references') : dossier(depot, voulu)) : join(videos, voulu == null ? '_a-trier' : basename(dossier(depot, voulu)));
+      if (!fiches && voulu == null) mkdirSync(dir, { recursive: true });
       else if (!existsSync(dir)) throw new Souci(`Ce dossier n'est pas sur ce PC : ${dir}`, '', 404);
       return json({ dossier: dir, ouvert: !!ouvrir(dir) });
     } else if (a === 'api' && b === 'import' && req.method === 'POST' && !nom) {
@@ -737,8 +782,9 @@ const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devi
       refait les images ; un seuil plus bas donne plus d'images, plus haut en donne moins
   node outil/reference.mjs transcrire <nom>
       refait le transcript (sous-titres de la vidéo, sinon Whisper)
-  node outil/reference.mjs importer [fichiers ou dossiers…] --nom "Jamie Jones" [--source pinterest|midjourney|web|fichier] [--auteur "…"]
+  node outil/reference.mjs importer [fichiers, dossiers ou adresses https://…] --nom "Jamie Jones" [--source pinterest|midjourney|web|fichier] [--auteur "…"]
       range des images dans une collection (un artiste, un thème) ; sans chemin, prend celles du dossier _a-trier
+      une adresse d'image est téléchargée et devient le lien d'origine de l'image
       avec le nom d'une vidéo, ce sont des photos choisies qui entrent dans sa fiche
   node outil/reference.mjs retirer <reference/image.jpg>
       retire une image de sa référence, de ses textes et des groupes ; l'original reste sur le PC

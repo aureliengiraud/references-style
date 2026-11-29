@@ -106,7 +106,7 @@
       <label>Elles viennent de <select id="source-collection"></select></label>
       <button class="fort">Ranger les images du dossier à trier</button>
       <p id="chercher-artiste" class="doux" hidden>Chercher ses images : <a id="lien-google" target="_blank" rel="noreferrer">Google Images</a> · <a id="lien-pinterest" target="_blank" rel="noreferrer">Pinterest</a> · <a id="lien-artstation" target="_blank" rel="noreferrer">ArtStation</a>. Enregistre celles qui te plaisent dans le dossier à trier, puis range-les.</p>
-      <p class="doux"><span id="attente"></span> <button type="button" id="ouvrir-a-trier">Ouvrir le dossier à trier</button></p>
+      <p class="doux"><span id="attente"></span> <button type="button" id="ouvrir-a-trier">Ouvrir le dossier à trier</button> <button type="button" id="ouvrir-depot">Ouvrir le dépôt</button></p>
       <p id="message-collection" role="status"></p>
     </form>
     <ul id="etat"></ul>
@@ -126,7 +126,7 @@
       <div>
         <video controls preload="metadata"></video>
         <p id="sans-video" class="doux" hidden>La vidéo n'est pas sur ce PC : seules les images gardées dans le dépôt sont montrées.</p>
-        <div><button id="capturer">Capturer cette image</button> <button id="ouvrir-dossier">Ouvrir le dossier</button></div>
+        <div><button id="capturer">Capturer cette image</button> <button id="ouvrir-dossier">Ouvrir le dossier du PC</button> <button id="ouvrir-dossier-depot">Ouvrir le dossier du dépôt</button></div>
         <label>Ce que j'aime dans ce style <textarea id="pourquoi" rows="3"></textarea></label>
       </div>
       <div>
@@ -145,7 +145,8 @@
     </div>
     <ul id="plans" class="plans"></ul>
     <h3>Photos ajoutées</h3>
-    <p class="doux">Des photos que tu choisis, en plus des images de la vidéo. Elles suivent la fiche dans la bibliothèque et dans les groupes.</p>
+    <p class="doux">Des photos que tu choisis, en plus des images de la vidéo. Elles suivent la fiche dans la bibliothèque et dans les groupes.
+      Depuis une page web : glisse l'image ici, ou fais « Copier l'image » puis Ctrl+V dans cette page.</p>
     <div class="rangee">
       <label>Ajouter des photos <input id="choisir-photos" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
       <label>Ces photos viennent de <select id="source-photos"></select></label>
@@ -163,7 +164,8 @@
       <label>Pour quoi <select id="f-pour"></select></label>
       <label>Source <select id="f-source"></select></label>
     </div>
-    <p class="doux"><strong id="compte-bib"></strong> <a id="tout-voir" href="#/bibliotheque" hidden>Tout voir</a></p>
+    <p class="doux"><strong id="compte-bib"></strong> <a id="tout-voir" href="#/bibliotheque" hidden>Tout voir</a>
+      <span id="dossiers-ref" hidden><button id="bib-dossier-pc">Ouvrir le dossier du PC</button> <button id="bib-dossier-depot">Ouvrir le dossier du dépôt</button></span></p>
     <section id="groupe-fiche" hidden aria-label="Le groupe">
       <h3 id="groupe-titre"></h3>
       <label>Catégorie du groupe <select id="groupe-categorie"></select></label>
@@ -366,19 +368,56 @@ const direPhotos = (texte) => { $('#message-photos').textContent = texte; };
 // Seules les photos sont relues : les cases cochées des images de la vidéo, pas encore enregistrées, restent.
 const relirePhotos = async () => { fiche.photos = (await api('GET', reference())).photos; photos(); };
 const bilanPhotos = (n, refusees) => `${n} photo${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}.${refusees.length ? ` Refusées : ${refusees.join(', ')}.` : ''}`;
-$('#choisir-photos').onchange = () => essayer(direPhotos, async () => {
+/** Des photos entrent dans la fiche : des fichiers (choisis, collés ou glissés) et des adresses d'images glissées depuis une page web. */
+const envoyerPhotos = (fichiers, adresses = [], lien) => essayer(direPhotos, async () => {
   let ajoutees = 0;
-  const refusees = [];
+  const refusees = [], source = $('#source-photos').value, duWeb = source === 'fichier' ? 'web' : source;
+  const envoyer = (quoi, corps) => api('POST', reference('/photos'), corps).then(() => ajoutees++, (e) => refusees.push(`${quoi} (${e.message})`));
   // Une photo par envoi : ses octets partent à la page locale, jamais son chemin sur le PC.
-  for (const f of $('#choisir-photos').files) {
+  for (const f of fichiers) {
     direPhotos(`J'ajoute ${f.name}…`);
     const donnees = await new Promise((ok, non) => { const l = new FileReader(); l.onload = () => ok(l.result.split(',')[1] ?? ''); l.onerror = () => non(l.error); l.readAsDataURL(f); });
-    await api('POST', reference('/photos'), { nom: f.name, donnees, source: $('#source-photos').value }).then(() => ajoutees++, (e) => refusees.push(`${f.name} (${e.message})`));
+    await envoyer(f.name, { nom: f.name, donnees, source: lien ? duWeb : source, lien });
   }
-  $('#choisir-photos').value = '';
+  // Une adresse vient du web : c'est la page locale qui va chercher l'image.
+  for (const url of adresses) {
+    direPhotos("J'ajoute l'image glissée…");
+    await envoyer(url, { url, source: duWeb });
+  }
   await relirePhotos();
   return bilanPhotos(ajoutees, refusees);
 });
+$('#choisir-photos').onchange = async () => { await envoyerPhotos([...$('#choisir-photos').files]); $('#choisir-photos').value = ''; };
+
+/** Ce qu'on vient de coller ou de glisser : des images en fichiers, ou l'adresse d'une image d'une page web. À lire tout de suite, pendant le geste. */
+function images(transfert, texteAussi = true) {
+  const fichiers = [...transfert.files].filter((f) => f.type.startsWith('image/'));
+  const adresses = (texte) => texte.split(/\s+/).filter((u) => /^https?:\/\//i.test(u));
+  // Une image copiée ou glissée arrive avec sa balise : son adresse est là ; la liste d'adresses, elle, donne souvent la page du lien.
+  const src = new DOMParser().parseFromString(transfert.getData('text/html'), 'text/html').querySelector('img')?.getAttribute('src') ?? '';
+  // Les octets sont déjà là : l'adresse ne sert plus qu'à dire d'où vient l'image.
+  if (fichiers.length) return { fichiers, adresses: [], lien: fichiers.length === 1 ? adresses(src)[0] : undefined };
+  const texte = src || (texteAussi ? transfert.getData('text/uri-list') || transfert.getData('text/plain') : '');
+  return { fichiers, adresses: adresses(texte), miniature: src.startsWith('data:image/') ? src : '' };
+}
+async function recevoir(evenement, transfert, texteAussi) {
+  const { fichiers, adresses, lien, miniature } = images(transfert, texteAussi);
+  if (!fichiers.length && !adresses.length && !miniature) return;
+  evenement.preventDefault();
+  // Certaines pages glissent une miniature écrite dans la page elle-même (data:) : elle devient un fichier.
+  if (miniature) { const b = await (await fetch(miniature)).blob(); fichiers.push(new File([b], `image.${b.type.split('/')[1]}`, { type: b.type })); }
+  envoyerPhotos(fichiers, adresses, lien);
+}
+const champ = (e) => e.target.closest?.('input, textarea');
+// Glisser : écouté sur toute la page, pour qu'une image lâchée à côté de la fiche n'envoie pas le navigateur afficher l'image à la place de la page.
+document.addEventListener('dragover', (e) => { if (!champ(e) || e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  if (champ(e) && !e.dataTransfer.files.length) return; // du texte glissé dans un champ reste un glisser ordinaire
+  e.preventDefault();
+  if (!$('#detail').hidden) recevoir(e, e.dataTransfer);
+});
+// Coller : une image copiée entre toujours dans la fiche ; une adresse seulement hors d'un champ, où coller du texte reste ordinaire.
+document.addEventListener('paste', (e) => { if (!$('#detail').hidden) recevoir(e, e.clipboardData, !champ(e)); });
 $('#photos-a-trier').onclick = () => essayer(direPhotos, async () => {
   const r = await api('POST', '/api/import', { nom: fiche.nom, source: $('#source-photos').value });
   await relirePhotos();
@@ -431,6 +470,9 @@ async function voirBibliotheque(requete) {
   groupe = filtres.get('groupe') ? bib.groupes.find((g) => g.nom === filtres.get('groupe')) ?? null : null;
   $('#compte-bib').textContent = `${pluriel(bib.images.length, 'image')} · ${pluriel(bib.groupes.length, 'groupe')}`;
   $('#tout-voir').hidden = !filtres.get('groupe') && !filtres.get('ref');
+  $('#dossiers-ref').hidden = !filtres.get('ref');
+  $('#bib-dossier-pc').onclick = () => essayer(direBib, () => ouvrirDossier(filtres.get('ref')));
+  $('#bib-dossier-depot').onclick = () => essayer(direBib, () => ouvrirDossier(filtres.get('ref'), true));
   $('#groupes-connus').replaceChildren(...tous.map((g) => el('option', { value: g.titre })));
 
   $('#groupe-fiche').hidden = !groupe;
@@ -555,9 +597,12 @@ $('#nom-collection').oninput = () => {
 };
 const direCollection = (texte) => { $('#message-collection').textContent = texte; };
 // Le dossier s'ouvre sur le PC (l'Explorateur de Windows) ; sans nom, c'est le dossier à trier. Ailleurs, la page dit où il est.
-const ouvrirDossier = async (nom) => { const r = await api('POST', '/api/dossier', { nom }); return `${r.ouvert ? 'Dossier ouvert' : 'Le dossier est ici'} : ${r.dossier}`; };
+// « depot » : le dossier du dépôt (la fiche, les textes, les images légères) au lieu de celui du PC (la vidéo, les plans, les originaux).
+const ouvrirDossier = async (nom, depot) => { const r = await api('POST', '/api/dossier', { nom, depot }); return `${r.ouvert ? 'Dossier ouvert' : 'Le dossier est ici'} : ${r.dossier}`; };
 $('#ouvrir-a-trier').onclick = () => essayer(direCollection, () => ouvrirDossier());
+$('#ouvrir-depot').onclick = () => essayer(direCollection, () => ouvrirDossier(undefined, true));
 $('#ouvrir-dossier').onclick = () => essayer(dire, () => ouvrirDossier(fiche.nom));
+$('#ouvrir-dossier-depot').onclick = () => essayer(dire, () => ouvrirDossier(fiche.nom, true));
 $('#collection').onsubmit = async (evenement) => {
   evenement.preventDefault();
   await essayer(direCollection, async () => {

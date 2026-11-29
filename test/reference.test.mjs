@@ -418,7 +418,7 @@ test('page dans le navigateur : coller un lien, lire, capturer une image, choisi
   assert.equal(await cases.count(), 3);
 
   // La vidéo est sur le PC : un bouton ouvre son dossier.
-  await p.getByRole('button', { name: 'Ouvrir le dossier', exact: true }).click();
+  await p.getByRole('button', { name: 'Ouvrir le dossier du PC' }).click();
   await p.getByText(`Dossier ouvert : ${join(b.videos, NOM)}`).waitFor();
   assert.deepEqual(ouverts, [join(b.videos, NOM)]);
 

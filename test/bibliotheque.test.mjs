@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -334,6 +335,36 @@ test('commandes « renommer » et « retirer » : une ligne chacune ; sans titre
   for (const mot of ['renommer', 'retirer']) assert.ok(aide.includes(mot), mot);
 });
 
+/** Un petit site d'essai : des images, une image annoncée trop lourde, une page qui n'est pas une image. */
+async function site(t) {
+  const png = readFileSync(image('source.png'));
+  const s = createServer((req, res) => {
+    if (req.url.startsWith('/images/')) return void res.writeHead(200, { 'content-type': 'image/png' }).end(png);
+    if (req.url === '/lourde.png') return void res.writeHead(200, { 'content-type': 'image/png', 'content-length': 50e6 }).write('x');
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>une page</p>');
+  });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  return `http://127.0.0.1:${s.address().port}`;
+}
+
+test("importer : l'adresse d'une image choisie sur le web est téléchargée et rangée ; elle devient son lien d'origine", async (t) => {
+  const b = banc();
+  const nom = video(b);
+  const web = await site(t);
+  const adresse = `${web}/images/Affiche%20gare.png?taille=grande`;
+  const r = await outil.importer([adresse, `${web}/page.html`, `${web}/lourde.png`, 'http://127.0.0.1:1/absente.png', `${web}/images/Affiche%20gare.png`, `ftp://127.0.0.1/x.png`], { ...b, nom, source: 'web' });
+  assert.deepEqual(r, { nom, images: ['affiche-gare-2.jpg', 'affiche-gare.jpg'], refusees: [
+    { fichier: `${web}/page.html`, raison: "ce n'est pas une image jpg, png ou webp" },
+    { fichier: `${web}/lourde.png`, raison: 'elle pèse plus de 30 Mo' },
+    { fichier: 'http://127.0.0.1:1/absente.png', raison: "l'adresse ne répond pas" },
+    { fichier: 'x.png', raison: 'fichier introuvable' }, // ni http ni fichier du PC : jamais confié à ffmpeg, qui sait ouvrir des adresses
+  ] });
+  assert.equal(json(b.depot, 'references', nom, 'textes.json')['affiche-gare.jpg'].lien, adresse);
+  assert.equal(json(b.depot, 'references', nom, 'reference.json').photos['affiche-gare.jpg'], 'web');
+  assert.deepEqual(readdirSync(join(b.videos, nom, 'originaux')), ['affiche-gare-2.png', 'affiche-gare.png']); // l'original garde le format reçu
+});
+
 // La page locale : les mêmes fonctions, appelées par le navigateur.
 async function page(t, b) {
   const s = outil.serveur(b);
@@ -426,6 +457,13 @@ test('page : « ouvrir le dossier » ouvre le dossier d\'une référence ou le d
   for (const nom of ['..', '../essai', 'absente', 'C:\\Windows', '', 0, ['essai'], 'ailleurs']) assert.equal((await appel('POST', '/api/dossier', { nom })).statut, 404, JSON.stringify(nom));
   assert.match((await appel('POST', '/api/dossier', { nom: 'ailleurs' })).corps.erreur, /n'est pas sur ce PC/);
   assert.equal(ouverts.length, 2);
+
+  // Le dossier du dépôt : celui d'une référence (même sans dossier sur ce PC), ou celui de toutes les références.
+  reussit = true;
+  assert.deepEqual((await appel('POST', '/api/dossier', { nom: 'ailleurs', depot: true })).corps, { dossier: join(b.depot, 'references', 'ailleurs'), ouvert: true });
+  assert.deepEqual((await appel('POST', '/api/dossier', { depot: true })).corps, { dossier: join(b.depot, 'references'), ouvert: true });
+  assert.equal((await appel('POST', '/api/dossier', { nom: '..', depot: true })).statut, 404);
+  assert.equal(ouverts.length, 4);
 });
 
 test('page : une fiche se renomme, reçoit des photos choisies (en octets, jamais un chemin), en perd une', async (t) => {
@@ -448,6 +486,19 @@ test('page : une fiche se renomme, reçoit des photos choisies (en octets, jamai
   assert.equal((await appel('POST', '/api/references/absente/photos', { nom: 'a.png', donnees })).statut, 404);
   assert.ok(!existsSync(join(b.depot, 'references/absente')));
 
+  // Une image glissée depuis une page web arrive par son adresse ; un chemin du PC déguisé en adresse est refusé.
+  const web = await site(t);
+  r = await appel('POST', `/api/references/${nom}/photos`, { url: `${web}/images/port.png`, source: 'web' });
+  assert.deepEqual(r, { statut: 200, corps: { nom, images: ['port.jpg'], refusees: [] } });
+  for (const url of ['C:\\Windows\\win.png', 'file:///etc/passwd', '/etc/passwd', '']) assert.equal((await appel('POST', `/api/references/${nom}/photos`, { url })).statut, 400, url);
+  outil.retirer(`${nom}/port.jpg`, b);
+  // Une image copiée dans une page web arrive en octets, avec l'adresse d'où elle vient : elle devient son lien d'origine.
+  r = await appel('POST', `/api/references/${nom}/photos`, { nom: 'image.png', donnees, source: 'web', lien: 'https://exemple.test/vues/port.png' });
+  assert.deepEqual(r.corps.images, ['image.jpg']);
+  assert.equal(json(b.depot, `references/${nom}/textes.json`)['image.jpg'].lien, 'https://exemple.test/vues/port.png');
+  assert.equal((await appel('POST', `/api/references/${nom}/photos`, { nom: 'image.png', donnees, lien: 'file:///etc/passwd' })).statut, 400);
+  outil.retirer(`${nom}/image.jpg`, b);
+
   // Le dossier à trier peut aussi entrer dans la fiche.
   image('brume.png', { dir: join(b.videos, '_a-trier') });
   r = await appel('POST', '/api/import', { nom, source: 'web' });
@@ -467,7 +518,7 @@ test('page : une fiche se renomme, reçoit des photos choisies (en octets, jamai
 test('page dans le navigateur : renommer une fiche, lui ajouter des photos choisies, en retirer une', { skip: !playwright }, async (t) => {
   const b = banc();
   const nom = video(b);
-  const { url } = await page(t, b);
+  const { url } = await page(t, { ...b, ouvrir: () => true });
   const navigateur = await playwright.chromium.launch();
   t.after(() => navigateur.close());
   const p = await navigateur.newPage();
@@ -483,6 +534,8 @@ test('page dans le navigateur : renommer une fiche, lui ajouter des photos chois
   assert.equal(new URL(p.url()).hash, '#vox-cartes-animees');
   await p.getByText("titre d'origine : « Cartes qui mentent »").waitFor();
   const images = () => readdirSync(join(b.depot, 'references/vox-cartes-animees/images'));
+  await p.getByRole('button', { name: 'Ouvrir le dossier du dépôt' }).click();
+  await p.getByText(`Dossier ouvert : ${join(b.depot, 'references', 'vox-cartes-animees')}`).waitFor();
 
   // Des photos choisies dans la fenêtre de fichiers entrent dans la fiche, avec leur source.
   await p.getByLabel('Ces photos viennent de').selectOption('pinterest');
@@ -491,14 +544,44 @@ test('page dans le navigateur : renommer une fiche, lui ajouter des photos chois
   assert.deepEqual(images(), ['000m03s.jpg', 'affiche-gare.jpg', 'port.jpg']);
   assert.deepEqual(json(b.depot, 'references/vox-cartes-animees/reference.json').photos, { 'affiche-gare.jpg': 'pinterest', 'port.jpg': 'pinterest' });
 
+  // Une image copiée dans une page web se colle dans la fiche (Ctrl+V) ; une image glissée depuis une page web arrive par son adresse.
+  await p.evaluate((octets) => {
+    const presse = new DataTransfer();
+    presse.items.add(new File([new Uint8Array(octets)], 'image.png', { type: 'image/png' }));
+    presse.setData('text/html', '<img src="https://exemple.test/vues/collee.png" alt="">'); // « Copier l'image » donne aussi sa balise
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: presse, bubbles: true }));
+  }, [...readFileSync(image('collee.png'))]);
+  await p.getByRole('link', { name: 'Écrire le texte de image.jpg' }).waitFor();
+  assert.equal(json(b.depot, 'references/vox-cartes-animees/textes.json')['image.jpg'].lien, 'https://exemple.test/vues/collee.png');
+  const web = await site(t);
+  await p.evaluate((adresse) => {
+    const glisse = new DataTransfer();
+    glisse.setData('text/html', `<meta charset="utf-8"><img src="${adresse}" alt="">`);
+    // Lâchée à côté de la fiche (sur l'en-tête de la page), l'image entre quand même, et la page ne part pas afficher l'image.
+    const lache = new DragEvent('drop', { dataTransfer: glisse, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(lache);
+    if (!lache.defaultPrevented) throw new Error('la page laisserait le navigateur ouvrir l\'image');
+  }, `${web}/images/quai.png`);
+  await p.getByRole('link', { name: 'Écrire le texte de quai.jpg' }).waitFor();
+  assert.deepEqual(images(), ['000m03s.jpg', 'affiche-gare.jpg', 'image.jpg', 'port.jpg', 'quai.jpg']);
+  assert.equal(json(b.depot, 'references/vox-cartes-animees/textes.json')['quai.jpg'].lien, `${web}/images/quai.png`);
+  // Coller du texte dans un champ reste un collage ordinaire.
+  await p.getByLabel("Ce que j'aime dans ce style").focus();
+  await p.evaluate((adresse) => {
+    const presse = new DataTransfer();
+    presse.setData('text/plain', adresse);
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: presse, bubbles: true }));
+  }, `${web}/images/ignoree.png`);
+
   // Le dossier à trier entre aussi dans la fiche ; une photo mène à son texte ; une photo se retire.
   image('brume.png', { dir: join(b.videos, '_a-trier') });
   await p.getByRole('button', { name: 'Prendre le dossier à trier' }).click();
+  await p.getByRole('link', { name: 'Écrire le texte de brume.jpg' }).waitFor(); // le message « 1 photo ajoutée » est déjà là depuis l'image glissée
   await p.getByText('1 photo ajoutée').waitFor();
   assert.equal(await p.getByRole('link', { name: 'Écrire le texte de affiche-gare.jpg' }).getAttribute('href'), '#/image/vox-cartes-animees/affiche-gare.jpg');
   await p.getByRole('button', { name: 'Retirer port.jpg' }).click();
   await p.getByText('Photo retirée : port.jpg').waitFor();
-  assert.deepEqual(images(), ['000m03s.jpg', 'affiche-gare.jpg', 'brume.jpg']);
+  assert.deepEqual(images(), ['000m03s.jpg', 'affiche-gare.jpg', 'brume.jpg', 'image.jpg', 'quai.jpg']);
   assert.deepEqual(erreurs, []);
 });
 
@@ -519,11 +602,18 @@ test("page dans le navigateur : ranger les images d'un artiste, décrire une ima
   await p.getByText('1 image attend dans').waitFor();
   await p.getByRole('button', { name: 'Ouvrir le dossier à trier' }).click();
   await p.getByText(`Le dossier est ici : ${join(b.videos, '_a-trier')}`).waitFor();
+  await p.getByRole('button', { name: 'Ouvrir le dépôt' }).click();
+  await p.getByText(`Le dossier est ici : ${join(b.depot, 'references')}`).waitFor();
   await p.getByLabel('Elles viennent de').selectOption('web');
   await p.getByRole('button', { name: 'Ranger les images du dossier à trier' }).click();
   await p.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
   await p.getByText('1 image · 0 groupe').waitFor();
   assert.deepEqual([json(b.depot, 'references/jamie-jones/reference.json').source, readdirSync(join(b.depot, 'references/jamie-jones/images'))], ['web', ['brume-1.jpg']]);
+  // Une collection ouvre ses deux dossiers : les originaux sur le PC, la fiche et les images légères dans le dépôt.
+  await p.getByRole('button', { name: 'Ouvrir le dossier du dépôt' }).click();
+  await p.getByText(`Le dossier est ici : ${join(b.depot, 'references', 'jamie-jones')}`).waitFor();
+  await p.getByRole('button', { name: 'Ouvrir le dossier du PC' }).click();
+  await p.getByText(`Le dossier est ici : ${join(b.videos, 'jamie-jones')}`).waitFor();
 
   // Une image : son texte en quatre parties, ses catégories, ses usages, et le prompt prêt à copier.
   await p.getByRole('link', { name: 'Bibliothèque' }).click();

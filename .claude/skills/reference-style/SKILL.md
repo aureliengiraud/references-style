@@ -32,7 +32,9 @@ Pour reprendre un style ailleurs, donner à l'autre outil `style.md` et les imag
 Sources : `pinterest`, `midjourney`, `web`, `fichier`. Sans chemin, la commande prend les images du dossier
 `Parallaxes\references\_a-trier\` et le vide. Le dépôt reçoit un JPEG léger, l'original reste sur le PC.
 Une image qu'Aurelien envoie se range ainsi, dans la collection qu'il nomme (lui demander laquelle s'il ne le dit pas).
-L'outil ne télécharge aucune image en ligne : c'est Aurelien qui enregistre celles qu'il choisit.
+L'outil ne cherche aucune image en ligne : c'est Aurelien qui choisit. Une adresse `https://…` d'image qu'il donne
+se passe à la place d'un fichier : l'image est téléchargée (jpg, png ou webp, 30 Mo au plus) et l'adresse devient son
+lien d'origine. Dans la page, il peut aussi glisser une image du web dans une fiche, ou la copier et faire Ctrl+V.
 
 Avec le nom d'une vidéo (`--nom <nom de la vidéo>`), les images entrent dans sa fiche comme photos choisies.
 

@@ -20,8 +20,10 @@ Le lien de `reference.json` permet de retélécharger la vidéo.
 ## Ajouter une référence
 
 Le plus simple : double-cliquer `ouvrir-la-page.cmd`. La page s'ouvre dans le navigateur : coller un lien, attendre,
-puis lire la vidéo, capturer ou décocher des images, enregistrer. Sous Windows, « Ouvrir le dossier » montre dans
-l'Explorateur le dossier de la vidéo sur le PC, et « Ouvrir le dossier à trier » celui où déposer des images.
+puis lire la vidéo, capturer ou décocher des images, enregistrer. Sous Windows, des boutons montrent les dossiers dans
+l'Explorateur : « Ouvrir le dossier du PC » (la vidéo, les plans, les originaux), « Ouvrir le dossier du dépôt » (la
+fiche, les textes, les images légères), sur une fiche comme sur une collection ; à l'accueil, « Ouvrir le dossier à
+trier » (où déposer des images) et « Ouvrir le dépôt » (toutes les références).
 
 La même chose en ligne de commande (c'est ce qu'une IA lance, voir `.claude/skills/reference-style/SKILL.md`) :
 
@@ -56,6 +58,10 @@ catégorie), et la fiche d'une image (son texte en quatre parties, le prompt pr�
 - Sources d'une collection : `pinterest`, `midjourney`, `web`, `fichier`. Les images d'une vidéo ont la source `video`.
 - La fiche d'une vidéo reçoit aussi des photos choisies (dans la page : « Ajouter des photos », ou le dossier à trier) ;
   chacune note sa source dans `reference.json` (`photos`), à côté des images de plan.
+- Une image vue sur le web entre sans passer par un fichier : dans la fiche, la glisser depuis l'autre onglet, ou
+  « Copier l'image » puis Ctrl+V. En ligne de commande, `importer https://…/image.jpg --nom …`. L'adresse devient le
+  lien d'origine de l'image. L'outil ne cherche rien lui-même : il ne télécharge que l'image désignée (jpg, png ou
+  webp, 30 Mo au plus).
 - `retirer` ôte une image du dépôt, de ses textes et des groupes ; l'original reste sur le PC.
 - `renommer` change le titre ; le dossier (dépôt et PC) prend le nom tiré du titre, les groupes suivent, le premier
   titre reste noté (`titre_origine`). Sous Windows, fermer la vidéo avant : un dossier occupé ne se renomme pas.

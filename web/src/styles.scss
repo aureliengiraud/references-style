@@ -1,0 +1,179 @@
+// Le look de la page : Angular Material 3 (palette azur), comme sur les maquettes.
+// Tous les écrans partagent ces quelques classes ; il n'y a pas de style par composant.
+@use '@angular/material' as mat;
+
+html {
+  height: 100%;
+  color-scheme: light;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$blue-palette,
+      ),
+      typography: Roboto,
+      density: 0,
+    )
+  );
+  // Des boutons de 44 px de haut : assez grands pour le doigt comme pour la souris.
+  --mat-button-filled-container-height: 44px;
+  --mat-button-outlined-container-height: 44px;
+  --mat-button-tonal-container-height: 44px;
+  --mat-button-text-container-height: 44px;
+
+  --trait: #c4c6d0;
+  --trait-fort: #73777f;
+  --doux: #43474e;
+  --teinte: #f1f3fa;
+  --puce-fond: #d7e3ff;
+  --puce-texte: #001b3f;
+  --attente-fond: #ffedd5;
+  --attente-texte: #5c2e00;
+}
+
+body {
+  margin: 0;
+  min-height: 100%;
+  background: #fff;
+  color: #1a1c1e;
+  font:
+    400 14px/1.5 Roboto,
+    system-ui,
+    'Segoe UI',
+    sans-serif;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+fieldset,
+legend {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+h1 {
+  font:
+    400 32px/1.25 Roboto,
+    system-ui,
+    sans-serif;
+}
+h2 {
+  font:
+    400 22px/1.3 Roboto,
+    system-ui,
+    sans-serif;
+}
+h3 {
+  font:
+    500 16px/1.5 Roboto,
+    system-ui,
+    sans-serif;
+}
+a {
+  color: var(--mat-sys-primary);
+}
+b,
+strong,
+dt {
+  font-weight: 500;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+img {
+  display: block;
+  max-width: 100%;
+}
+app-icone {
+  display: inline-flex;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
+// Le cadre : la barre du haut, l'alerte, la page.
+.barre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 32px;
+  min-height: 64px;
+  padding: 8px 24px 0;
+  border-bottom: 1px solid #e0e2ec;
+
+  a {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    text-decoration: none;
+  }
+  .marque {
+    gap: 12px;
+    font-size: 20px;
+    font-weight: 500;
+    color: #1a1c1e;
+
+    app-icone {
+      width: 24px;
+      height: 24px;
+      color: var(--mat-sys-primary);
+    }
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  nav a {
+    padding: 0 16px;
+    font-weight: 500;
+    letter-spacing: 0.1px;
+    color: var(--doux);
+    border-bottom: 3px solid transparent;
+  }
+  nav a[aria-current] {
+    color: var(--mat-sys-primary);
+    border-bottom-color: var(--mat-sys-primary);
+  }
+}
+.alerte {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 1176px;
+  margin: 16px auto 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}
+.page {
+  display: block;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 32px 56px;
+}
+.page > * > * + * {
+  margin-top: 24px;
+}

@@ -1,0 +1,101 @@
+import { test as base } from '@playwright/test';
+import { ChildProcess, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
+const RACINE = resolve(__dirname, '../..');
+const PROGRAMME = join(RACINE, 'target', 'debug', process.platform === 'win32' ? 'reference.exe' : 'reference');
+
+// Une vraie petite image (32 × 18, bleue) : le navigateur doit pouvoir l'afficher.
+const IMAGE = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAASACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKooor2DygooooAKKKKACiiigD/9k=',
+  'base64',
+);
+
+/** Une bibliothèque jetable, et le vrai programme lancé dessus. */
+export class Bibliotheque {
+  readonly racine = mkdtempSync(join(tmpdir(), 'reference-page-'));
+  readonly depot = join(this.racine, 'depot');
+  readonly videos = join(this.racine, 'videos');
+  private programme?: ChildProcess;
+
+  constructor() {
+    mkdirSync(join(this.depot, 'references'), { recursive: true });
+    mkdirSync(this.videos);
+  }
+
+  ecrire(chemin: string, contenu: string | Buffer | object) {
+    const fichier = join(this.depot, chemin);
+    mkdirSync(dirname(fichier), { recursive: true });
+    const brut = typeof contenu === 'string' || Buffer.isBuffer(contenu);
+    writeFileSync(fichier, brut ? contenu : JSON.stringify(contenu, null, 2) + '\n');
+  }
+
+  lire(chemin: string) {
+    return JSON.parse(readFileSync(join(this.depot, chemin), 'utf8'));
+  }
+
+  /** Une référence : sa fiche, et ses images gardées s'il y en a. */
+  fiche(nom: string, champs: object, images: string[] = []) {
+    this.ecrire(`references/${nom}/reference.json`, champs);
+    for (const image of images) this.ecrire(`references/${nom}/images/${image}`, IMAGE);
+  }
+
+  /** Les catégories, telles que categories.json les garde. */
+  categories(liste: object[]) {
+    this.ecrire('categories.json', liste);
+  }
+
+  /** Le texte d'une vidéo est prêt. */
+  texte(nom: string) {
+    this.ecrire(`references/${nom}/transcript.md`, `# Transcript : ${nom}\n\nOn part du point A.\n`);
+  }
+
+  /** La vidéo est sur ce PC. */
+  video(nom: string) {
+    mkdirSync(join(this.videos, nom), { recursive: true });
+    writeFileSync(join(this.videos, nom, 'video.mkv'), 'vidéo');
+  }
+
+  /** Lance « reference ui » sur un port libre et rend l'adresse qu'elle annonce. */
+  ouvrir(): Promise<string> {
+    const programme = spawn(PROGRAMME, ['ui', '--port', '0'], {
+      env: {
+        ...process.env,
+        REFERENCES_DEPOT: this.depot,
+        REFERENCES_VIDEOS: this.videos,
+        REFERENCES_PAGE: join(RACINE, 'web', 'dist'),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    this.programme = programme;
+    return new Promise((oui, non) => {
+      let dit = '';
+      programme.stdout.on('data', (morceau) => {
+        dit += morceau;
+        if (dit.includes('\n')) oui(dit.trim());
+      });
+      programme.stderr.on('data', (morceau) => (dit += morceau));
+      programme.on('error', non);
+      programme.on('exit', () => non(new Error(`La page ne s'est pas ouverte : ${dit}`)));
+    });
+  }
+
+  fermer() {
+    this.programme?.kill();
+    rmSync(this.racine, { recursive: true, force: true });
+  }
+}
+
+export const test = base.extend<{ bibliotheque: Bibliotheque }>({
+  bibliotheque: async ({}, use) => {
+    const bibliotheque = new Bibliotheque();
+    await use(bibliotheque);
+    bibliotheque.fermer();
+  },
+});
+export { expect } from '@playwright/test';
+
+/** L'ancienne page (l'outil Node), où vivent encore les écrans pas refaits. */
+export const ANCIENNE = 'http://127.0.0.1:5199/';

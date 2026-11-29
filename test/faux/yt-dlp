@@ -2,20 +2,43 @@
 # Faux yt-dlp pour les tests : il écrit ce que le vrai écrirait, sans réseau.
 # FAUX_FILM : le film à « télécharger ». FAUX_ERREUR : échouer avec ce message. FAUX_SANS_SOUS_TITRES : ne pas écrire de sous-titres.
 # FAUX_FICHE : la fiche (info.json) à écrire à la place de celle par défaut.
+# FAUX_LISTE : ce que rend la lecture d'une chaîne (--flat-playlist), une ligne « identifiant<tab>titre » par vidéo ;
+#   chaque vidéo s'appelle alors « Tuto <identifiant> ».
+# FAUX_BLOQUE, FAUX_RETIREE : l'identifiant d'une vidéo que la plateforme bloque (429) ou qui n'existe plus.
+# FAUX_VU : un fichier où chaque appel est noté (« liste », « textes » ou « video », puis le lien).
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) modele="$2"; shift ;;
+    --flat-playlist) liste=1 ;;
+    --skip-download) textes=1 ;;
     --) lien="$2"; shift ;;
   esac
   shift
 done
+noter() { if [ -n "$FAUX_VU" ]; then echo "$1 $lien" >> "$FAUX_VU"; fi; }
+if [ -n "$liste" ]; then
+  noter liste
+  if [ -n "$FAUX_ERREUR" ]; then echo "$FAUX_ERREUR" >&2; exit 1; fi
+  printf '%s\n' "$FAUX_LISTE"; exit 0
+fi
 if [ -z "$modele" ]; then echo "2026.11.01 (faux)"; exit 0; fi # --version
 dir=$(dirname "$modele")
+id=${lien##*v=}
+if [ -n "$textes" ]; then noter textes; else noter video; fi
 if [ -n "$FAUX_ERREUR" ]; then echo "$FAUX_ERREUR" >&2; exit 1; fi
-echo "[download] Destination: $dir/video.mkv"
-cp "$FAUX_FILM" "$dir/video.mkv"
+if [ -n "$FAUX_RETIREE" ] && [ "$id" = "$FAUX_RETIREE" ]; then echo "ERROR: [youtube] $id: Video unavailable" >&2; exit 1; fi
+bloque=""
+if [ -n "$FAUX_BLOQUE" ] && [ "$id" = "$FAUX_BLOQUE" ]; then bloque=1; fi
+# Une vidéo bloquée : rien n'arrive. En textes seulement, la fiche arrive quand même et ce sont les sous-titres qui sont refusés.
+if [ -n "$bloque" ] && [ -z "$textes" ]; then echo "ERROR: [youtube] $id: HTTP Error 429: Too Many Requests" >&2; exit 1; fi
+if [ -z "$textes" ]; then
+  echo "[download] Destination: $dir/video.mkv"
+  cp "$FAUX_FILM" "$dir/video.mkv"
+fi
 if [ -n "$FAUX_FICHE" ]; then printf '%s' "$FAUX_FICHE" > "$dir/video.info.json"
+elif [ -n "$FAUX_LISTE" ]; then printf '{"id":"%s","title":"Tuto %s","uploader":"Carto","language":"en","duration":6,"webpage_url":"%s"}' "$id" "$id" "$lien" > "$dir/video.info.json"
 else printf '{"id":"abc","title":"Comment les cartes mentent","uploader":"Vox","language":"en","duration":6,"webpage_url":"%s"}' "$lien" > "$dir/video.info.json"; fi
+if [ -n "$bloque" ]; then echo "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests" >&2; exit 1; fi
 if [ -z "$FAUX_SANS_SOUS_TITRES" ]; then
   printf 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nbonjour tout le monde\n' > "$dir/video.fr.vtt"
   printf 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhello everyone\n\n00:01:01.000 --> 00:01:03.000\nmaps lie\n' > "$dir/video.en.vtt"

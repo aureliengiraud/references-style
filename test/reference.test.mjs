@@ -157,7 +157,7 @@ const LIEN = 'https://www.youtube.com/watch?v=abc';
 function banc(faux = {}) {
   const depot = ici();
   cpSync(MODELE, join(depot, 'references/_modele'), { recursive: true });
-  for (const cle of ['FAUX_ERREUR', 'FAUX_SANS_SOUS_TITRES', 'FAUX_FICHE']) delete process.env[cle];
+  for (const cle of ['FAUX_ERREUR', 'FAUX_SANS_SOUS_TITRES', 'FAUX_FICHE', 'FAUX_LISTE', 'FAUX_BLOQUE', 'FAUX_RETIREE', 'FAUX_VU']) delete process.env[cle];
   Object.assign(process.env, { FAUX_FILM: film(TROIS_PLANS) }, faux);
   return { depot, videos: join(ici(), 'references'), outils: { ytDlp: FAUX } };
 }
@@ -453,4 +453,176 @@ test("sous Windows la page s'ouvre dans sa propre fenêtre, comme une applicatio
 test("sous Windows un dossier s'ouvre dans l'Explorateur ; ailleurs rien n'est lancé", () => {
   assert.deepEqual(outil.explorateur('C:\\Users\\x\\Parallaxes\\references\\vox', 'win32'), ['explorer.exe', ['C:\\Users\\x\\Parallaxes\\references\\vox']]);
   assert.equal(outil.explorateur('/tmp/vox', 'linux'), null);
+});
+
+// Les textes seuls d'une vidéo, puis une chaîne entière par lots.
+test('la commande yt-dlp en textes seulement ne télécharge pas la vidéo', () => {
+  const args = outil.argumentsYtDlp(LIEN, '/tmp/x', 1080, { textes: true });
+  assert.ok(args.includes('--skip-download'));
+  assert.ok(!outil.argumentsYtDlp(LIEN, '/tmp/x').includes('--skip-download'));
+  assert.deepEqual(args.slice(-2), ['--', LIEN]);
+});
+
+test('ajouter en textes seulement : la fiche et le transcript, sans vidéo ni image', UNIX, async () => {
+  const b = banc();
+  const r = await outil.ajouter(LIEN, { ...b, textes: true, serie: 'Tutoriels de cartes' });
+  assert.equal(r.nom, NOM);
+  assert.ok(!existsSync(join(b.videos, NOM, 'video.mkv')));
+  assert.ok(!existsSync(join(b.videos, NOM, 'plans')));
+  assert.deepEqual(readdirSync(r.dossier).sort(), ['reference.json', 'style.md', 'transcript.md']);
+  assert.match(lire(r.dossier, 'transcript.md'), /hello everyone/);
+  assert.deepEqual([r.plans, r.images, r.lignes], [[], [], 2]);
+  assert.deepEqual(JSON.parse(lire(r.dossier, 'reference.json')), {
+    url: LIEN, plateforme: 'youtube', titre: 'Comment les cartes mentent', auteur: 'Vox', duree: 6,
+    ajoute_le: new Date().toLocaleDateString('sv'), pourquoi: '', serie: 'Tutoriels de cartes',
+  });
+});
+
+test("ajouter en textes seulement, sans sous-titres : le transcript dit quoi faire, sans chercher Whisper", UNIX, async () => {
+  const b = banc({ FAUX_SANS_SOUS_TITRES: '1' });
+  const r = await outil.ajouter(LIEN, { ...b, textes: true });
+  assert.equal(r.lignes, 0);
+  assert.match(lire(r.dossier, 'transcript.md'), /Pas encore de transcript : cette vidéo n'a pas de sous-titres\. .*ajouter https:\/\/www\.youtube\.com\/watch\?v=abc/);
+});
+
+test('ajouter le même lien après des textes seuls : la vidéo et les images arrivent, la fiche et le transcript restent', UNIX, async () => {
+  const b = banc();
+  await outil.ajouter(LIEN, { ...b, textes: true, pourquoi: 'Les cartes' });
+  writeFileSync(join(b.depot, 'references', NOM, 'transcript.md'), 'corrigé à la main');
+  const r = await outil.ajouter('https://youtu.be/abc', b); // la même vidéo, par une autre forme de lien
+  assert.equal(r.nom, NOM);
+  assert.ok(existsSync(join(b.videos, NOM, 'video.mkv')));
+  assert.deepEqual(readdirSync(b.videos), [NOM]);
+  assert.deepEqual(readdirSync(join(r.dossier, 'images')), ['000m00s.jpg', '000m02s.jpg', '000m04s.jpg']);
+  const fiche = JSON.parse(lire(r.dossier, 'reference.json'));
+  assert.deepEqual([fiche.url, fiche.pourquoi], [LIEN, 'Les cartes']);
+  assert.equal(lire(r.dossier, 'transcript.md'), 'corrigé à la main');
+  await assert.rejects(outil.ajouter(LIEN, b), /Déjà dans la bibliothèque/);
+  await assert.rejects(outil.ajouter(LIEN, { ...b, textes: true }), /Déjà dans la bibliothèque/);
+});
+
+test('ajouter après des textes seuls sans sous-titres : le transcript est refait avec la vidéo', UNIX, async () => {
+  const b = banc({ FAUX_SANS_SOUS_TITRES: '1' });
+  await outil.ajouter(LIEN, { ...b, textes: true });
+  delete process.env.FAUX_SANS_SOUS_TITRES;
+  const r = await outil.ajouter(LIEN, b);
+  assert.equal(r.lignes, 2);
+  assert.match(lire(r.dossier, 'transcript.md'), /hello everyone/);
+});
+
+test('ajouter : la même vidéo par un autre lien est refusée avant tout téléchargement', UNIX, async () => {
+  const b = banc();
+  await outil.ajouter(LIEN, b);
+  process.env.FAUX_ERREUR = 'ERROR: yt-dlp ne devait pas être relancé';
+  await assert.rejects(outil.ajouter('https://youtu.be/abc?si=xyz', b), /Déjà dans la bibliothèque : comment-les-cartes-mentent/);
+});
+
+test("une plateforme qui bloque se reconnaît ; une vidéo réservée aux membres n'est pas un blocage", () => {
+  assert.equal(outil.erreurYtDlp(1, ['ERROR: [youtube] x: HTTP Error 429: Too Many Requests']).statut, 429);
+  assert.equal(outil.erreurYtDlp(1, ["ERROR: [youtube] x: Sign in to confirm you're not a bot"]).statut, 429);
+  assert.notEqual(outil.erreurYtDlp(1, ['ERROR: [youtube] x: Video unavailable']).statut, 429);
+  const membres = outil.erreurYtDlp(1, ['ERROR: [youtube] x: Join this channel to get access to members-only content like this video']);
+  assert.match(membres.message, /réservée/);
+  assert.notEqual(membres.statut, 429);
+  assert.notEqual(outil.erreurYtDlp(1, ['ERROR: [youtube] x: Sign in to confirm your age']).statut, 429);
+});
+
+const CHAINE = 'https://www.youtube.com/@carto';
+const LISTE = ['carte000001\tHow to Fly a Camera Over a Map', 'montage0002\tEditing Tips for Beginners', 'carte000003\tGEOlayers 3: Every Button Explained'].join('\n');
+const video = (id, titre) => ({ id, titre, lien: `https://www.youtube.com/watch?v=${id}` });
+
+test("lister une chaîne : les vidéos de son onglet « Vidéos », gardées par les mots de leur titre", UNIX, async () => {
+  const vu = join(ici(), 'vu.txt');
+  const b = banc({ FAUX_LISTE: LISTE, FAUX_VU: vu });
+  assert.deepEqual(await outil.lister(CHAINE, b), [
+    video('carte000001', 'How to Fly a Camera Over a Map'), video('montage0002', 'Editing Tips for Beginners'), video('carte000003', 'GEOlayers 3: Every Button Explained'),
+  ]);
+  assert.deepEqual((await outil.lister(`${CHAINE}/`, { ...b, mots: ['MAP', 'géolayers'] })).map((v) => v.id), ['carte000001', 'carte000003']);
+  await outil.lister('https://www.youtube.com/playlist?list=PL123', b);
+  await outil.lister(`${CHAINE}/streams`, b);
+  assert.deepEqual(lire(vu).trim().split('\n'), [`liste ${CHAINE}/videos`, `liste ${CHAINE}/videos`, 'liste https://www.youtube.com/playlist?list=PL123', `liste ${CHAINE}/streams`]);
+});
+
+test("lister : un lien hors YouTube est refusé ; une chaîne vide ou illisible le dit", UNIX, async () => {
+  const b = banc({ FAUX_LISTE: LISTE });
+  await assert.rejects(outil.lister('https://exemple.fr/chaine', b), /Lien refusé/);
+  await assert.rejects(outil.lister('https://www.instagram.com/carto/', b), /Lien refusé/);
+  process.env.FAUX_LISTE = 'pas une ligne de vidéo';
+  await assert.rejects(outil.lister(CHAINE, b), /Aucune vidéo trouvée/);
+  process.env.FAUX_ERREUR = 'ERROR: [youtube:tab] @carto: HTTP Error 404: Not Found';
+  await assert.rejects(outil.lister(CHAINE, b), /introuvable/);
+});
+
+test("lot en textes seulement : les premières vidéos, puis la suite en relançant ; rien n'est refait", UNIX, async () => {
+  const vu = join(ici(), 'vu.txt');
+  const b = { ...banc({ FAUX_LISTE: LISTE, FAUX_VU: vu }), pause: 0, textes: true, serie: 'Tutoriel · explication · GEOlayers' };
+  const dit = [];
+  const inventaire = await outil.lot(CHAINE, { ...b, max: 0 });
+  assert.deepEqual([inventaire.trouvees, inventaire.ajoutees, inventaire.deja, inventaire.restent], [3, [], 0, 3]);
+
+  const un = await outil.lot(CHAINE, { ...b, max: 2, dire: (l) => dit.push(l) });
+  assert.deepEqual(un, { trouvees: 3, deja: 0, ajoutees: ['tuto-carte000001', 'tuto-montage0002'], erreurs: [], restent: 1, arret: undefined });
+  assert.deepEqual(dit, ['1/2 tuto-carte000001', '2/2 tuto-montage0002']);
+  assert.equal(JSON.parse(lire(b.depot, 'references/tuto-carte000001/reference.json')).serie, 'Tutoriel · explication · GEOlayers');
+  assert.match(lire(b.depot, 'references/tuto-carte000001/transcript.md'), /hello everyone/);
+  assert.ok(!existsSync(join(b.videos, 'tuto-carte000001', 'video.mkv')));
+
+  const deux = await outil.lot(CHAINE, { ...b, max: 2 });
+  assert.deepEqual([deux.ajoutees, deux.deja, deux.restent], [['tuto-carte000003'], 2, 0]);
+  const trois = await outil.lot(CHAINE, { ...b, max: 2 });
+  assert.deepEqual([trois.ajoutees, trois.deja, trois.restent], [[], 3, 0]);
+  assert.equal(lire(vu).trim().split('\n').filter((l) => l.startsWith('textes ')).length, 3); // une seule demande par vidéo
+  await assert.rejects(outil.lot(CHAINE, { ...b, max: -1 }), /Nombre refusé/);
+});
+
+test("lot : une vidéo retirée est notée et le lot continue ; un blocage arrête le lot, qui reprend au passage suivant", UNIX, async () => {
+  const b = { ...banc({ FAUX_LISTE: LISTE, FAUX_RETIREE: 'carte000001', FAUX_BLOQUE: 'carte000003' }), pause: 0, textes: true };
+  const dit = [];
+  const r = await outil.lot(CHAINE, { ...b, dire: (l) => dit.push(l) });
+  assert.deepEqual(r.ajoutees, ['tuto-montage0002']);
+  assert.deepEqual(r.erreurs, [{ lien: 'https://www.youtube.com/watch?v=carte000001', titre: 'How to Fly a Camera Over a Map', raison: 'Vidéo introuvable ou retirée par son auteur.' }]);
+  assert.match(r.arret, /^GEOlayers 3: Every Button Explained : La plateforme bloque.*Réessaie dans une heure/);
+  assert.equal(r.restent, 1);
+  assert.deepEqual(dit, ['1/3 en panne : How to Fly a Camera Over a Map (Vidéo introuvable ou retirée par son auteur.)', '2/3 tuto-montage0002']);
+  assert.deepEqual(readdirSync(join(b.depot, 'references')).sort(), ['_modele', 'tuto-montage0002']); // la vidéo bloquée n'a rien laissé
+  assert.deepEqual(readdirSync(b.videos), ['tuto-montage0002']);
+
+  delete process.env.FAUX_BLOQUE;
+  const suite = await outil.lot(CHAINE, b);
+  assert.deepEqual([suite.ajoutees, suite.deja, suite.erreurs.length, suite.restent, suite.arret], [['tuto-carte000003'], 1, 1, 0, undefined]);
+});
+
+test('lot en vidéos après un lot en textes : la vidéo et les images complètent les mêmes références', UNIX, async () => {
+  const b = { ...banc({ FAUX_LISTE: LISTE }), pause: 0, mots: ['map'] };
+  await outil.lot(CHAINE, { ...b, textes: true });
+  const r = await outil.lot(CHAINE, b);
+  assert.deepEqual([r.trouvees, r.ajoutees, r.deja, r.restent], [1, ['tuto-carte000001'], 0, 0]);
+  assert.ok(existsSync(join(b.videos, 'tuto-carte000001', 'video.mkv')));
+  assert.deepEqual(readdirSync(join(b.depot, 'references/tuto-carte000001/images')), ['000m00s.jpg', '000m02s.jpg', '000m04s.jpg']);
+  assert.deepEqual(readdirSync(join(b.depot, 'references')).sort(), ['_modele', 'tuto-carte000001']);
+  assert.equal((await outil.lot(CHAINE, b)).deja, 1);
+});
+
+test('commande « lot » : une ligne par vidéo prise, puis le bilan ; « liste » montre la série', UNIX, () => {
+  const b = banc({ FAUX_LISTE: LISTE });
+  const lot = (...plus) => commande(b, 'lot', CHAINE, '--textes', '--mots', 'map,geolayers', '--serie', 'Tutoriel · explication · GEOlayers', '--pause', '0', ...plus);
+  const r = lot('--max', '1');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '1/1 tuto-carte000001\n2 vidéos trouvées, 1 ajoutée, 0 déjà là, 1 reste à prendre : relance la même commande.\n');
+  assert.match(commande(b, 'liste').stdout, /tuto-carte000001\tTuto carte000001\tCarto\thttps:\/\/www\.youtube\.com\/watch\?v=carte000001\tTutoriel · explication · GEOlayers/);
+
+  process.env.FAUX_BLOQUE = 'carte000003';
+  const bloque = lot();
+  assert.equal(bloque.status, 1);
+  assert.match(bloque.stdout, /2 vidéos trouvées, 0 ajoutée, 1 déjà là, 1 reste à prendre : relance la même commande\.\nArrêt : GEOlayers 3: Every Button Explained : La plateforme bloque/);
+  delete process.env.FAUX_BLOQUE;
+  assert.equal(lot().stdout, '1/1 tuto-carte000003\n2 vidéos trouvées, 1 ajoutée, 1 déjà là, 0 reste à prendre.\n');
+});
+
+test('commande « ajouter --textes » : la référence sans la vidéo', UNIX, () => {
+  const b = banc();
+  const r = commande(b, 'ajouter', LIEN, '--textes');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Référence prête.*\n  fiche, transcript \(2 lignes\), textes seulement : la vidéo n'est pas sur ce PC/);
+  assert.ok(!existsSync(join(b.videos, NOM, 'video.mkv')));
 });

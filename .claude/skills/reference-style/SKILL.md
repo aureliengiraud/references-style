@@ -1,6 +1,6 @@
 ---
 name: reference-style
-description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés), range des images dans une collection (un artiste, Pinterest, Midjourney, une image envoyée), tient une planche de référence (les éléments d'une vidéo et leurs photos, Wikimedia Commons), écrit le texte d'une image, crée des groupes et des thèmes, cherche dans la bibliothèque. À utiliser quand Aurelien donne le lien d'une vidéo ou une image dont il aime le style, nomme un artiste, veut des photos d'un lieu ou d'un objet pour une vidéo, ou demande de s'inspirer d'une référence.
+description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés) ou les vidéos d'une chaîne YouTube par lots (textes seuls ou vidéos), range des images dans une collection (un artiste, Pinterest, Midjourney, une image envoyée), tient une planche de référence (les éléments d'une vidéo et leurs photos, Wikimedia Commons), écrit le texte d'une image, crée des groupes et des thèmes, cherche dans la bibliothèque. À utiliser quand Aurelien donne le lien d'une vidéo ou une image dont il aime le style, nomme un artiste, veut des photos d'un lieu ou d'un objet pour une vidéo, ou demande de s'inspirer d'une référence.
 ---
 
 # Références de style
@@ -13,6 +13,18 @@ Tout passe par une commande, lancée à la racine de ce dépôt. Elle ne demande
 
 Elle récupère la vidéo (yt-dlp), écrit la fiche et le transcript, découpe une image par plan (ffmpeg) et en garde dix.
 La dernière ligne donne le dossier de la référence. En cas de panne, elle dit le geste à faire : le répéter à Aurelien tel quel.
+
+## Les textes seulement, une chaîne par lots
+
+    node outil/reference.mjs ajouter "<lien>" --textes
+    node outil/reference.mjs lot "<lien d'une chaîne ou d'une liste de lecture YouTube>" [--mots map,geolayers] [--textes] [--max 20] [--serie "<nom de la série>"]
+
+- `--textes` : la fiche et le transcript, sans la vidéo ni ses images. Redonner le lien sans `--textes` fait venir la vidéo.
+- `lot` rend une ligne par vidéo prise, puis un bilan : trouvées, ajoutées, déjà là, restent à prendre. Ce qui est déjà là
+  n'est pas refait : relancer la même commande reprend la suite. `--max 0` compte sans rien prendre.
+- Un lot ne se lance que sur le mot d'Aurelien, qui dit ce qu'il prend (les textes ou les vidéos, quelle chaîne, quels mots).
+- La ligne « Arrêt » veut dire que la plateforme bloque : s'arrêter, le lui dire, ne pas relancer tout seul et ne
+  rien essayer d'autre (ni autre outil, ni cookies, ni session de navigateur).
 
 ## Lire une référence
 
@@ -90,6 +102,7 @@ pas une collection de style. Une ligne ou quelques lignes par commande :
 - Lire `style.md` d'abord. N'ouvrir les images et le transcript que si la fiche est encore le modèle, ou s'il faut un détail qu'elle ne donne pas : regarder dix images coûte bien plus cher que lire la fiche.
 - Plusieurs images à décrire ou plusieurs groupes : un seul programme qui importe `decrire`, `grouper`, `bibliotheque`
   depuis `./outil/reference.mjs`, boucle, et ne rend qu'un compte (tant d'images décrites, tant de groupes).
+- Toute une chaîne : la commande `lot`, pas une boucle écrite à la main.
 - Plusieurs liens : les traiter dans un seul programme qui boucle sur la commande et ne rend qu'un résumé (nom, nombre de lignes, nombre d'images, pannes), au lieu de lire la sortie de chaque appel. Les fonctions s'importent aussi : `import { ajouter, references } from './outil/reference.mjs'`.
 - Un ajout peut dépasser dix minutes (longue vidéo, transcription Whisper) : le lancer en arrière-plan plutôt que d'attendre.
 

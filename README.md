@@ -40,6 +40,29 @@ Ce que fait `ajouter` :
 
 Reste à faire à la main ou par une IA : remplir `style.md`, puis commit et push.
 
+### Les textes seulement, et une chaîne entière par lots
+
+Pour un tutoriel, le texte suffit souvent. `--textes` écrit la fiche et le transcript sans télécharger la vidéo ;
+redonner le même lien sans `--textes` fait venir la vidéo et ses images, sans toucher à la fiche ni à un transcript
+déjà écrit :
+
+    node outil/reference.mjs ajouter "https://www.youtube.com/watch?v=..." --textes
+
+`lot` prend les vidéos d'une chaîne YouTube (son onglet « Vidéos », sans les Shorts) ou d'une liste de lecture :
+
+    node outil/reference.mjs lot "https://www.youtube.com/@chaine" --mots map,geolayers --textes --serie "Tutoriels de cartes"
+
+- `--mots` ne garde que les titres qui contiennent un de ces mots ; `--max 0` compte sans rien prendre.
+- Un passage prend vingt vidéos au plus (`--max`), avec dix secondes entre deux (`--pause`). Ce qui est déjà là n'est
+  pas refait : relancer la même commande reprend la suite. Sans `--textes`, les références qui n'avaient que leurs
+  textes reçoivent leur vidéo.
+- `--serie` range ces vidéos ensemble : le mot est écrit dans chaque fiche, et `liste` le montre.
+- Une vidéo en panne (retirée, réservée aux membres) est notée et le lot continue. Si la plateforme bloque, le lot
+  s'arrête : on relance plus tard, à la main, jamais en boucle.
+
+Une plateforme n'autorise pas forcément qu'on télécharge ses vidéos : c'est à toi de décider ce que tu prends. L'usage
+reste privé, on s'inspire, on ne republie rien.
+
 ## La bibliothèque : images, textes, groupes
 
 Dans la page : **Bibliothèque** (chercher, filtrer, choisir des images, les regrouper), **Groupes** (rangés par

@@ -56,10 +56,10 @@ export function slug(texte) {
   return s || 'reference';
 }
 
-/** La ligne de commande yt-dlp : une seule vidéo, en MKV, ses sous-titres et sa fiche ; la configuration du PC est ignorée. */
-export function argumentsYtDlp(lien, dir, hauteurMax = 1080) {
+/** La ligne de commande yt-dlp : une seule vidéo, en MKV, ses sous-titres et sa fiche ; la configuration du PC est ignorée. « textes » : sans la vidéo. */
+export function argumentsYtDlp(lien, dir, hauteurMax = 1080, { textes = false } = {}) {
   return [
-    '--ignore-config', '--no-playlist', '--no-progress',
+    '--ignore-config', '--no-playlist', '--no-progress', ...(textes ? ['--skip-download'] : []),
     '--ignore-errors', // des sous-titres refusés ne font pas perdre la vidéo ; la réussite se juge au fichier
     '-S', `res:${hauteurMax}`, '--merge-output-format', 'mkv', '--remux-video', 'mkv',
     '--write-subs', '--write-auto-subs', '--sub-langs', 'fr.*,en.*', '--sub-format', 'vtt',
@@ -77,9 +77,12 @@ export function erreurYtDlp(code, lignes) {
     return new Souci("yt-dlp n'a pas trouvé ffmpeg pour assembler la vidéo.", 'Installe-le : winget install Gyan.FFmpeg, puis rouvre le terminal.');
   if (dit(/Private video|video is private/i))
     return new Souci('La vidéo est privée : seuls son auteur et ses invités peuvent la lire.', 'Choisis une autre vidéo.');
+  // Avant le blocage : une vidéo réservée le restera, réessayer plus tard n'y change rien.
+  if (dit(/members-only|Join this channel|confirm your age|age-restricted/i))
+    return new Souci('La vidéo est réservée aux membres de la chaîne ou à un public connecté.', 'Choisis une autre vidéo.');
   if (dit(/Sign in to confirm|HTTP Error 429|Too Many Requests|rate-limit|login required|HTTP Error 403/i))
     return new Souci('La plateforme bloque le téléchargement : elle demande une connexion ou limite les robots.',
-      "Réessaie dans une heure. En attendant, l'extension « Transcript YouTube en un clic » copie le transcript sans rien télécharger.");
+      "Réessaie dans une heure. En attendant, l'extension « Transcript YouTube en un clic » copie le transcript sans rien télécharger.", 429); // 429 : c'est ce qui arrête un lot
   if (dit(/Video unavailable|has been removed|does not exist|HTTP Error 404/i))
     return new Souci('Vidéo introuvable ou retirée par son auteur.', 'Vérifie le lien dans le navigateur.');
   const derniere = lignes.findLast((l) => l.startsWith('ERROR')) ?? lignes.at(-1) ?? 'aucun message';
@@ -185,18 +188,20 @@ export function references(depot = DEPOT) {
     .map((d) => ({ ...lireJson(join(dir, d.name, 'reference.json')), nom: d.name }));
 }
 
-/** Récupère la vidéo dans dir avec yt-dlp (ses sous-titres et sa fiche arrivent à côté) ; rend son chemin et de quoi remplir la fiche. */
-export async function telecharger(lien, dir, { ytDlp = YT_DLP, ffmpeg = FFMPEG, dire = () => {} } = {}) {
-  const { code, sortie } = await lancer(ytDlp, argumentsYtDlp(lien, dir), {
+/** Récupère la vidéo dans dir avec yt-dlp (ses sous-titres et sa fiche arrivent à côté) ; rend son chemin et de quoi remplir la fiche. « textes » : les sous-titres et la fiche, sans la vidéo. */
+export async function telecharger(lien, dir, { ytDlp = YT_DLP, ffmpeg = FFMPEG, dire = () => {}, textes = false } = {}) {
+  const { code, sortie } = await lancer(ytDlp, argumentsYtDlp(lien, dir, 1080, { textes }), {
     quoi: 'yt-dlp', surLigne: (l) => { if (/^(WARNING|ERROR)|^\[(download|Merger|VideoRemuxer)\]/.test(l)) dire(l); },
   });
   const video = join(dir, 'video.mkv');
-  if (!existsSync(video)) throw erreurYtDlp(code, sortie.split(/\r?\n/).filter((l) => l.trim()).slice(-30));
+  // En textes seulement, la plateforme laisse parfois passer la fiche et refuse les sous-titres : c'est un blocage, pas une vidéo muette.
+  const refuses = textes && !sousTitres(dir) && /HTTP Error 429|Too Many Requests/i.test(sortie);
+  if (!existsSync(textes ? join(dir, 'video.info.json') : video) || refuses) throw erreurYtDlp(code, sortie.split(/\r?\n/).filter((l) => l.trim()).slice(-30));
   const fiche = lireJson(join(dir, 'video.info.json')) ?? {};
   // Instagram ne donne pas de titre (« Video by compte ») : le début de la légende en tient lieu.
   const legende = String(fiche.description ?? '').split('\n').map((l) => l.trim()).find(Boolean);
   const titre = /^Video by /.test(fiche.title ?? '') && legende ? legende.slice(0, 80) : fiche.title ?? '';
-  return { video, titre, auteur: fiche.uploader ?? fiche.channel ?? '', duree: Math.round(fiche.duration ?? await duree(video, ffmpeg)) };
+  return { video, titre, auteur: fiche.uploader ?? fiche.channel ?? '', duree: Math.round(fiche.duration ?? (textes ? 0 : await duree(video, ffmpeg))) };
 }
 
 /** La durée d'une vidéo en secondes, lue par ffmpeg quand la plateforme ne la donne pas ; 0 s'il ne la dit pas non plus. */
@@ -210,7 +215,7 @@ async function duree(video, ffmpeg) {
 function sousTitres(dir) {
   const langue = lireJson(join(dir, 'video.info.json'))?.language;
   const rang = (f) => (langue && f.startsWith(`video.${langue}`) ? 0 : f.includes('-orig') ? 1 : f.startsWith('video.fr') ? 2 : f.startsWith('video.en') ? 3 : 4);
-  const choix = readdirSync(dir).filter((f) => /^video\..+\.vtt$/.test(f)).sort((a, b) => rang(a) - rang(b) || a.length - b.length)[0];
+  const choix = (existsSync(dir) ? readdirSync(dir) : []).filter((f) => /^video\..+\.vtt$/.test(f)).sort((a, b) => rang(a) - rang(b) || a.length - b.length)[0];
   return choix && join(dir, choix);
 }
 
@@ -299,12 +304,51 @@ async function renommer(de, vers) {
   }
 }
 
-/** Le parcours complet : un lien devient une référence (vidéo sur le PC ; fiche, transcript et images dans le dépôt). */
-export async function ajouter(lien, { nom, pourquoi = '', depot = DEPOT, videos = VIDEOS, outils = {}, dire = () => {} } = {}) {
+/** L'identifiant d'une vidéo YouTube, quelle que soit la forme de son lien ; rien pour un autre lien. */
+function idYoutube(lien) {
+  const u = URL.parse(String(lien ?? ''));
+  if (!u || !YOUTUBE.includes(u.hostname)) return undefined;
+  return (u.hostname === 'youtu.be' ? u.pathname.slice(1) : u.searchParams.get('v') ?? u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]) || undefined;
+}
+const memeVideo = (a, b) => a === b || (idYoutube(a) !== undefined && idYoutube(a) === idYoutube(b));
+
+/** Le transcript qui dit pourquoi il manque et quoi faire. */
+function pasEncore(ref, message, geste, dire) {
+  ecrireTranscript(ref, `Pas encore de transcript : ${message} ${geste}`);
+  dire(`Pas encore de transcript : ${message} ${geste}`);
+  return 0;
+}
+
+/** Écrit le transcript. Une transcription impossible n'annule pas la référence : le transcript dit quoi faire, « transcrire » le refait. */
+function transcritOuDit(nom, ref, ou) {
+  return transcrit(nom, ou).catch((e) => {
+    if (!(e instanceof Souci)) throw e;
+    return pasEncore(ref, e.message, e.geste, ou.dire);
+  });
+}
+
+/** Fait venir la vidéo d'une référence qui n'avait que ses textes, puis découpe ses images. La fiche reste, un transcript déjà écrit aussi. */
+async function completer(r, { depot, videos, outils, dire }) {
+  const ref = join(depot, 'references', r.nom), dir = join(videos, r.nom);
+  mkdirSync(dir, { recursive: true });
+  dire('Je récupère la vidéo (yt-dlp)…');
+  await telecharger(r.url, dir, { ytDlp: outils.ytDlp, ffmpeg: outils.ffmpeg, dire });
+  const manque = !existsSync(join(ref, 'transcript.md')) || /Pas encore de transcript/.test(readFileSync(join(ref, 'transcript.md'), 'utf8'));
+  const lignes = manque ? await transcritOuDit(r.nom, ref, { depot, videos, outils, dire }) : undefined;
+  const { plans, images } = await decoupe(r.nom, { depot, videos, outils, dire });
+  return { nom: r.nom, titre: r.titre, video: join(dir, 'video.mkv'), dossier: ref, plans, images, lignes };
+}
+
+/**
+ * Le parcours complet : un lien devient une référence (vidéo sur le PC ; fiche, transcript et images dans le dépôt).
+ * « textes » : la fiche et le transcript seulement, sans la vidéo ni ses images ; redonner le lien sans « textes » fait venir la vidéo.
+ */
+export async function ajouter(lien, { nom, pourquoi = '', serie = '', textes = false, depot = DEPOT, videos = VIDEOS, outils = {}, dire = () => {} } = {}) {
   lien = String(lien ?? '').trim();
   const site = plateforme(lien);
-  const deja = references(depot).find((r) => r.url === lien);
-  if (deja) throw new Souci(`Déjà dans la bibliothèque : ${deja.nom}`, 'Pour refaire ses images : la commande « decouper ».');
+  const deja = references(depot).find((r) => r.url && memeVideo(r.url, lien));
+  if (deja && (textes || existsSync(join(videos, deja.nom, 'video.mkv')))) throw new Souci(`Déjà dans la bibliothèque : ${deja.nom}`, 'Pour refaire ses images : la commande « decouper ».');
+  if (deja) return completer(deja, { depot, videos, outils, dire });
   const pris = (n) => existsSync(join(depot, 'references', n)) || existsSync(join(videos, n));
   if (nom && pris(slug(nom))) throw new Souci(`Une référence porte déjà ce nom : ${slug(nom)}`, 'Donne un autre nom.');
 
@@ -313,8 +357,8 @@ export async function ajouter(lien, { nom, pourquoi = '', depot = DEPOT, videos 
   const provisoire = mkdtempSync(join(videos, '.en-cours-'));
   let t;
   try {
-    dire('Je récupère la vidéo (yt-dlp)…');
-    t = await telecharger(lien, provisoire, { ytDlp: outils.ytDlp, ffmpeg: outils.ffmpeg, dire });
+    dire(textes ? 'Je récupère les textes de la vidéo (yt-dlp)…' : 'Je récupère la vidéo (yt-dlp)…');
+    t = await telecharger(lien, provisoire, { ytDlp: outils.ytDlp, ffmpeg: outils.ffmpeg, dire, textes });
     nom = slug(nom || t.titre);
     for (let i = 2; pris(nom); i++) nom = `${slug(t.titre)}-${i}`;
     await renommer(provisoire, join(videos, nom));
@@ -326,23 +370,70 @@ export async function ajouter(lien, { nom, pourquoi = '', depot = DEPOT, videos 
   const titre = t.titre || nom;
   const ref = join(depot, 'references', nom);
   mkdirSync(ref, { recursive: true });
-  const fiche = { url: lien, plateforme: site, titre, auteur: t.auteur, duree: t.duree, ajoute_le: new Date().toLocaleDateString('sv'), pourquoi };
+  serie = String(serie ?? '').trim().slice(0, 80); // la série : ce qui range ensemble les vidéos d'une même chaîne
+  const fiche = { url: lien, plateforme: site, titre, auteur: t.auteur, duree: t.duree, ajoute_le: new Date().toLocaleDateString('sv'), pourquoi, ...(serie && { serie }) };
   writeFileSync(join(ref, 'reference.json'), `${JSON.stringify(fiche, null, 2)}\n`);
   const modele = join(depot, 'references', '_modele', 'style.md');
   if (existsSync(modele)) writeFileSync(join(ref, 'style.md'), readFileSync(modele, 'utf8').replace('Titre de la vidéo', titre));
 
   dire(`Fiche écrite : references/${nom}`);
 
-  // Une transcription impossible n'annule pas la référence : le transcript dit quoi faire, « transcrire » le refait.
-  const lignes = await transcrit(nom, { depot, videos, outils, dire }).catch((e) => {
-    if (!(e instanceof Souci)) throw e;
-    ecrireTranscript(ref, `Pas encore de transcript : ${e.message} ${e.geste}`);
-    dire(`Pas encore de transcript : ${e.message} ${e.geste}`);
-    return 0;
-  });
+  // Sans la vidéo, il n'y a pas d'audio à écouter : seuls les sous-titres peuvent donner le texte.
+  const lignes = textes && !sousTitres(join(videos, nom))
+    ? pasEncore(ref, "cette vidéo n'a pas de sous-titres.", `Pour transcrire son audio, fais venir la vidéo : ajouter ${lien}`, dire)
+    : await transcritOuDit(nom, ref, { depot, videos, outils, dire });
+  if (textes) return { nom, titre, video: null, dossier: ref, plans: [], images: [], lignes };
 
   const { plans, images } = await decoupe(nom, { depot, videos, outils, dire });
   return { nom, titre, video: join(videos, nom, 'video.mkv'), dossier: ref, plans, images, lignes };
+}
+
+const CHAINE = /^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)\/?$/;
+
+/** Les vidéos d'une chaîne ou d'une liste de lecture YouTube, sans rien télécharger. « mots » ne garde que les titres qui en contiennent un. */
+export async function lister(source, { mots = [], outils = {} } = {}) {
+  source = String(source ?? '').trim();
+  if (plateforme(source) !== 'youtube') throw new Souci(`Lien refusé : ${source}`, "Donne le lien d'une chaîne ou d'une liste de lecture YouTube.");
+  const u = new URL(source);
+  if (CHAINE.test(u.pathname)) u.pathname = `${u.pathname.replace(/\/$/, '')}/videos`; // l'onglet « Vidéos » : sans les Shorts ni les directs
+  const { code, sortie, stdout } = await lancer(outils.ytDlp ?? YT_DLP,
+    ['--ignore-config', '--flat-playlist', '--no-warnings', '--encoding', 'utf-8', '--print', '%(id)s\t%(title)s', '--', u.href], { quoi: 'yt-dlp' });
+  const videos = stdout.split(/\r?\n/).map((l) => l.match(/^([\w-]{11})\t(.*)$/)).filter(Boolean)
+    .map(([, id, titre]) => ({ id, titre, lien: `https://www.youtube.com/watch?v=${id}` }));
+  if (!videos.length && code !== 0) throw erreurYtDlp(code, sortie.split(/\r?\n/).filter((l) => l.trim()).slice(-30));
+  if (!videos.length) throw new Souci('Aucune vidéo trouvée à cette adresse.', 'Vérifie le lien de la chaîne dans le navigateur.');
+  const cherches = [mots ?? []].flat().map(sansAccent).filter(Boolean);
+  return cherches.length ? videos.filter((v) => cherches.some((m) => sansAccent(v.titre).includes(m))) : videos;
+}
+
+/**
+ * Une chaîne (ou une liste de lecture) par lots : au plus « max » vidéos par passage, et ce qui est déjà là n'est pas refait,
+ * donc relancer la même commande reprend où le lot s'est arrêté. Une vidéo en panne est notée et le lot continue.
+ * Une plateforme qui bloque arrête le lot : on n'insiste pas, on revient plus tard.
+ */
+export async function lot(source, { mots, max = 20, textes = false, serie = '', pause = 10, depot = DEPOT, videos = VIDEOS, outils = {}, dire = () => {} } = {}) {
+  if (!Number.isInteger(max) || max < 0) throw new Souci(`Nombre refusé : ${max}`, 'Donne le nombre de vidéos à prendre dans ce passage, par exemple 20 ; 0 compte sans rien prendre.');
+  const trouvees = await lister(source, { mots, outils });
+  const la = references(depot).filter((r) => r.url);
+  // Faite : la référence existe, avec sa vidéo sur le PC quand c'est la vidéo qu'on demande.
+  const faite = (v) => la.some((r) => memeVideo(r.url, v.lien) && (textes || existsSync(join(videos, r.nom, 'video.mkv'))));
+  const aFaire = trouvees.filter((v) => !faite(v)), passage = aFaire.slice(0, max);
+  const ajoutees = [], erreurs = [];
+  let arret;
+  for (const [i, v] of passage.entries()) {
+    if (i && pause > 0) await new Promise((ok) => setTimeout(ok, pause * 1000)); // on laisse souffler la plateforme entre deux vidéos
+    try {
+      ajoutees.push((await ajouter(v.lien, { serie, textes, depot, videos, outils })).nom);
+      dire(`${i + 1}/${passage.length} ${ajoutees.at(-1)}`);
+    } catch (e) {
+      if (!(e instanceof Souci)) throw e;
+      // ponytail: une vidéo que la plateforme bloque à chaque fois arrête chaque passage au même endroit ; ajouter « --sauter » si ça arrive.
+      if (e.statut === 429) { arret = `${v.titre} : ${e.message} ${e.geste}`; break; }
+      erreurs.push({ lien: v.lien, titre: v.titre, raison: e.message });
+      dire(`${i + 1}/${passage.length} en panne : ${v.titre} (${e.message})`);
+    }
+  }
+  return { trouvees: trouvees.length, deja: trouvees.length - aFaire.length, ajoutees, erreurs, restent: aFaire.length - ajoutees.length - erreurs.length, arret };
 }
 
 /** Ajoute aux plans l'image de la seconde t (celle que le lecteur montre) ; rend son nom. */
@@ -1027,8 +1118,13 @@ function ouvrirAdresse(adresse) { return detacher(navigateur(adresse)); }
 
 const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devient une fiche, un transcript et des images.
 
-  node outil/reference.mjs ajouter <lien> [--nom vox-cartes] [--pourquoi "ce que j'aime"]
+  node outil/reference.mjs ajouter <lien> [--nom vox-cartes] [--pourquoi "ce que j'aime"] [--textes]
       récupère la vidéo (elle reste sur le PC), écrit la fiche et le transcript, découpe une image par plan
+      --textes : la fiche et le transcript seulement ; redonner le lien sans --textes fait venir la vidéo et ses images
+  node outil/reference.mjs lot <lien d'une chaîne ou d'une liste de lecture YouTube> [--mots map,geolayers] [--textes] [--max 20] [--serie "Tutoriels de cartes"] [--pause 10]
+      ajoute les vidéos d'une chaîne par passages de 20 au plus ; ce qui est déjà là n'est pas refait : relancer reprend la suite
+      --mots : seulement les titres qui contiennent un de ces mots ; --max 0 : compte sans rien prendre ; --pause : secondes entre deux vidéos
+      si la plateforme bloque, le lot s'arrête : relance plus tard, pas en boucle
   node outil/reference.mjs decouper <nom> [--seuil 0.3]
       refait les images ; un seuil plus bas donne plus d'images, plus haut en donne moins
   node outil/reference.mjs transcrire <nom>
@@ -1076,15 +1172,23 @@ async function main() {
   const { values, positionals: [commande, ...cibles] } = parseArgs({
     allowPositionals: true,
     options: { nom: texte, pourquoi: texte, seuil: texte, port: texte, source: texte, auteur: texte, sujet: texte, composition: texte, style: texte, art: texte,
-      categorie: texte, pour: texte, texte, lien: texte, relu: oui, remplacer: oui, element: texte, prendre: texte, retirer: texte },
+      categorie: texte, pour: texte, texte, lien: texte, relu: oui, remplacer: oui, element: texte, prendre: texte, retirer: texte,
+      textes: oui, serie: texte, mots: texte, max: texte, pause: texte },
   });
   const [cible, ...autres] = cibles;
   const dire = (l) => console.log(l);
   const liste = (v) => v?.split(',').map((x) => x.trim()).filter(Boolean);
   const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
   if (commande === 'ajouter') {
-    const r = await ajouter(cible, { nom: values.nom, pourquoi: values.pourquoi, dire });
-    dire(`\nRéférence prête : ${r.dossier}\n  fiche, transcript (${r.lignes} lignes), ${r.images.length} images gardées sur ${r.plans.length} découpées\n  vidéo : ${r.video}`);
+    const r = await ajouter(cible, { nom: values.nom, pourquoi: values.pourquoi, serie: values.serie, textes: values.textes, dire });
+    const transcrit = r.lignes === undefined ? 'transcript gardé' : `transcript (${r.lignes} lignes)`;
+    dire(`\nRéférence prête : ${r.dossier}\n  fiche, ${transcrit}, ${r.video ? `${r.images.length} images gardées sur ${r.plans.length} découpées\n  vidéo : ${r.video}` : "textes seulement : la vidéo n'est pas sur ce PC"}`);
+  } else if (commande === 'lot') {
+    const s = (n) => (n > 1 ? 's' : '');
+    const r = await lot(cible, { mots: liste(values.mots), max: Number(values.max ?? 20), textes: values.textes, serie: values.serie, pause: Number(values.pause ?? 10), dire });
+    dire(`${r.trouvees} vidéo${s(r.trouvees)} trouvée${s(r.trouvees)}, ${r.ajoutees.length} ajoutée${s(r.ajoutees.length)}, ${r.deja} déjà là, `
+      + `${r.restent} reste${r.restent > 1 ? 'nt' : ''} à prendre${r.restent ? ' : relance la même commande.' : '.'}`);
+    if (r.arret) { dire(`Arrêt : ${r.arret}`); process.exitCode = 1; }
   } else if (commande === 'decouper') {
     await decoupe(cible, { seuil: values.seuil === undefined ? undefined : Number(values.seuil), dire });
   } else if (commande === 'transcrire') {
@@ -1140,7 +1244,7 @@ async function main() {
     const lignes = [...(commande === 'groupes' ? [] : r.images.map((i) => `image\t${i.id}\t${i.sujet}`)), ...r.groupes.map((g) => `groupe\t${g.nom}\t${g.titre}\t${pluriel(g.images.length, 'image')}`)];
     dire(lignes.join('\n') || 'Rien trouvé.');
   } else if (commande === 'liste') {
-    for (const r of references()) dire(`${r.nom}\t${r.titre ?? ''}\t${r.auteur ?? ''}\t${r.url ?? ''}`);
+    for (const r of references()) dire(`${r.nom}\t${r.titre ?? ''}\t${r.auteur ?? ''}\t${r.url ?? ''}${r.serie ? `\t${r.serie}` : ''}`);
   } else if (commande === 'etat') {
     const lignes = await etat();
     for (const l of lignes) dire(`${l.ok ? 'ok    ' : 'manque'}  ${l.quoi} : ${l.ok ? l.detail : `manque, ${l.geste}`}`);

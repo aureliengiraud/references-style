@@ -1,13 +1,87 @@
 //! Le banc d'essai : une bibliothèque jetable, la commande Rust et l'outil Node lancés dessus.
 #![allow(dead_code)]
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub struct Banc {
     pub depot: PathBuf,
     pub videos: PathBuf,
+    /// Le dossier de la page construite (ce que « npm run build » range dans web/dist).
+    pub page: PathBuf,
+}
+
+/// La page de la commande, lancée pour de vrai sur un port libre. Elle s'arrête avec le test.
+pub struct Page {
+    serveur: Child,
+    pub port: u16,
+}
+
+pub struct Reponse {
+    pub statut: u16,
+    pub entetes: Vec<(String, String)>,
+    pub corps: Vec<u8>,
+}
+
+impl Reponse {
+    pub fn entete(&self, nom: &str) -> &str {
+        self.entetes.iter().find(|(n, _)| n == nom).map(|(_, v)| v.as_str()).unwrap_or("")
+    }
+
+    pub fn texte(&self) -> String {
+        String::from_utf8(self.corps.clone()).unwrap()
+    }
+
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::from_slice(&self.corps).unwrap_or_else(|e| panic!("{e} : {}", String::from_utf8_lossy(&self.corps)))
+    }
+}
+
+impl Page {
+    /// Une demande HTTP écrite à la main, pour pouvoir envoyer ce qu'un navigateur honnête n'enverrait pas.
+    /// Sans en-tête « Host » donné, c'est celui de la page.
+    pub fn demander(&self, methode: &str, chemin: &str, entetes: &[(&str, &str)], corps: &[u8]) -> Reponse {
+        let mut demande = format!("{methode} {chemin} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n", corps.len());
+        if !entetes.iter().any(|(nom, _)| nom.eq_ignore_ascii_case("host")) {
+            demande += &format!("Host: 127.0.0.1:{}\r\n", self.port);
+        }
+        for (nom, valeur) in entetes {
+            demande += &format!("{nom}: {valeur}\r\n");
+        }
+        let mut fil = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        fil.write_all(demande.as_bytes()).unwrap();
+        fil.write_all(b"\r\n").unwrap();
+        // Un refus peut fermer le fil avant d'avoir tout lu : ce qui compte est la réponse.
+        let _ = fil.write_all(corps);
+        let mut tout = Vec::new();
+        let _ = fil.read_to_end(&mut tout);
+        let coupe = tout.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or_else(|| panic!("pas de réponse HTTP : {}", String::from_utf8_lossy(&tout)));
+        let tete = String::from_utf8_lossy(&tout[..coupe]).to_string();
+        let mut lignes = tete.lines();
+        let statut = lignes.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+        let entetes = lignes.filter_map(|l| l.split_once(':')).map(|(n, v)| (n.trim().to_lowercase(), v.trim().to_string())).collect();
+        Reponse { statut, entetes, corps: tout[coupe + 4..].to_vec() }
+    }
+
+    pub fn lire(&self, chemin: &str) -> Reponse {
+        self.demander("GET", chemin, &[], b"")
+    }
+
+    /// Ce que la page envoie pour une commande : du JSON, depuis sa propre adresse.
+    pub fn appeler(&self, commande: &str, arguments: serde_json::Value) -> Reponse {
+        let origine = format!("http://127.0.0.1:{}", self.port);
+        self.demander("POST", &format!("/api/{commande}"), &[("Content-Type", "application/json"), ("Origin", &origine)], arguments.to_string().as_bytes())
+    }
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        let _ = self.serveur.kill();
+        let _ = self.serveur.wait();
+    }
 }
 
 pub struct Rendu {
@@ -30,10 +104,28 @@ impl Banc {
     pub fn vide() -> Banc {
         let racine = std::env::temp_dir().join(format!("reference-banc-{}-{}", std::process::id(), NUMERO.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&racine);
-        let b = Banc { depot: racine.join("depot"), videos: racine.join("videos") };
+        let b = Banc { depot: racine.join("depot"), videos: racine.join("videos"), page: racine.join("page") };
         fs::create_dir_all(&b.depot).unwrap();
         fs::create_dir_all(&b.videos).unwrap();
         b
+    }
+
+    /// Un fichier de la page construite.
+    pub fn ecrire_page(&self, chemin: &str, contenu: &str) {
+        fs::create_dir_all(&self.page).unwrap();
+        fs::write(self.page.join(chemin), contenu).unwrap();
+    }
+
+    /// Lance « reference ui » sur ce dépôt et attend qu'elle dise son adresse.
+    pub fn page(&self) -> Page {
+        let mut serveur = self.avec_les_lieux(Command::new(env!("CARGO_BIN_EXE_reference")).args(["ui", "--port", "0"]))
+            .stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
+        let mut ligne = String::new();
+        BufReader::new(serveur.stdout.take().unwrap()).read_line(&mut ligne).unwrap();
+        let port = ligne.trim().strip_prefix("http://127.0.0.1:").and_then(|p| p.parse().ok());
+        let page = Page { serveur, port: port.unwrap_or(0) };
+        assert!(port.is_some(), "la page n'a pas dit son adresse, mais : {ligne}");
+        page
     }
 
     pub fn fiche(&self, nom: &str, json: &str) {
@@ -71,10 +163,7 @@ impl Banc {
     }
 
     pub fn mcp_brut(&self, lignes: &[String]) -> Vec<serde_json::Value> {
-        use std::io::Write;
-        use std::process::Stdio;
-        let mut serveur = Command::new(env!("CARGO_BIN_EXE_reference")).arg("mcp")
-            .env("REFERENCES_DEPOT", &self.depot).env("REFERENCES_VIDEOS", &self.videos)
+        let mut serveur = self.avec_les_lieux(Command::new(env!("CARGO_BIN_EXE_reference")).arg("mcp"))
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let mut entree = serveur.stdin.take().unwrap();
         for ligne in lignes {
@@ -86,8 +175,12 @@ impl Banc {
         String::from_utf8(r.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e} : {l}"))).collect()
     }
 
+    fn avec_les_lieux<'a>(&self, commande: &'a mut Command) -> &'a mut Command {
+        commande.env("REFERENCES_DEPOT", &self.depot).env("REFERENCES_VIDEOS", &self.videos).env("REFERENCES_PAGE", &self.page)
+    }
+
     fn lancer(&self, commande: &mut Command) -> Rendu {
-        let r = commande.env("REFERENCES_DEPOT", &self.depot).env("REFERENCES_VIDEOS", &self.videos).output().unwrap();
+        let r = self.avec_les_lieux(commande).output().unwrap();
         Rendu { reussie: r.status.success(), sortie: String::from_utf8(r.stdout).unwrap(), erreur: String::from_utf8(r.stderr).unwrap() }
     }
 }

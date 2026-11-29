@@ -3,6 +3,7 @@
 //! et met sa réponse en phrases.
 
 mod mcp;
+mod page;
 
 use coeur::{Commande, Lieux, Rendu, Souci, appeler, catalogue, commande};
 use serde_json::{Map, Value, json};
@@ -23,6 +24,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Les images par provenance : Pinterest, autres vidéos, mon parcours. Avec --source : leurs noms, un par ligne.
   reference provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
       Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : tes propres photos.
+
+  reference ui [--port 5200]
+      La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
 
   Pour une IA qui écrit un petit programme :
   --json, sur chaque commande : la réponse en JSON, toujours de la même forme.
@@ -139,6 +143,14 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<()> {
     if nom == "mcp" {
         mcp::servir(lieux, std::io::stdin().lock(), std::io::stdout().lock());
         return Ok(());
+    }
+    if nom == "ui" {
+        let port = match &args[1..] {
+            [] => page::PORT,
+            [option, port] if option == "--port" => port.parse().map_err(|_| Souci::new(format!("Ce port n'est pas un nombre : {port}"), ""))?,
+            _ => return Err(Souci::new("« ui » ne prend que --port <numéro>.", "")),
+        };
+        return page::servir(lieux, port);
     }
     let Some(c) = catalogue().into_iter().find(|c| c.nom == nom) else {
         println!("{MODE_D_EMPLOI}");

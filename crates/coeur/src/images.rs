@@ -5,7 +5,7 @@
 use crate::{Fiche, Ou, Rendu, Souci, ecrire_fiche, illisible, references, selection, slug};
 use serde_json::{Map, Value};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Les provenances qu'on peut donner à une image importée. « video » ne se donne pas : c'est une image de la vidéo.
 pub const SOURCES: [&str; 5] = ["pinterest", "midjourney", "web", "fichier", "moi"];
@@ -53,8 +53,15 @@ pub(crate) fn fichiers_images(depot: &Path, nom: &str) -> Vec<String> {
 
 /// « nom-de-la-reference/image.jpg » désigne-t-il une image gardée dans le dépôt ?
 pub(crate) fn image_du_depot(depot: &Path, id: &str) -> bool {
-    id.split_once('/').is_some_and(|(reference, image)| slug(reference) == reference && nom_d_image(image)
-        && depot.join("references").join(reference).join("images").join(image).is_file())
+    chemin_d_image(depot, id).is_some()
+}
+
+/// Le fichier d'une image du dépôt, par son identifiant « référence/image.jpg ». Rien pour un nom tordu ou une image absente :
+/// c'est par là que la page sert une image, sans jamais sortir du dépôt.
+pub fn chemin_d_image(depot: &Path, id: &str) -> Option<PathBuf> {
+    let (reference, image) = id.split_once('/')?;
+    let fichier = depot.join("references").join(reference).join("images").join(image);
+    (slug(reference) == reference && nom_d_image(image) && fichier.is_file()).then_some(fichier)
 }
 
 fn est_collection(fiche: &Fiche) -> bool {

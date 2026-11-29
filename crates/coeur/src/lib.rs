@@ -7,7 +7,7 @@ mod categories;
 mod images;
 pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
 pub use categories::{Categorie, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
-pub use images::{Image, Rang, SOURCES, changer_provenance, images, rangs, titre_de_source};
+pub use images::{Image, Rang, SOURCES, changer_provenance, chemin_d_image, images, rangs, titre_de_source};
 
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -46,6 +46,7 @@ impl std::error::Error for Souci {}
 pub type Rendu<T> = Result<T, Souci>;
 
 /// Le dépôt (léger, dans Git) et le dossier des vidéos (lourd, sur le PC seulement).
+#[derive(Clone)]
 pub struct Lieux {
     pub depot: PathBuf,
     pub videos: PathBuf,

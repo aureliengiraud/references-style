@@ -11,3 +11,5 @@ path = "src/main.rs"
 [dependencies]
 coeur = { path = "../coeur" }
 serde_json.workspace = true
+axum.workspace = true
+tokio.workspace = true

@@ -1,15 +1,20 @@
-//! Des images entrent dans la bibliothèque : des fichiers de ce PC deviennent une collection (un artiste, un thème), ou les
-//! photos ajoutées à la fiche d'une vidéo. Une copie légère va dans le dépôt, l'original reste sur le PC.
-//! Les fichiers écrits sont ceux de l'outil Node.
+//! Des images entrent dans la bibliothèque : des fichiers de ce PC, ou des images choisies sur le web par leur adresse,
+//! deviennent une collection (un artiste, un thème), ou les photos ajoutées à la fiche d'une vidéo. Une copie légère va
+//! dans le dépôt, l'original reste sur le PC. Les fichiers écrits sont ceux de l'outil Node.
 
 use crate::ajout::aujourd_hui;
+use crate::bibliotheque::{Texte, decrire};
 use crate::decoupe::{ffmpeg, lancer};
 use crate::fiches::{MAX_TITRE, court, deplacer};
 use crate::images::{SOURCES, est_collection, est_un_plan};
 use crate::{Lieux, Rendu, Souci, ecrire_fiche, ecrire_json, references, slug};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use std::{fs, io};
+
+/// Une image du web pèse 30 Mo au plus.
+const MAX_OCTETS: u64 = 30_000_000;
 
 /// Ce que « importer » a fait.
 pub struct Import {
@@ -24,7 +29,7 @@ fn panne(e: io::Error) -> Souci {
     Souci::new(format!("Les images n'ont pas pu être rangées : {e}"), "")
 }
 
-fn est_une_image(fichier: &Path) -> bool {
+pub(crate) fn est_une_image(fichier: &Path) -> bool {
     fichier.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "png", "webp"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
@@ -46,14 +51,92 @@ fn alleger(fichier: &Path, legere: &Path) -> Rendu<Option<&'static str>> {
     Ok(Some("ffmpeg n'a pas pu la lire"))
 }
 
-/// Des images (fichiers ou dossiers ; sans chemin, le dossier « _a-trier » du PC) entrent dans une collection, créée au besoin.
-/// Le nom d'une vidéo déjà là : ce sont des photos choisies qui entrent dans sa fiche, à côté de ses images de plan.
-pub fn importer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>) -> Rendu<Import> {
-    importer_avec(lieux, chemins, nom, source, auteur, deplacer)
+/// Une adresse du web : http ou https, rien d'autre.
+pub(crate) fn du_web(adresse: &str) -> bool {
+    ["http://", "https://"].iter().any(|debut| adresse.get(..debut.len()).is_some_and(|d| d.eq_ignore_ascii_case(debut)))
 }
 
-/// « importer », avec le geste qui sort une image du dossier à trier donné par celui qui appelle (pour les essais).
-fn importer_avec(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>, deplacer: impl Fn(&Path, &Path) -> io::Result<()>) -> Rendu<Import> {
+/// Le nom tel qu'on le lit : « Affiche%20gare » devient « Affiche gare ». Mal encodé, il reste tel quel.
+fn decode(nom: &str) -> String {
+    let (mut octets, mut reste) = (Vec::new(), nom.as_bytes());
+    while let Some((&c, suite)) = reste.split_first() {
+        if c != b'%' {
+            octets.push(c);
+            reste = suite;
+            continue;
+        }
+        let Some(octet) = suite.get(..2).filter(|h| h.iter().all(u8::is_ascii_hexdigit)).and_then(|h| u8::from_str_radix(&String::from_utf8_lossy(h), 16).ok()) else {
+            return nom.into();
+        };
+        octets.push(octet);
+        reste = &suite[2..];
+    }
+    String::from_utf8(octets).unwrap_or_else(|_| nom.into())
+}
+
+/// Le nom que prend une image du web : le dernier mot du chemin de son adresse, sans son extension.
+fn nom_d_image(adresse: &str) -> String {
+    let chemin = adresse.split(['?', '#']).next().unwrap_or("");
+    let chemin = chemin.split_once("://").and_then(|(_, suite)| suite.split_once('/')).map_or("", |(_, chemin)| chemin).trim_end_matches('/');
+    let nom = decode(chemin.rsplit('/').next().unwrap_or(""));
+    let tige = match nom.rsplit_once('.') {
+        Some((tige, extension)) if !extension.is_empty() && extension.bytes().all(|c| c.is_ascii_alphanumeric()) => tige,
+        _ => nom.as_str(),
+    };
+    slug(tige)
+}
+
+/// Télécharge dans ce dossier l'image qu'une adresse du web désigne, et rend son chemin ; sinon, pourquoi elle est refusée.
+/// Vingt secondes au plus, 30 Mo au plus, et seulement ce que le site annonce comme une image jpg, png ou webp.
+fn telecharger_image(adresse: &str, dossier: &Path) -> Rendu<Result<PathBuf, &'static str>> {
+    const ABSENTE: &str = "l'adresse ne répond pas";
+    const LOURDE: &str = "elle pèse plus de 30 Mo";
+    let reglage = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).user_agent("Mozilla/5.0 (references-style)").http_status_as_error(false).build();
+    let Ok(mut reponse) = ureq::Agent::new_with_config(reglage).get(adresse).call() else {
+        return Ok(Err(ABSENTE));
+    };
+    let extension = match reponse.body().mime_type().map(|genre| genre.trim().to_ascii_lowercase()).as_deref() {
+        Some("image/jpeg") => ".jpg",
+        Some("image/png") => ".png",
+        Some("image/webp") => ".webp",
+        _ => "",
+    };
+    if extension.is_empty() || !reponse.status().is_success() {
+        return Ok(Err("ce n'est pas une image jpg, png ou webp"));
+    }
+    if reponse.body().content_length().is_some_and(|octets| octets > MAX_OCTETS) {
+        return Ok(Err(LOURDE));
+    }
+    // Sans taille annoncée, la lecture s'arrête d'elle-même au-delà de la limite.
+    let octets = match reponse.body_mut().with_config().limit(MAX_OCTETS).read_to_vec() {
+        Ok(octets) => octets,
+        Err(ureq::Error::BodyExceedsLimit(_)) => return Ok(Err(LOURDE)),
+        Err(_) => return Ok(Err(ABSENTE)),
+    };
+    let fichier = dossier.join(format!("{}{extension}", nom_d_image(adresse)));
+    fs::create_dir_all(dossier).and_then(|()| fs::write(&fichier, octets)).map_err(panne)?;
+    Ok(Ok(fichier))
+}
+
+/// Des images (fichiers ou dossiers ; sans chemin, le dossier « _a-trier » du PC) entrent dans une collection, créée au besoin.
+/// Le nom d'une vidéo déjà là : ce sont des photos choisies qui entrent dans sa fiche, à côté de ses images de plan.
+/// Une adresse http(s) désigne une image choisie sur le web : elle est téléchargée, et l'adresse devient son lien d'origine.
+pub fn importer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>) -> Rendu<Import> {
+    let r = entrer(lieux, chemins, nom, source, auteur, &[], deplacer)?;
+    if !r.images.is_empty() {
+        return Ok(r);
+    }
+    let raisons: Vec<String> = r.refusees.iter().map(|(fichier, raison)| format!("{fichier} : {raison}")).collect();
+    Err(Souci::new(
+        format!("Aucune image importée{}.", if raisons.is_empty() { String::new() } else { format!(" ({})", raisons.join(" ; ")) }),
+        if chemins.is_empty() { format!("Pose des images (jpg, png, webp) dans {}, puis relance.", lieux.videos.join("_a-trier").display()) } else { "Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.".into() },
+    ))
+}
+
+/// Ce que fait « importer », sans se plaindre si rien n'entre : les refus sont rendus.
+/// « origines » : pour une adresse du web, la page d'où vient l'image (celle de l'épingle), qui devient son lien à la place de l'adresse.
+/// Le geste qui sort une image du dossier à trier est donné par celui qui appelle (pour les essais).
+pub(crate) fn entrer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>, origines: &[(String, String)], deplacer: impl Fn(&Path, &Path) -> io::Result<()>) -> Rendu<Import> {
     let titre = court(nom.unwrap_or(""), MAX_TITRE, "nom")?;
     if titre.is_empty() {
         return Err(Souci::new("Il manque le nom de la collection.", "Ajoute --nom \"Jamie Jones\" (un artiste ou un thème)."));
@@ -90,13 +173,31 @@ fn importer_avec(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: O
         }
     }
 
-    let (legeres, originaux) = (dossier.join("images"), sur_le_pc.join("originaux"));
-    let (mut images, mut refusees) = (Vec::new(), Vec::new());
+    // Ce qui vient du web attend dans « _recu », sur le PC, le temps d'être rangé.
+    let (legeres, originaux, recus) = (dossier.join("images"), sur_le_pc.join("originaux"), sur_le_pc.join("_recu"));
+    let (mut images, mut refusees, mut liens) = (Vec::new(), Vec::new(), Vec::new());
     let fini = (|| -> Rendu<()> {
         fs::create_dir_all(&legeres).map_err(panne)?;
         fs::create_dir_all(&originaux).map_err(panne)?;
-        for fichier in &fichiers {
+        for (rang, donne) in fichiers.iter().enumerate() {
+            let adresse = donne.to_str().filter(|donne| du_web(donne));
+            let recu;
+            let fichier = match adresse {
+                None => donne,
+                Some(adresse) => match telecharger_image(adresse, &recus.join(rang.to_string()))? {
+                    Ok(chemin) => {
+                        recu = chemin;
+                        &recu
+                    }
+                    Err(raison) => {
+                        refusees.push((adresse.to_string(), raison.to_string()));
+                        continue;
+                    }
+                },
+            };
+            // Ce qui est refusé se nomme comme il a été donné : un fichier par son nom, une image du web par son adresse.
             let entier = fichier.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let dit = adresse.map_or_else(|| entier.clone(), String::from);
             let brut = slug(&fichier.file_stem().unwrap_or_default().to_string_lossy());
             // Dans une vidéo, un nom de plan (003m12s) est réservé aux plans.
             let base = if video && est_un_plan(&format!("{brut}.jpg")) { format!("photo-{brut}") } else { brut };
@@ -108,7 +209,7 @@ fn importer_avec(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: O
             }
             let legere = legeres.join(&image);
             if let Some(raison) = alleger(fichier, &legere)? {
-                refusees.push((entier, raison.to_string()));
+                refusees.push((dit, raison.to_string()));
                 continue;
             }
             // L'original garde son nom ; si ce nom est pris, il prend celui de sa copie légère, numéroté au besoin. Rien n'est écrasé.
@@ -123,13 +224,18 @@ fn importer_avec(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: O
             // Un original qui ne se laisse pas ranger (une image ouverte ailleurs) est un refus, pas un arrêt : sa copie légère repart.
             if let Err(e) = range {
                 let _ = fs::remove_file(&legere);
-                refusees.push((entier, format!("son original n'a pas pu être rangé sur ce PC ({e})")));
+                refusees.push((dit, format!("son original n'a pas pu être rangé sur ce PC ({e})")));
                 continue;
+            }
+            if let Some(adresse) = adresse {
+                let page = origines.iter().find(|(image, _)| image == adresse).map_or(adresse, |(_, page)| page.as_str());
+                liens.push((image.clone(), page.to_string()));
             }
             images.push(image);
         }
         Ok(())
     })();
+    let _ = fs::remove_dir_all(&recus);
 
     if images.is_empty() {
         if neuve {
@@ -139,11 +245,7 @@ fn importer_avec(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: O
             let _ = fs::remove_dir_all(&sur_le_pc);
         }
         fini?;
-        let raisons: Vec<String> = refusees.iter().map(|(fichier, raison)| format!("{fichier} : {raison}")).collect();
-        return Err(Souci::new(
-            format!("Aucune image importée{}.", if raisons.is_empty() { String::new() } else { format!(" ({})", raisons.join(" ; ")) }),
-            if du_dossier_a_trier { format!("Pose des images (jpg, png, webp) dans {}, puis relance.", a_trier.display()) } else { "Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.".into() },
-        ));
+        return Ok(Import { nom: cle, images, refusees });
     }
     // Des images sont entrées : la fiche les note, même si la suite a cassé.
     match connue {
@@ -156,6 +258,9 @@ fn importer_avec(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: O
             ecrire_fiche(&lieux.depot, &fiche)?;
         }
         Some(_) => {}
+    }
+    for (image, lien) in &liens {
+        decrire(&lieux.depot, &format!("{cle}/{image}"), Texte { parties: [None, None, None, None, Some(lien)], categories: None, pour: None, relu: None })?;
     }
     fini?;
     images.sort();
@@ -183,7 +288,7 @@ mod essais {
         }
 
         // Sous Windows, une image ouverte dans une visionneuse ne se laisse pas déplacer.
-        let r = importer_avec(&lieux, &[], Some("Brume"), None, None, |de, vers| {
+        let r = entrer(&lieux, &[], Some("Brume"), None, None, &[], |de, vers| {
             if de.ends_with("tenue.png") { Err(io::ErrorKind::PermissionDenied.into()) } else { fs::rename(de, vers) }
         }).unwrap();
 

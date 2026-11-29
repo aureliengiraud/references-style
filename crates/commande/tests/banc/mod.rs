@@ -2,10 +2,11 @@
 #![allow(dead_code)]
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub struct Banc {
     pub depot: PathBuf,
@@ -296,4 +297,54 @@ pub fn node() -> Option<PathBuf> {
     }
     let node = PathBuf::from(std::env::var("NODE").unwrap_or_else(|_| "node".into()));
     Command::new(&node).arg("--version").output().ok().filter(|r| r.status.success()).map(|_| node)
+}
+
+/// Le faux gallery-dl : un script sh qui écrit ce que le vrai écrirait pour un tableau, sans réseau. Il ne tourne pas sous Windows.
+pub fn faux_gallery_dl() -> String {
+    format!("{}/../../test/faux/gallery-dl", env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Un petit site d'essai, sur cette machine : il sert une image sous « /images/… », une image annoncée trop lourde, une autre
+/// trop lourde sans le dire, une image perdue (404), et pour le reste une page qui n'est pas une image.
+pub struct Site {
+    pub adresse: String,
+    vues: Arc<Mutex<Vec<String>>>,
+}
+
+impl Site {
+    pub fn nouveau(image: Vec<u8>) -> Site {
+        let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+        let adresse = format!("http://{}", ecoute.local_addr().unwrap());
+        let vues = Arc::new(Mutex::new(Vec::new()));
+        let notees = vues.clone();
+        std::thread::spawn(move || {
+            for fil in ecoute.incoming().flatten() {
+                let mut demande = BufReader::new(fil);
+                let (mut premiere, mut ligne) = (String::new(), String::new());
+                let _ = demande.read_line(&mut premiere);
+                while demande.read_line(&mut ligne).is_ok_and(|lus| lus > 2) {
+                    ligne.clear();
+                }
+                let chemin = premiere.split(' ').nth(1).unwrap_or("").to_string();
+                notees.lock().unwrap().push(chemin.clone());
+                let (statut, genre, taille, corps): (&str, &str, Option<usize>, Vec<u8>) = match chemin.as_str() {
+                    c if c.starts_with("/images/") => ("200 OK", "image/png", Some(image.len()), image.clone()),
+                    "/lourde.png" => ("200 OK", "image/png", Some(50_000_000), b"x".to_vec()),
+                    "/sans-taille.png" => ("200 OK", "image/png", None, vec![0; 31_000_000]),
+                    "/perdue.png" => ("404 Not Found", "image/png", Some(0), Vec::new()),
+                    _ => ("200 OK", "text/html; charset=utf-8", Some(15), b"<p>une page</p>".to_vec()),
+                };
+                let taille = taille.map(|t| format!("Content-Length: {t}\r\n")).unwrap_or_default();
+                let mut fil = demande.into_inner();
+                // Celui qui demande peut raccrocher avant la fin (une image trop lourde) : ce n'est pas une panne du site.
+                let _ = fil.write_all(format!("HTTP/1.1 {statut}\r\nContent-Type: {genre}\r\n{taille}Connection: close\r\n\r\n").as_bytes()).and_then(|()| fil.write_all(&corps));
+            }
+        });
+        Site { adresse, vues }
+    }
+
+    /// Ce qu'on lui a demandé, dans l'ordre : les chemins.
+    pub fn vues(&self) -> Vec<String> {
+        self.vues.lock().unwrap().clone()
+    }
 }

@@ -38,9 +38,10 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference ajouter <lien> [--nom <nom>] [--pourquoi \"<ce que tu aimes dans ce style>\"] [--serie \"<série>\"] [--textes]
       Un lien YouTube ou Instagram devient une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte
       et dix images au plus vont dans le dépôt. --textes : la fiche et le texte seulement ; le même lien sans --textes fait venir la vidéo.
-  reference importer [fichiers ou dossiers…] --nom \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--auteur \"…\"]
+  reference importer [fichiers, dossiers ou adresses https://…] --nom \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--auteur \"…\"]
       Des images de ce PC entrent dans une collection, créée au besoin, ou dans la fiche d'une vidéo si c'est son nom :
       une copie légère dans le dépôt, l'original sur ce PC. Sans chemin : les images du dossier « _a-trier », qui le quittent.
+      L'adresse d'une image choisie sur le web : elle est téléchargée (30 Mo au plus) et l'adresse devient son lien d'origine.
   reference lot <lien d'une chaîne ou d'une liste de lecture YouTube> [--mots map,carte] [--max 20] [--textes] [--serie \"<série>\"] [--pause 10]
       Les vidéos d'une chaîne, par passages : vingt au plus à la fois, dix secondes entre deux. Ce qui est déjà là n'est pas refait :
       relancer la même commande reprend où le lot s'est arrêté. --max 0 compte sans rien prendre. --mots ne garde que les titres
@@ -60,6 +61,11 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference retirer [reference/image.jpg] [--groupe <nom>]
       Retire une image de sa référence, de ses textes et des groupes ; l'original reste sur ce PC.
       --groupe retire un groupe ; ses images restent.
+  reference lier <nom> --tableau https://www.pinterest.com/<compte>/<tableau>/
+      Lie un tableau Pinterest à la référence : seules ses épingles pas encore prises y entreront. Le tableau doit être public.
+  reference synchroniser [nom…]
+      Prend les nouvelles images des tableaux liés (gallery-dl lit le tableau) ; une ligne par référence. Sans nom : tous les tableaux liés.
+      Une épingle prise ne revient pas, même si son image est retirée. Si Pinterest refuse, on n'insiste pas : on revient plus tard.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -71,10 +77,10 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference mcp
       Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit, il range, et il écrit le texte d'une image
       tant que ce texte n'est pas relu. Il ne supprime rien (retirer), ne change pas une fiche (titre, « pourquoi », images gardées) ni les mots
-      d'un groupe, ne dit pas un texte relu, ne télécharge rien, ne prend aucun fichier de ce PC et n'y lance aucun programme
-      (ajouter, lot, importer, decouper, capturer, transcrire).
+      d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne télécharge rien, ne prend aucun fichier de ce PC
+      et n'y lance aucun programme (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire).
 
-Le reste (une image par son adresse web, planche, extraire…) est encore dans : node outil/reference.mjs";
+Le reste (planche, extraire…) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -246,6 +252,30 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             if lignes.is_empty() { vec!["Rien trouvé.".into()] } else { lignes }
         }
         "retirer" => [("Image retirée", &r["image"]), ("Groupe retiré", &r["groupe"])].iter().filter_map(|(quoi, nom)| nom.as_str().map(|nom| format!("{quoi} : {nom}"))).collect(),
+        "lier" => vec![format!("Tableau Pinterest lié à {} : {}", texte(&r["nom"]), texte(&r["tableau"]))],
+        "synchroniser" => {
+            let s = |n: u64| if n > 1 { "s" } else { "" };
+            let lignes: Vec<String> = liste(&r["tableaux"]).iter().map(|t| {
+                let (nouvelles, deja, refusees, ignorees) = (liste(&t["nouvelles"]).len() as u64, nombre(&t["deja"]), liste(&t["refusees"]), nombre(&t["ignorees"]));
+                let mut ligne = format!("{} : {nouvelles} nouvelle{} image{}, {deja} déjà prise{}", texte(&t["nom"]), s(nouvelles), s(nouvelles), s(deja));
+                if !refusees.is_empty() {
+                    // Chaque raison une fois, dans l'ordre où elles arrivent.
+                    let mut raisons: Vec<String> = Vec::new();
+                    for raison in refusees.iter().map(|x| texte(&x["raison"])) {
+                        if !raisons.contains(&raison) {
+                            raisons.push(raison);
+                        }
+                    }
+                    let n = refusees.len() as u64;
+                    ligne += &format!(", {n} refusée{} ({})", s(n), raisons.join(" ; "));
+                }
+                if ignorees > 0 {
+                    ligne += &format!(", {ignorees} ignorée{} (pas des images)", s(ignorees));
+                }
+                ligne
+            }).collect();
+            if lignes.is_empty() { vec!["Aucun tableau Pinterest n'est lié : « reference lier <nom> --tableau https://www.pinterest.com/<compte>/<tableau>/ » en lie un.".into()] } else { lignes }
+        }
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }

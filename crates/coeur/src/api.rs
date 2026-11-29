@@ -9,6 +9,7 @@ use crate::fiches::{Changement, regler_fiche};
 use crate::transcript::transcrire;
 use crate::import::importer;
 use crate::lots::{Passage, lot};
+use crate::pinterest::{lier, synchroniser};
 use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
 use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
 use std::path::Path;
@@ -269,10 +270,11 @@ pub fn catalogue() -> Vec<Commande> {
         },
         Commande {
             nom: "importer",
-            resume: "Fait entrer des images de ce PC dans la bibliothèque : une collection (un artiste, un thème), créée au besoin, ou les photos ajoutées à la fiche d'une vidéo. Une copie légère va dans le dépôt, l'original reste sur le PC.",
+            resume: "Fait entrer des images de ce PC, ou choisies sur le web par leur adresse, dans la bibliothèque : une collection (un artiste, un thème), créée au besoin, ou les photos ajoutées à la fiche d'une vidéo. Une copie légère va dans le dépôt, l'original reste sur le PC.",
             cibles: Some(("chemins", true)),
             entree: objet(&[
-                ("chemins", textes("Des fichiers jpg, png ou webp de ce PC, ou des dossiers qui en contiennent : ils sont copiés. Sans chemin : les images du dossier « _a-trier », à côté des vidéos, qui le quittent.")),
+                // ponytail: une adresse du web se donne avec les chemins, donc seulement à la main : la page ne transmet aucun chemin. Lui donner son propre argument quand un écran choisira des images sur le web.
+                ("chemins", textes("Des fichiers jpg, png ou webp de ce PC, ou des dossiers qui en contiennent : ils sont copiés. Ou l'adresse http(s) d'une image choisie sur le web : elle est téléchargée (30 Mo au plus) et l'adresse devient son lien d'origine. Sans chemin : les images du dossier « _a-trier », à côté des vidéos, qui le quittent.")),
                 ("nom", texte("Le nom de la collection (un artiste, un thème). Celui d'une vidéo déjà là : les images deviennent ses photos ajoutées.")),
                 ("source", texte("D'où viennent ces images : pinterest, midjourney, web, fichier (d'habitude) ou moi.")),
                 ("auteur", texte("L'auteur des images, noté quand la collection est créée.")),
@@ -383,6 +385,34 @@ pub fn catalogue() -> Vec<Commande> {
                 ("groupe", texte("Le groupe à retirer, par son nom ou son titre.")),
             ], &[]),
             sortie: objet(&[("image", texte_ou_rien("L'image retirée.")), ("groupe", texte_ou_rien("Le nom du groupe retiré."))], &["image", "groupe"]),
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
+        Commande {
+            nom: "lier",
+            resume: "Lie un tableau Pinterest à une référence : c'est de lui que viendront ses épingles. Un tableau déjà lié est remplacé ; les épingles déjà prises restent notées.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("Le nom de la référence, celui de « liste ».")),
+                ("tableau", texte("L'adresse du tableau : https://www.pinterest.com/<compte>/<tableau>/. Le tableau doit être public.")),
+            ], &["nom", "tableau"]),
+            sortie: objet(&[("nom", texte("")), ("tableau", texte("L'adresse du tableau, rangée sans ce qui suit son nom."))], &["nom", "tableau"]),
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
+        Commande {
+            nom: "synchroniser",
+            resume: "Prend les nouvelles images des tableaux Pinterest liés : gallery-dl lit chaque tableau, puis seules les images des épingles pas encore prises sont téléchargées. Une épingle prise ne revient pas, même si son image est retirée.",
+            cibles: Some(("noms", true)),
+            entree: objet(&[("noms", textes("Les références dont le tableau est à lire. Sans nom : toutes celles qui ont un tableau lié."))], &[]),
+            sortie: objet(&[("tableaux", liste_de(objet(&[
+                ("nom", texte("La référence.")),
+                ("tableau", texte("L'adresse de son tableau.")),
+                ("nouvelles", textes("Les images entrées, par nom.")),
+                ("deja", nombre("Les épingles du tableau déjà prises avant.")),
+                ("refusees", liste_de(objet(&[("id", texte("Le numéro de l'épingle.")), ("raison", texte(""))], &["id", "raison"]), "Les épingles qui ne sont pas entrées, et pourquoi. Elles seront retentées.")),
+                ("ignorees", nombre("Ce que le tableau montre d'autre que des images : vidéos, sons, textes.")),
+            ], &["nom", "tableau", "nouvelles", "deja", "refusees", "ignorees"]), "Un bilan par référence."))], &["tableaux"]),
             reserves: &[TOUTE],
             chemins: &[],
         },
@@ -628,6 +658,17 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         "retirer" => {
             let (image, groupe) = retirer(depot, a.texte("image"), a.texte("groupe"))?;
             json!({ "image": image, "groupe": groupe })
+        }
+        "lier" => {
+            let nom = a.texte("nom").unwrap_or("");
+            json!({ "nom": nom, "tableau": lier(depot, nom, a.texte("tableau").unwrap_or(""))? })
+        }
+        "synchroniser" => {
+            let tableaux: Vec<Value> = synchroniser(lieux, &a.textes("noms"))?.into_iter().map(|r| {
+                let refusees: Vec<Value> = r.refusees.iter().map(|(id, raison)| json!({ "id": id, "raison": raison })).collect();
+                json!({ "nom": r.nom, "tableau": r.tableau, "nouvelles": r.nouvelles, "deja": r.deja, "refusees": refusees, "ignorees": r.ignorees })
+            }).collect();
+            json!({ "tableaux": tableaux })
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

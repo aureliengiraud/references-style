@@ -188,6 +188,8 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
         appeler("ajouter", json!({ "lien": "https://www.youtube.com/watch?v=abc" })), appel(8, "chercher", json!({ "mots": "yt-dlp" })),
         appeler("importer", json!({ "nom": "Essai" })), appel(10, "chercher", json!({ "mots": "importer" })),
         appeler("lot", json!({ "lien": "https://www.youtube.com/@carto" })), appel(12, "chercher", json!({ "mots": "chaîne" })),
+        appeler("lier", json!({ "nom": "une-balade", "tableau": "https://www.pinterest.com/ana-lune/affiches/" })), appeler("synchroniser", json!({})),
+        appel(15, "chercher", json!({ "mots": "gallery-dl" })),
     ]);
 
     // Découper ou capturer lance ffmpeg sur son PC et remplace ses images gardées : ces commandes ne sont ni annoncées ni lancées par le MCP.
@@ -202,10 +204,13 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
     assert_eq!(r[10]["result"]["structuredContent"]["commandes"], json!([]));
     // Les vidéos d'une chaîne : un passage à la fois, et c'est lui qui le lance.
     assert_eq!(r[12]["result"]["structuredContent"]["commandes"], json!([]));
-    for (reponse, commande) in [(&r[3], "decouper"), (&r[4], "capturer"), (&r[5], "transcrire"), (&r[7], "ajouter"), (&r[9], "importer"), (&r[11], "lot")] {
+    // Lier un tableau Pinterest remplace celui qu'il avait choisi ; y prendre des épingles lance gallery-dl et télécharge.
+    assert_eq!(r[15]["result"]["structuredContent"]["commandes"], json!([]));
+    for (reponse, commande) in [(&r[3], "decouper"), (&r[4], "capturer"), (&r[5], "transcrire"), (&r[7], "ajouter"), (&r[9], "importer"), (&r[11], "lot"), (&r[13], "lier"), (&r[14], "synchroniser")] {
         assert_eq!(reponse["result"]["isError"], true);
         assert_eq!(reponse["result"]["structuredContent"]["erreur"]["message"], format!("« {commande} » reste un geste de la personne : il ne passe pas par le MCP."));
     }
+    assert!(!b.depot.join("references/une-balade/pinterest.json").exists());
 }
 
 #[test]

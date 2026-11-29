@@ -80,7 +80,7 @@ fn parmi(valeurs: &[String], permises: &[&str], quoi: &str) -> Rendu<Vec<String>
     Ok(liste)
 }
 
-fn textes_de(valeur: &Value) -> Vec<String> {
+pub(crate) fn textes_de(valeur: &Value) -> Vec<String> {
     valeur.as_array().map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default()
 }
 
@@ -93,7 +93,7 @@ fn image_de<'a>(depot: &Path, id: &'a str) -> Rendu<(&'a str, &'a str)> {
 }
 
 /// Un fichier JSON qu'on s'apprête à réécrire : vide s'il n'existe pas encore, refusé s'il ne se lit pas.
-fn a_completer(depot: &Path, chemin: &str, illisible: &str) -> Rendu<Map<String, Value>> {
+pub(crate) fn a_completer(depot: &Path, chemin: &str, illisible: &str) -> Rendu<Map<String, Value>> {
     let fichier = depot.join(chemin);
     match lire_json(&fichier) {
         Some(Value::Object(objet)) => Ok(objet),

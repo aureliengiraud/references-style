@@ -11,6 +11,7 @@ mod fiches;
 mod images;
 mod import;
 mod lots;
+mod pinterest;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
 pub use api::{Commande, TOUTE, appeler, catalogue, commande, verifier_appel};
@@ -18,6 +19,7 @@ pub use bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, Trouvaille
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use import::{Import, importer};
 pub use lots::{Lot, Panne, Passage, lot};
+pub use pinterest::{Prises, lier, synchroniser};
 pub use images::{Image, Rang, SOURCES, changer_provenance, chemin_d_image, images, rangs, titre_de_source};
 
 use serde_json::{Map, Value};

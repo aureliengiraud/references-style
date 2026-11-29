@@ -8,3 +8,6 @@ publish.workspace = true
 serde_json.workspace = true
 # Le paquet de l'équipe Unicode de Rust : enlève les accents comme le « normalize('NFD') » de l'outil Node.
 unicode-normalization = "0.1"
+# Le client HTTP des images choisies sur le web : ureq (algesten, MIT ou Apache 2.0), bloquant, sans moteur asynchrone.
+# Seulement son HTTPS (rustls) : ni cookies, ni JSON, ni compression.
+ureq = { version = "3", default-features = false, features = ["rustls"] }

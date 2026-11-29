@@ -1,8 +1,9 @@
 //! C254 : des images entrent dans la bibliothèque. Des fichiers du PC deviennent une collection (un artiste, un thème) ou
 //! les photos ajoutées à la fiche d'une vidéo : une copie légère dans le dépôt, l'original sur le PC.
-//! Le vrai ffmpeg allège les images ; rien ne vient du réseau.
+//! Une image choisie sur le web entre par son adresse. Le vrai ffmpeg allège les images ; rien ne sort de cette machine :
+//! le « web » est un petit site d'essai lancé ici.
 mod banc;
-use banc::{Banc, fabriquer_image};
+use banc::{Banc, Site, fabriquer_image};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -262,6 +263,53 @@ fn la_copie_legere_du_depot_ne_garde_pas_les_donnees_cachees_de_la_photo() {
     assert!(contient(&std::fs::read(b.videos.join("mon-parcours/originaux/photo.jpg")).unwrap()));
 }
 
+/// Le petit site d'essai, qui sert une vraie image.
+fn site(ailleurs: &Path) -> Site {
+    Site::nouveau(std::fs::read(fabriquer_image(ailleurs, "source.png", "320x200")).unwrap())
+}
+
+#[test]
+fn l_adresse_d_une_image_choisie_sur_le_web_est_telechargee_et_rangee_elle_devient_son_lien_d_origine() {
+    let Some((b, ailleurs)) = essai() else { return };
+    video(&b);
+    let web = site(&ailleurs).adresse;
+    let adresse = format!("{web}/images/Affiche%20gare.png?taille=grande");
+
+    let r = importer(&b, &[&adresse, &format!("{web}/page.html"), &format!("{web}/lourde.png"), &format!("{web}/sans-taille.png"), &format!("{web}/perdue.png"),
+        "http://127.0.0.1:1/absente.png", &format!("{web}/images/Affiche%20gare.png"), "ftp://127.0.0.1/x.png", "--nom", "cartes-qui-mentent", "--source", "web"]);
+
+    assert_eq!(r, json!({ "nom": "cartes-qui-mentent", "images": ["affiche-gare-2.jpg", "affiche-gare.jpg"], "refusees": [
+        { "fichier": format!("{web}/page.html"), "raison": "ce n'est pas une image jpg, png ou webp" },
+        { "fichier": format!("{web}/lourde.png"), "raison": "elle pèse plus de 30 Mo" },
+        { "fichier": format!("{web}/sans-taille.png"), "raison": "elle pèse plus de 30 Mo" },
+        { "fichier": format!("{web}/perdue.png"), "raison": "ce n'est pas une image jpg, png ou webp" },
+        { "fichier": "http://127.0.0.1:1/absente.png", "raison": "l'adresse ne répond pas" },
+        // Ni http ni fichier du PC : jamais confié à ffmpeg, qui sait ouvrir des adresses.
+        { "fichier": "x.png", "raison": "fichier introuvable" },
+    ] }));
+    let textes = b.json("references/cartes-qui-mentent/textes.json");
+    assert_eq!(textes["affiche-gare.jpg"]["lien"], adresse, "l'adresse d'où elle vient");
+    assert_eq!(textes["affiche-gare-2.jpg"]["lien"], format!("{web}/images/Affiche%20gare.png"));
+    assert_eq!(textes["affiche-gare.jpg"]["relu"], false);
+    assert_eq!(b.json("references/cartes-qui-mentent/reference.json")["photos"], json!({ "affiche-gare.jpg": "web", "affiche-gare-2.jpg": "web" }));
+    assert_eq!(std::fs::read(b.depot.join("references/cartes-qui-mentent/images/affiche-gare.jpg")).unwrap()[..2], [0xff, 0xd8], "un JPEG");
+    assert_eq!(Banc::noms(&b.videos.join("cartes-qui-mentent")), ["originaux"], "rien ne traîne de ce qui a été reçu");
+    assert_eq!(Banc::noms(&b.videos.join("cartes-qui-mentent/originaux")), ["affiche-gare-2.png", "affiche-gare.png"], "l'original garde le format reçu");
+}
+
+#[test]
+fn quand_aucune_adresse_ne_donne_d_image_rien_n_est_cree_et_chaque_refus_est_dit() {
+    let Some((b, ailleurs)) = essai() else { return };
+    let web = site(&ailleurs).adresse;
+
+    let r = b.commande(&["importer", &format!("{web}/page.html"), "--nom", "Affiches"]);
+
+    assert!(!r.reussie);
+    assert_eq!(r.erreur, format!("Aucune image importée ({web}/page.html : ce n'est pas une image jpg, png ou webp).\nDonne des fichiers jpg, png ou webp, ou un dossier qui en contient.\n"));
+    assert!(!b.depot.join("references/affiches").exists());
+    assert!(!b.videos.join("affiches").exists());
+}
+
 #[test]
 fn importer_ecrit_les_memes_fichiers_que_l_outil_node() {
     let (Some((b, ailleurs)), Some(node)) = (essai(), banc::node()) else { return };
@@ -291,4 +339,16 @@ fn importer_ecrit_les_memes_fichiers_que_l_outil_node() {
     for fichier in ["reference.json", "images/halo-concept-01.jpg", "images/photo-000m07s.jpg"] {
         memes(&format!("references/cartes-qui-mentent/{fichier}"));
     }
+
+    // Deux images choisies sur le web : leurs adresses deviennent leurs liens, dans le même ordre.
+    let web = site(&ailleurs).adresse;
+    let adresses = [format!("{web}/images/Quai%20de%20Seine.png?v=2"), format!("{web}/images/affiche.png")];
+    let r = Command::new(&node).arg(&outil).arg("importer").args(&adresses).args(["--nom", "cartes-qui-mentent", "--source", "web"])
+        .env("REFERENCES_DEPOT", &autre.depot).env("REFERENCES_VIDEOS", &autre.videos).env("TZ", "UTC").output().unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    importer(&b, &[&adresses[0], &adresses[1], "--nom", "cartes-qui-mentent", "--source", "web"]);
+    for fichier in ["reference.json", "textes.json", "images/quai-de-seine.jpg", "images/affiche.jpg"] {
+        memes(&format!("references/cartes-qui-mentent/{fichier}"));
+    }
+    assert_eq!(Banc::noms(&b.videos.join("cartes-qui-mentent/originaux")), Banc::noms(&autre.videos.join("cartes-qui-mentent/originaux")));
 }

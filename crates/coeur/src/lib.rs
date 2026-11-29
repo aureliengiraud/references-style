@@ -4,6 +4,7 @@
 
 mod api;
 mod categories;
+mod fiches;
 mod images;
 pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
@@ -125,6 +126,17 @@ pub fn references(depot: &Path) -> Rendu<Vec<Fiche>> {
         .collect();
     fiches.sort_by(|a, b| a.nom.cmp(&b.nom));
     Ok(fiches)
+}
+
+/// Une référence par son nom, pour la montrer ou la changer. Inconnue si aucune fiche ne porte ce nom ; refusée si sa fiche ne se lit pas.
+pub(crate) fn reference_nommee(depot: &Path, nom: &str) -> Rendu<Fiche> {
+    // ponytail: toutes les fiches sont relues pour en trouver une ; lire la seule demandée si la bibliothèque dépasse quelques milliers de références.
+    let fiche = references(depot)?.into_iter().find(|f| f.nom == nom && depot.join("references").join(nom).join("reference.json").is_file())
+        .ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {nom}"), "Les noms sont ceux de la commande « liste »."))?;
+    if !fiche.lisible {
+        return Err(Souci::new(format!("La fiche de {nom} est illisible."), format!("Ouvre references/{nom}/reference.json et répare-la.")));
+    }
+    Ok(fiche)
 }
 
 /// Le texte sans accent ni majuscule, pour comparer ce qui est dit de plusieurs façons.

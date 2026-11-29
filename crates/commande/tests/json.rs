@@ -109,7 +109,7 @@ fn schema_decrit_chaque_commande_ce_qu_elle_attend_et_ce_qu_elle_rend() {
 
     let commandes = schema["commandes"].as_array().unwrap();
     let noms: Vec<&str> = commandes.iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(noms, ["liste", "ranger", "categories", "categorie", "images", "provenance"]);
+    assert_eq!(noms, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche"]);
     for c in commandes {
         assert!(c["resume"].as_str().unwrap().len() > 10, "{c}");
         for partie in ["entree", "sortie"] {
@@ -133,7 +133,7 @@ fn schema_d_une_seule_commande() {
 
     assert_eq!(schema["commandes"].as_array().unwrap().len(), 1);
     assert_eq!(schema["commandes"][0]["nom"], "images");
-    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : liste, ranger, categories, categorie, images, provenance.\n");
+    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : liste, ranger, categories, categorie, images, provenance, fiche.\n");
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn la_reponse_json_tient_ce_que_son_schema_annonce() {
     let sortie = |nom: &str| schema["commandes"].as_array().unwrap().iter().find(|c| c["nom"] == nom).unwrap()["sortie"].clone();
 
     for (nom, args) in [("liste", vec!["liste"]), ("categories", vec!["categories"]), ("images", vec!["images"]), ("ranger", vec!["ranger", "le-relief", "--dans", "Maps"]),
-        ("categorie", vec!["categorie", "Maps"]), ("provenance", vec!["provenance", "une-balade/pont.jpg", "--source", "moi"])] {
+        ("categorie", vec!["categorie", "Maps"]), ("provenance", vec!["provenance", "une-balade/pont.jpg", "--source", "moi"]), ("fiche", vec!["fiche", "une-balade"])] {
         let reponse = json_de(&b, &[args.as_slice(), &["--json"]].concat());
         let annonce = sortie(nom);
         let proprietes = annonce["properties"].as_object().unwrap();

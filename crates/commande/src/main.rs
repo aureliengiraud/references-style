@@ -24,6 +24,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Les images par provenance : Pinterest, autres vidéos, mon parcours. Avec --source : leurs noms, un par ligne.
   reference provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
       Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : tes propres photos.
+  reference fiche <nom> [--titre \"<nouveau titre>\"] [--pourquoi \"<ce que tu aimes dans ce style>\"]
+      La fiche d'une référence : ses images gardées, ses photos ajoutées, les images découpées sur ce PC, où lire son texte.
+      --titre la renomme : son dossier suit, dans le dépôt et sur le PC, avec les groupes et les miniatures qui citent ses images.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -33,7 +36,8 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference schema [commande]
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
   reference mcp
-      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il ne supprime rien.
+      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il ne supprime rien, ne renomme pas une fiche
+      et ne réécrit pas ton « pourquoi ».
 
 Le reste (ajouter, lot, decouper, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
@@ -123,6 +127,38 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
         "provenance" => {
             let n = nombre(&r["nombre"]);
             vec![format!("{} passe{} dans « {} »", pluriel(n, "image"), if n > 1 { "nt" } else { "" }, texte(&r["rang"]))]
+        }
+        "fiche" => {
+            let collection = r["plateforme"] == "images";
+            let (duree, n) = (nombre(&r["duree"]), |cle: &str| liste(&r[cle]).len());
+            let identite = [texte(&r["auteur"]), if collection { "collection d'images".into() } else { texte(&r["plateforme"]) },
+                if duree > 0 { format!("{} min {:02} s", duree / 60, duree % 60) } else { String::new() }, texte(&r["url"])];
+            let mut comptes = vec![format!("Images gardées : {}", n("images"))];
+            if !collection {
+                comptes.push(format!("photos ajoutées : {}", n("photos")));
+                comptes.push(format!("images découpées sur ce PC : {}", n("plans")));
+            }
+            let mut lignes = vec![
+                format!("{} ({})", texte(&r["titre"]), texte(&r["nom"])),
+                identite.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · "),
+                match (texte(&r["categorie"]), texte(&r["dossier"])) {
+                    (c, _) if c.is_empty() => "À ranger".into(),
+                    (c, d) if d.is_empty() => format!("Rangée dans {c}"),
+                    (c, d) => format!("Rangée dans {c}/{d}"),
+                },
+                comptes.join(" · "),
+                format!("Texte : {}", if r["texte"] == true { texte(&r["transcript"]) } else { "pas encore".into() }),
+            ];
+            if !collection {
+                lignes.push(format!("Vidéo sur ce PC : {}", if r["video"] == true { "oui" } else { "non" }));
+            }
+            if let Some(tableau) = r["pinterest"]["tableau"].as_str() {
+                lignes.push(format!("Tableau Pinterest : {tableau} (épingles prises : {})", nombre(&r["pinterest"]["prises"])));
+            }
+            if !texte(&r["pourquoi"]).is_empty() {
+                lignes.push(format!("Pourquoi : {}", texte(&r["pourquoi"])));
+            }
+            lignes
         }
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }

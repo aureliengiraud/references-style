@@ -1,0 +1,183 @@
+//! Ce qu'on change sur la fiche d'une référence : son titre, ce qu'il aime dans ce style.
+
+use crate::categories::suivre_miniatures;
+use crate::images::noms_dans;
+use crate::{Fiche, Lieux, Rendu, Souci, ecrire_fiche, ecrire_json, lire_json, slug};
+use serde_json::Value;
+use std::path::Path;
+use std::time::Duration;
+use std::{fs, io, thread};
+
+const MAX_TITRE: usize = 200;
+const MAX_POURQUOI: usize = 2000;
+
+/// Ce que « fiche » change, si c'est demandé.
+pub struct Changement<'a> {
+    pub titre: Option<&'a str>,
+    pub pourquoi: Option<&'a str>,
+}
+
+/// Un texte sans ses blancs du bord, refusé s'il est trop long : rien n'est coupé en silence.
+fn court<'a>(texte: &'a str, max: usize, quoi: &str) -> Rendu<&'a str> {
+    let texte = texte.trim();
+    let longueur = texte.chars().count();
+    if longueur > max {
+        return Err(Souci::new(format!("Ce {quoi} fait {longueur} caractères : c'est {max} au plus."), "Raccourcis-le."));
+    }
+    Ok(texte)
+}
+
+/// Renomme un dossier. Sous Windows, l'antivirus ou un lecteur tient parfois un fichier une seconde : on réessaie avant d'abandonner.
+fn deplacer(de: &Path, vers: &Path) -> io::Result<()> {
+    patiemment(10, Duration::from_millis(300), || fs::rename(de, vers))
+}
+
+fn patiemment(essais: u32, attente: Duration, mut geste: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for essai in 1.. {
+        match geste() {
+            Err(e) if essai < essais && matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy) => thread::sleep(attente),
+            fini => return fini,
+        }
+    }
+    unreachable!("la boucle rend toujours")
+}
+
+/// Les groupes qui citent les images d'une référence suivent son nouveau nom. Un groupe qui ne la cite pas n'est pas réécrit.
+fn suivre_groupes(depot: &Path, ancien: &str, nouveau: &str) -> Rendu<()> {
+    let dir = depot.join("groupes");
+    for fichier in noms_dans(&dir, |f| f.ends_with(".json")) {
+        let Some(mut groupe) = lire_json(&dir.join(&fichier)) else { continue };
+        let Some(images) = groupe.get_mut("images").and_then(Value::as_array_mut) else { continue };
+        let mut change = false;
+        for image in images {
+            if let Some(reste) = image.as_str().and_then(|i| i.strip_prefix(ancien)).filter(|r| r.starts_with('/')) {
+                *image = format!("{nouveau}{reste}").into();
+                change = true;
+            }
+        }
+        if change {
+            ecrire_json(&dir.join(&fichier), &groupe)?;
+        }
+    }
+    Ok(())
+}
+
+/// Change le titre d'une référence, ce qu'il aime dans ce style, ou les deux. Tout est vérifié avant la première écriture.
+/// Un nouveau titre renomme son dossier, dans le dépôt comme sur le PC ; les groupes et les miniatures qui citent ses images suivent.
+/// Le tout premier titre reste noté dans la fiche (titre_origine). Rend la fiche telle qu'elle est maintenant.
+pub(crate) fn regler_fiche(lieux: &Lieux, fiche: Fiche, changement: Changement) -> Rendu<Fiche> {
+    regler_avec(lieux, fiche, changement, deplacer)
+}
+
+/// Le même travail, avec le geste qui renomme un dossier donné du dehors : un essai peut le faire refuser.
+fn regler_avec(lieux: &Lieux, mut fiche: Fiche, changement: Changement, deplacer: impl Fn(&Path, &Path) -> io::Result<()>) -> Rendu<Fiche> {
+    let pourquoi = changement.pourquoi.map(|p| court(p, MAX_POURQUOI, "texte")).transpose()?;
+    let titre = changement.titre.map(|t| court(t, MAX_TITRE, "titre")).transpose()?;
+    if let Some(titre) = titre {
+        if titre.is_empty() {
+            return Err(Souci::new("Il manque le nouveau titre.", "Par exemple : reference fiche vox-cartes --titre \"Vox · cartes animées\"."));
+        }
+        let (ancien, nouveau) = (fiche.nom.clone(), slug(titre));
+        if nouveau != ancien {
+            let depot = lieux.depot.join("references");
+            if depot.join(&nouveau).exists() || lieux.videos.join(&nouveau).exists() {
+                return Err(Souci::new(format!("Le nom {nouveau} est déjà pris."), "Donne un autre titre."));
+            }
+            let occupe = |e: io::Error| Souci::new(
+                format!("Le dossier de {ancien} est occupé : il n'a pas pu être renommé ({e})."),
+                "Ferme la vidéo ou la fenêtre qui s'en sert, puis recommence.",
+            );
+            // Le dossier du PC d'abord : c'est lui qu'un lecteur peut tenir. S'il refuse, rien n'a bougé ; si le dépôt refuse ensuite, il revient.
+            let sur_le_pc = lieux.videos.join(&ancien).exists();
+            if sur_le_pc {
+                deplacer(&lieux.videos.join(&ancien), &lieux.videos.join(&nouveau)).map_err(occupe)?;
+            }
+            if let Err(e) = deplacer(&depot.join(&ancien), &depot.join(&nouveau)) {
+                if sur_le_pc {
+                    let _ = deplacer(&lieux.videos.join(&nouveau), &lieux.videos.join(&ancien));
+                }
+                return Err(occupe(e));
+            }
+            fiche.nom = nouveau;
+            suivre_groupes(&lieux.depot, &ancien, &fiche.nom)?;
+            suivre_miniatures(&lieux.depot, &ancien, &fiche.nom)?;
+        }
+        let origine = ["titre_origine", "titre"].iter().find_map(|c| fiche.champs.get(*c).filter(|v| !v.is_null()).cloned()).unwrap_or(ancien.into());
+        fiche.champs.insert("titre".into(), titre.into());
+        fiche.champs.insert("titre_origine".into(), origine);
+    }
+    if let Some(pourquoi) = pourquoi {
+        fiche.champs.insert("pourquoi".into(), pourquoi.into());
+    }
+    if titre.is_some() || pourquoi.is_some() {
+        ecrire_fiche(&lieux.depot, &fiche)?;
+    }
+    Ok(fiche)
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::reference_nommee;
+    use std::io::ErrorKind;
+
+    fn tenu(fois: u32, panne: ErrorKind) -> (u32, io::Result<()>) {
+        let mut appels = 0;
+        let rendu = patiemment(10, Duration::ZERO, || {
+            appels += 1;
+            if appels <= fois { Err(panne.into()) } else { Ok(()) }
+        });
+        (appels, rendu)
+    }
+
+    #[test]
+    fn un_dossier_tenu_un_instant_est_reessaye() {
+        let (appels, rendu) = tenu(2, ErrorKind::PermissionDenied);
+
+        assert!(rendu.is_ok());
+        assert_eq!(appels, 3);
+        assert!(tenu(1, ErrorKind::ResourceBusy).1.is_ok());
+    }
+
+    #[test]
+    fn un_dossier_toujours_tenu_finit_par_etre_refuse() {
+        let (appels, rendu) = tenu(u32::MAX, ErrorKind::PermissionDenied);
+
+        assert_eq!(rendu.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(appels, 10);
+    }
+
+    #[test]
+    fn une_autre_panne_n_est_pas_reessayee() {
+        let (appels, rendu) = tenu(1, ErrorKind::NotFound);
+
+        assert_eq!(rendu.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(appels, 1);
+    }
+
+    #[test]
+    fn si_le_depot_refuse_le_dossier_du_pc_revient() {
+        let racine = std::env::temp_dir().join(format!("reference-fiches-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&racine);
+        let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos") };
+        let fichier = lieux.depot.join("references/une-balade/reference.json");
+        fs::create_dir_all(fichier.parent().unwrap()).unwrap();
+        fs::write(&fichier, r#"{ "plateforme": "youtube", "titre": "Une balade" }"#).unwrap();
+        fs::create_dir_all(lieux.videos.join("une-balade")).unwrap();
+        fs::write(lieux.videos.join("une-balade/video.mkv"), "vidéo").unwrap();
+        let fiche = reference_nommee(&lieux.depot, "une-balade").unwrap();
+
+        // Le dossier du PC se laisse renommer, celui du dépôt est tenu par un autre programme.
+        let rendu = regler_avec(&lieux, fiche, Changement { titre: Some("Le canal"), pourquoi: None }, |de, vers| {
+            if de.starts_with(&lieux.depot) { Err(ErrorKind::PermissionDenied.into()) } else { fs::rename(de, vers) }
+        });
+
+        let souci = rendu.err().expect("le renommage devait être refusé");
+        assert_eq!(souci.message, "Le dossier de une-balade est occupé : il n'a pas pu être renommé (permission denied).");
+        assert_eq!(souci.geste, "Ferme la vidéo ou la fenêtre qui s'en sert, puis recommence.");
+        assert!(lieux.videos.join("une-balade/video.mkv").is_file(), "le dossier du PC est revenu à son nom");
+        assert!(!lieux.videos.join("le-canal").exists());
+        assert_eq!(fs::read_to_string(&fichier).unwrap(), r#"{ "plateforme": "youtube", "titre": "Une balade" }"#);
+        let _ = fs::remove_dir_all(&racine);
+    }
+}

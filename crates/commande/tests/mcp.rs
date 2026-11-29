@@ -63,7 +63,7 @@ fn chercher_donne_la_table_des_commandes_puis_le_detail_d_une() {
     let r = b.mcp(&[appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))]);
 
     let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
-    assert_eq!(table.len(), 6);
+    assert_eq!(table.len(), 7);
     assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume"]); // la table reste courte : pas de schéma
     // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.
     let detail = r[1]["result"]["structuredContent"]["commandes"].as_array().unwrap();
@@ -147,10 +147,28 @@ fn le_mcp_ne_supprime_rien() {
     assert_eq!(r[0]["result"]["isError"], true);
     assert_eq!(r[0]["result"]["structuredContent"]["erreur"], json!({
         "appel": 1, "commande": "categorie",
-        "message": "Supprimer reste un geste de la personne : « retirer » ne passe pas par le MCP.",
+        "message": "« retirer » reste un geste de la personne : il ne passe pas par le MCP.",
         "geste": "Elle le fait elle-même, par la commande ou dans la page.",
     }));
     assert_eq!(b.json("categories.json"), json!([{ "nom": "brouillon", "titre": "Brouillon" }]));
+}
+
+#[test]
+fn le_mcp_lit_une_fiche_sans_reecrire_ses_mots() {
+    let b = vingt();
+    b.fiche("une-balade", r#"{ "plateforme": "youtube", "titre": "Une balade", "pourquoi": "Le rythme des plans." }"#);
+    let fiche = |arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": "fiche", "arguments": arguments }] }));
+
+    let r = b.mcp(&[fiche(json!({ "nom": "une-balade" })), fiche(json!({ "nom": "une-balade", "pourquoi": "" })), fiche(json!({ "nom": "une-balade", "titre": "Autre" }))]);
+
+    assert_eq!(r[0]["result"]["structuredContent"]["resultats"][0]["reponse"]["pourquoi"], "Le rythme des plans.");
+    // Ce qu'il aime dans un style, ce sont ses mots : une IA branchée par le MCP les lit, elle ne les efface ni ne les remplace.
+    assert_eq!(r[1]["result"]["isError"], true);
+    assert_eq!(r[1]["result"]["structuredContent"]["erreur"]["message"], "« pourquoi » reste un geste de la personne : il ne passe pas par le MCP.");
+    assert_eq!(b.json("references/une-balade/reference.json")["pourquoi"], "Le rythme des plans.");
+    // Renommer déplace ses dossiers : c'est aussi son geste à lui.
+    assert_eq!(r[2]["result"]["structuredContent"]["erreur"]["message"], "« titre » reste un geste de la personne : il ne passe pas par le MCP.");
+    assert_eq!(b.json("references/une-balade/reference.json")["titre"], "Une balade");
 }
 
 #[test]

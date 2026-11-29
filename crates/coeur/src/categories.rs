@@ -219,6 +219,23 @@ fn contenu(depot: &Path, siennes: &[&Fiche]) -> Contenu {
     Contenu { nombre: siennes.len(), videos: siennes.len() - collections, collections, images }
 }
 
+/// Les miniatures prises parmi les images d'une référence suivent son nouveau nom.
+pub(crate) fn suivre_miniatures(depot: &Path, ancien: &str, nouveau: &str) -> Rendu<()> {
+    let mut liste = lire(depot);
+    let mut change = false;
+    let mut suivre = |entree: &mut Value| {
+        if let Some(reste) = entree.get("miniature").and_then(Value::as_str).and_then(|m| m.strip_prefix(ancien)).filter(|r| r.starts_with('/')) {
+            entree["miniature"] = format!("{nouveau}{reste}").into();
+            change = true;
+        }
+    };
+    for categorie in &mut liste {
+        suivre(categorie);
+        categorie.get_mut("dossiers").and_then(Value::as_array_mut).into_iter().flatten().for_each(&mut suivre);
+    }
+    if change { ecrire_json(&fichier(depot), &Value::Array(liste)) } else { Ok(()) }
+}
+
 /// Les catégories dans leur ordre, avec leurs dossiers, leurs nombres et leurs miniatures.
 pub fn categories(depot: &Path) -> Rendu<Rangement> {
     let toutes = references(depot)?;

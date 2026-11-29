@@ -1,7 +1,8 @@
 //! Le serveur MCP : la porte des applis sans terminal. Il parle par l'entrée et la sortie du programme (stdio),
 //! donc il n'ouvre aucune porte réseau. Deux outils seulement, pour que les annoncer coûte peu :
 //! « chercher » dit quelles commandes existent et ce qu'elles attendent, « appeler » en lance une ou plusieurs d'un coup.
-//! Il ne supprime rien : ce qui efface reste un geste de la personne, par la commande ou dans la page.
+//! Il ne supprime rien, ne renomme pas une fiche et ne réécrit pas les mots de la personne : ces gestes restent les siens,
+//! par la commande ou dans la page.
 
 use coeur::{Lieux, Souci, appeler, catalogue, commande, sans_accent, verifier_appel};
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ fn outils() -> Value {
         },
         {
             "name": "appeler",
-            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Ne supprime rien.",
+            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Ne supprime rien, ne renomme pas une fiche, ne réécrit pas les mots de la personne.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "appels": { "type": "array", "minItems": 1, "maxItems": MAX_APPELS, "items": {
@@ -74,9 +75,10 @@ fn appeler_plusieurs(lieux: &Lieux, arguments: &Value) -> (Value, bool) {
     for (rang, appel) in appels.iter().enumerate() {
         let nom = nom_de(appel);
         let verifie = verifier_appel(&nom, &appel["arguments"]).and_then(|()| commande(&nom)).and_then(|c| {
-            match c.reserves.iter().find(|r| appel["arguments"][**r] == true) {
+            // Un drapeau à faux ne demande rien : il passe.
+            match c.reserves.iter().find(|r| appel["arguments"].get(**r).is_some_and(|v| *v != false)) {
                 Some(reserve) => Err(Souci::new(
-                    format!("Supprimer reste un geste de la personne : « {reserve} » ne passe pas par le MCP."),
+                    format!("« {reserve} » reste un geste de la personne : il ne passe pas par le MCP."),
                     "Elle le fait elle-même, par la commande ou dans la page.",
                 )),
                 None => Ok(()),

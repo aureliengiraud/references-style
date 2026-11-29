@@ -43,12 +43,23 @@ fn nom_d_image(fichier: &str) -> bool {
     fichier.strip_suffix(".jpg").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
 }
 
+/// Le nom d'une image découpée d'une vidéo : sa seconde, « 003m12s.jpg ». Même règle que l'outil Node.
+pub(crate) fn est_un_plan(fichier: &str) -> bool {
+    fichier.strip_suffix("s.jpg").and_then(|n| n.split_once('m'))
+        .is_some_and(|(m, s)| !m.is_empty() && s.len() == 2 && m.chars().chain(s.chars()).all(|c| c.is_ascii_digit()))
+}
+
+/// Les fichiers d'un dossier dont le nom passe la règle, par nom. Rien si le dossier manque.
+pub(crate) fn noms_dans(dir: &Path, regle: fn(&str) -> bool) -> Vec<String> {
+    let Ok(dir) = fs::read_dir(dir) else { return Vec::new() };
+    let mut noms: Vec<String> = dir.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).filter(|f| regle(f)).collect();
+    noms.sort();
+    noms
+}
+
 /// Les images gardées d'une référence, par nom.
 pub(crate) fn fichiers_images(depot: &Path, nom: &str) -> Vec<String> {
-    let Ok(dir) = fs::read_dir(depot.join("references").join(nom).join("images")) else { return Vec::new() };
-    let mut images: Vec<String> = dir.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).filter(|f| nom_d_image(f)).collect();
-    images.sort();
-    images
+    noms_dans(&depot.join("references").join(nom).join("images"), nom_d_image)
 }
 
 /// La première image gardée d'une référence, par identifiant : celle de sa carte.
@@ -69,11 +80,11 @@ pub fn chemin_d_image(depot: &Path, id: &str) -> Option<PathBuf> {
     (slug(reference) == reference && nom_d_image(image) && fichier.is_file()).then_some(fichier)
 }
 
-fn est_collection(fiche: &Fiche) -> bool {
+pub(crate) fn est_collection(fiche: &Fiche) -> bool {
     fiche.texte("plateforme") == "images"
 }
 
-fn source_de(fiche: &Fiche, fichier: &str) -> String {
+pub(crate) fn source_de(fiche: &Fiche, fichier: &str) -> String {
     if est_collection(fiche) {
         return fiche.champs.get("source").and_then(Value::as_str).unwrap_or("fichier").into();
     }

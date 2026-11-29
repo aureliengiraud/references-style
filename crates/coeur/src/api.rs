@@ -2,8 +2,9 @@
 //! La commande, le MCP et la page passent tous par ici. Le catalogue décrit chaque commande (ce qu'elle attend,
 //! ce qu'elle rend) : c'est ce qui permet à une IA d'écrire un petit programme au lieu d'appeler les outils un par un.
 
-use crate::images::premiere_image;
-use crate::{Contenu, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, ranger, rangs, regler_categorie, selection, titre_de_source};
+use crate::fiches::{Changement, regler_fiche};
+use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
+use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
 use std::path::Path;
 use serde_json::{Map, Value, json};
 
@@ -15,7 +16,7 @@ pub struct Commande {
     /// Ce qu'elle attend et ce qu'elle rend, en JSON Schema.
     pub entree: Value,
     pub sortie: Value,
-    /// Les arguments qui suppriment quelque chose : permis à la commande et à la page, jamais au MCP.
+    /// Les arguments qui suppriment quelque chose ou réécrivent ses mots : permis à la commande et à la page, jamais au MCP.
     pub reserves: &'static [&'static str],
 }
 
@@ -69,23 +70,31 @@ pub fn catalogue() -> Vec<Commande> {
         }
         objet(&proprietes, &requis)
     };
+    // Ce qui se dit d'une référence, dans une liste comme sur sa fiche.
+    let reference = |en_plus: Vec<(&str, Value)>| {
+        let mut proprietes = vec![
+            ("nom", texte("Le nom de son dossier : c'est par lui qu'on la désigne.")),
+            ("titre", texte("")), ("auteur", texte("")), ("url", texte("Le lien de la vidéo ; vide pour une collection d'images.")),
+            ("plateforme", texte("youtube, instagram… ou « images » pour une collection d'images.")),
+            ("duree", nombre("La durée de la vidéo en secondes ; 0 si elle n'est pas notée.")),
+            ("serie", texte("Le lot d'où elle vient, vide sinon.")),
+            ("categorie", texte("Le nom de sa catégorie, vide si elle reste à ranger.")), ("dossier", texte("Le nom de son dossier, vide sinon.")),
+            ("texte", oui("Son texte (transcript) est prêt.")),
+            ("video", oui("Sa vidéo est sur ce PC.")),
+        ];
+        proprietes.extend(en_plus);
+        let requis: Vec<&str> = proprietes.iter().map(|(cle, _)| *cle).collect();
+        objet(&proprietes, &requis)
+    };
     vec![
         Commande {
             nom: "liste",
             resume: "Les références de la bibliothèque : toutes, celles d'une catégorie ou d'un dossier, ou celles qui restent à ranger.",
             cibles: None,
             entree: objet(&[("dans", texte(OU)), ("a_ranger", oui("Seulement les références sans catégorie."))], &[]),
-            sortie: objet(&[("references", liste_de(objet(&[
-                ("nom", texte("Le nom de son dossier : c'est par lui qu'on la désigne.")),
-                ("titre", texte("")), ("auteur", texte("")), ("url", texte("Le lien de la vidéo ; vide pour une collection d'images.")),
-                ("plateforme", texte("youtube, instagram… ou « images » pour une collection d'images.")),
-                ("duree", nombre("La durée de la vidéo en secondes ; 0 si elle n'est pas notée.")),
-                ("serie", texte("Le lot d'où elle vient, vide sinon.")),
-                ("categorie", texte("Le nom de sa catégorie, vide si elle reste à ranger.")), ("dossier", texte("Le nom de son dossier, vide sinon.")),
+            sortie: objet(&[("references", liste_de(reference(vec![
                 ("image", texte("Sa première image gardée, « reference/image.jpg » ; vide si elle n'en a pas.")),
-                ("texte", oui("Son texte (transcript) est prêt.")),
-                ("video", oui("Sa vidéo est sur ce PC.")),
-            ], &["nom", "titre", "auteur", "url", "plateforme", "duree", "serie", "categorie", "dossier", "image", "texte", "video"]), "Par nom."))], &["references"]),
+            ]), "Par nom."))], &["references"]),
             reserves: &[],
         },
         Commande {
@@ -149,6 +158,27 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["cibles", "source"]),
             sortie: objet(&[("nombre", nombre("Les images concernées.")), ("rang", texte("Le rang où elles se lisent maintenant."))], &["nombre", "rang"]),
             reserves: &[],
+        },
+        Commande {
+            nom: "fiche",
+            resume: "La fiche d'une référence : ses images gardées, ses photos ajoutées, les images de la vidéo sur ce PC, où lire son texte. Peut la renommer.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("Le nom de la référence, celui de « liste ».")),
+                ("titre", texte("Son nouveau titre, 200 caractères au plus. Son dossier est renommé d'après lui, dans le dépôt et sur le PC : la réponse donne son nouveau nom.")),
+                ("pourquoi", texte("Ce qu'il aime dans ce style, 2000 caractères au plus. Vide : le texte est effacé.")),
+            ], &["nom"]),
+            sortie: reference(vec![
+                ("pourquoi", texte("Ce qu'il aime dans ce style.")),
+                ("images", textes("Ses images gardées dans le dépôt. Pour une vidéo : celles qui portent le nom de leur seconde (003m12s.jpg).")),
+                ("photos", liste_de(objet(&[("fichier", texte("")), ("source", texte("pinterest, midjourney, web, fichier ou moi."))], &["fichier", "source"]),
+                    "Les photos ajoutées à une vidéo, chacune avec sa provenance. Vide pour une collection.")),
+                ("plans", textes("Les images découpées de la vidéo sur ce PC, celles gardées comprises. Vide pour une collection.")),
+                ("transcript", texte("Où lire son texte, depuis le dépôt : « references/<nom>/transcript.md ». Vide s'il n'y en a pas.")),
+                ("pinterest", json!({ "type": ["object", "null"], "description": "Le tableau Pinterest lié, et le nombre d'épingles déjà prises ; rien sans tableau.",
+                    "properties": { "tableau": { "type": "string" }, "prises": { "type": "integer" } }, "required": ["tableau", "prises"] })),
+            ]),
+            reserves: &["titre", "pourquoi"],
         },
     ]
 }
@@ -222,16 +252,21 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
     let a = Args(arguments.as_object().unwrap_or(&vide));
     let depot = &lieux.depot;
     let ou = || a.texte("dans").map_or(Ou::Partout, Ou::Dans);
+    // Ce qui se dit d'une référence, dans une liste comme sur sa fiche.
+    let reference = |r: &Fiche| json!({
+        "nom": r.nom, "titre": r.texte("titre"), "auteur": r.texte("auteur"), "url": r.texte("url"),
+        "plateforme": r.texte("plateforme"), "duree": r.champs.get("duree").and_then(Value::as_f64).map_or(0, |d| d.max(0.0).round() as u64),
+        "serie": r.texte("serie"), "categorie": r.texte("categorie"), "dossier": r.texte("dossier"),
+        "texte": texte_pret(depot, &r.nom), "video": lieux.videos.join(&r.nom).join("video.mkv").is_file(),
+    });
     Ok(match nom {
         "liste" => {
             let ou = if a.texte("dans").is_none() && a.oui("a_ranger") { Ou::ARanger } else { ou() };
-            let references: Vec<Value> = selection(depot, ou)?.iter().map(|r| json!({
-                "nom": r.nom, "titre": r.texte("titre"), "auteur": r.texte("auteur"), "url": r.texte("url"),
-                "plateforme": r.texte("plateforme"), "duree": r.champs.get("duree").and_then(Value::as_f64).map_or(0, |d| d.max(0.0).round() as u64),
-                "serie": r.texte("serie"), "categorie": r.texte("categorie"), "dossier": r.texte("dossier"),
-                "image": premiere_image(depot, &r.nom).unwrap_or_default(), "texte": texte_pret(depot, &r.nom),
-                "video": lieux.videos.join(&r.nom).join("video.mkv").is_file(),
-            })).collect();
+            let references: Vec<Value> = selection(depot, ou)?.iter().map(|r| {
+                let mut carte = reference(r);
+                carte["image"] = premiere_image(depot, &r.nom).unwrap_or_default().into();
+                carte
+            }).collect();
             json!({ "references": references })
         }
         "ranger" => {
@@ -269,6 +304,31 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         "provenance" => {
             let (nombre, rang) = changer_provenance(depot, &a.textes("cibles"), a.texte("source"))?;
             json!({ "nombre": nombre, "rang": rang })
+        }
+        "fiche" => {
+            let nom = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", "Par exemple : reference fiche une-balade. Les noms sont ceux de la commande « liste »."))?;
+            let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi") })?;
+            let nom = f.nom.as_str(); // un nouveau titre lui a peut-être donné un nouveau nom
+            let dossier = depot.join("references").join(nom);
+            let collection = est_collection(&f);
+            // Une vidéo garde ses images sous le nom de leur seconde ; ce qui porte un autre nom est une photo ajoutée.
+            let (images, photos): (Vec<String>, Vec<String>) = fichiers_images(depot, nom).into_iter().partition(|i| collection || est_un_plan(i));
+            let mut plans = if collection { Vec::new() } else { noms_dans(&lieux.videos.join(nom).join("plans"), est_un_plan) };
+            if !collection {
+                plans.extend(images.iter().cloned());
+                plans.sort();
+                plans.dedup();
+            }
+            let lie = lire_json(&dossier.join("pinterest.json"));
+            let tableau = lie.as_ref().and_then(|l| l["tableau"].as_str());
+            let mut fiche = reference(&f);
+            fiche["pourquoi"] = f.texte("pourquoi").into();
+            fiche["images"] = json!(images);
+            fiche["photos"] = photos.iter().map(|p| json!({ "fichier": p, "source": source_de(&f, p) })).collect();
+            fiche["plans"] = json!(plans);
+            fiche["transcript"] = if dossier.join("transcript.md").is_file() { format!("references/{nom}/transcript.md") } else { String::new() }.into();
+            fiche["pinterest"] = tableau.map_or(Value::Null, |t| json!({ "tableau": t, "prises": lie.as_ref().and_then(|l| l["epingles"].as_array()).map_or(0, Vec::len) }));
+            fiche
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

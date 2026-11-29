@@ -1,0 +1,247 @@
+//! C254 : la fiche d'une référence. Une seule commande dit tout ce qu'il faut pour la montrer (ses images gardées,
+//! ses photos ajoutées, les images de la vidéo sur ce PC, son texte) et applique ce qu'on y change : son titre, son « pourquoi ».
+mod banc;
+use banc::Banc;
+use serde_json::{Value, json};
+
+fn balade() -> Banc {
+    let b = Banc::nouveau();
+    b.fiche("une-balade", r#"{ "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube", "titre": "Une balade", "auteur": "Lina Arroyo",
+        "duree": 492.4, "pourquoi": "Le rythme des plans.", "categorie": "video", "dossier": "canal", "photos": { "pont.jpg": "pinterest" } }"#);
+    for image in ["000m04s.jpg", "002m14s.jpg", "pont.jpg", "Pas-Une-Image.png"] {
+        b.ecrire(&format!("references/une-balade/images/{image}"), "image");
+    }
+    b.ecrire("references/une-balade/transcript.md", "# Transcript : Une balade\n\nOn longe le canal.\n");
+    b.ecrire("references/une-balade/pinterest.json", r#"{ "tableau": "https://www.pinterest.com/lina/canal/", "epingles": ["11", "12"] }"#);
+    let pc = b.videos.join("une-balade");
+    std::fs::create_dir_all(pc.join("plans")).unwrap();
+    for plan in ["000m04s.jpg", "001m00s.jpg", "002m14s.jpg", "notes.txt"] {
+        std::fs::write(pc.join("plans").join(plan), "image").unwrap();
+    }
+    std::fs::write(pc.join("video.mkv"), "vidéo").unwrap();
+    b
+}
+
+fn json_de(b: &Banc, args: &[&str]) -> Value {
+    let r = b.commande(args);
+    assert!(r.reussie, "{}", r.erreur);
+    serde_json::from_str(&r.sortie).unwrap_or_else(|e| panic!("{e} : {}", r.sortie))
+}
+
+#[test]
+fn fiche_dit_ce_qu_il_faut_pour_montrer_la_fiche_d_une_video() {
+    let b = balade();
+
+    assert_eq!(json_de(&b, &["fiche", "une-balade", "--json"]), json!({
+        "nom": "une-balade", "titre": "Une balade", "auteur": "Lina Arroyo", "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube",
+        "duree": 492, "serie": "", "categorie": "video", "dossier": "canal", "pourquoi": "Le rythme des plans.",
+        // Les images gardées d'une vidéo portent le nom de leur seconde ; le reste, ce sont des photos ajoutées, chacune avec sa provenance.
+        "images": ["000m04s.jpg", "002m14s.jpg"],
+        "photos": [{ "fichier": "pont.jpg", "source": "pinterest" }],
+        // Les images découpées qui attendent sur le PC, celles gardées comprises.
+        "plans": ["000m04s.jpg", "001m00s.jpg", "002m14s.jpg"],
+        // Le texte ne voyage pas dans la réponse : elle dit où le lire.
+        "texte": true, "transcript": "references/une-balade/transcript.md",
+        "video": true,
+        "pinterest": { "tableau": "https://www.pinterest.com/lina/canal/", "prises": 2 },
+    }));
+}
+
+#[test]
+fn fiche_se_lit_en_quelques_lignes() {
+    let b = balade();
+
+    let r = b.commande(&["fiche", "une-balade"]);
+
+    assert!(r.reussie, "{}", r.erreur);
+    assert_eq!(r.sortie, "Une balade (une-balade)\n\
+        Lina Arroyo · youtube · 8 min 12 s · https://www.youtube.com/watch?v=c\n\
+        Rangée dans video/canal\n\
+        Images gardées : 2 · photos ajoutées : 1 · images découpées sur ce PC : 3\n\
+        Texte : references/une-balade/transcript.md\n\
+        Vidéo sur ce PC : oui\n\
+        Tableau Pinterest : https://www.pinterest.com/lina/canal/ (épingles prises : 2)\n\
+        Pourquoi : Le rythme des plans.\n");
+}
+
+#[test]
+fn fiche_d_une_collection_montre_toutes_ses_images() {
+    let b = Banc::nouveau();
+    b.fiche("peintres", r#"{ "plateforme": "images", "titre": "Peintres", "source": "pinterest" }"#);
+    // Dans une collection, une image peut porter n'importe quel nom, même celui d'une seconde : ce sont toutes ses images.
+    for image in ["ciel.jpg", "000m04s.jpg"] {
+        b.ecrire(&format!("references/peintres/images/{image}"), "image");
+    }
+    std::fs::create_dir_all(b.videos.join("peintres/plans")).unwrap();
+    std::fs::write(b.videos.join("peintres/plans/001m00s.jpg"), "image").unwrap();
+
+    let f = json_de(&b, &["fiche", "peintres", "--json"]);
+
+    assert_eq!(f["images"], json!(["000m04s.jpg", "ciel.jpg"]));
+    assert_eq!((f["photos"].clone(), f["plans"].clone()), (json!([]), json!([])), "une collection n'a ni photo ajoutée ni image découpée");
+    assert_eq!((f["transcript"].clone(), f["texte"].clone(), f["video"].clone(), f["pinterest"].clone()), (json!(""), json!(false), json!(false), Value::Null));
+    assert_eq!(b.commande(&["fiche", "peintres"]).sortie, "Peintres (peintres)\ncollection d'images\nÀ ranger\nImages gardées : 2\nTexte : pas encore\n");
+}
+
+#[test]
+fn fiche_d_une_reference_inconnue_le_dit() {
+    let b = balade();
+    std::fs::create_dir_all(b.depot.join("references/dossier-sans-fiche")).unwrap();
+    const GESTE: &str = "Les noms sont ceux de la commande « liste ».\n";
+
+    let r = b.commande(&["fiche", "nulle-part"]);
+
+    assert!(!r.reussie);
+    assert_eq!(r.erreur, format!("Référence inconnue : nulle-part\n{GESTE}"));
+    // Un nom qui voudrait sortir du dépôt n'est le nom d'aucune référence.
+    assert_eq!(b.commande(&["fiche", "../videos/une-balade"]).erreur, format!("Référence inconnue : ../videos/une-balade\n{GESTE}"));
+    assert_eq!(b.commande(&["fiche", "dossier-sans-fiche"]).erreur, format!("Référence inconnue : dossier-sans-fiche\n{GESTE}"));
+    assert_eq!(b.commande(&["fiche"]).erreur, "Il manque le nom de la référence.\nPar exemple : reference fiche une-balade. Les noms sont ceux de la commande « liste ».\n");
+    // La page saura que la fiche n'existe pas.
+    b.ecrire_page("index.html", "<p>page</p>");
+    assert_eq!(b.page().appeler("fiche", json!({ "nom": "nulle-part" })).statut, 404);
+}
+
+#[test]
+fn fiche_illisible_n_est_pas_montree_vide() {
+    let b = balade();
+    b.fiche("abimee", "{ ceci n'est pas du JSON");
+
+    let r = b.commande(&["fiche", "abimee"]);
+
+    assert!(!r.reussie, "{}", r.sortie);
+    assert_eq!(r.erreur, "La fiche de abimee est illisible.\nOuvre references/abimee/reference.json et répare-la.\n");
+    // Et jamais réécrite : la renommer effacerait ce qu'elle contient.
+    assert!(!b.commande(&["fiche", "abimee", "--titre", "Réparée", "--pourquoi", "Pour voir."]).reussie);
+    assert_eq!(b.lire("references/abimee/reference.json"), "{ ceci n'est pas du JSON");
+    assert!(!b.depot.join("references/reparee").exists());
+}
+
+#[test]
+fn fiche_note_pourquoi_la_reference_est_gardee() {
+    let b = balade();
+
+    let f = json_de(&b, &["fiche", "une-balade", "--pourquoi", "  Les couleurs du soir.  ", "--json"]);
+
+    assert_eq!(f["pourquoi"], "Les couleurs du soir.");
+    let ecrite = b.json("references/une-balade/reference.json");
+    assert_eq!(ecrite["pourquoi"], "Les couleurs du soir.");
+    // Le reste de la fiche ne bouge pas.
+    assert_eq!((ecrite["titre"].clone(), ecrite["duree"].clone(), ecrite["photos"].clone()), (json!("Une balade"), json!(492.4), json!({ "pont.jpg": "pinterest" })));
+    // Vider le texte est permis : c'est l'effacer.
+    assert_eq!(json_de(&b, &["fiche", "une-balade", "--pourquoi", "", "--json"])["pourquoi"], "");
+    assert_eq!(b.json("references/une-balade/reference.json")["pourquoi"], "");
+}
+
+#[test]
+fn fiche_refuse_un_pourquoi_trop_long() {
+    let b = balade();
+    let long = "é".repeat(2001);
+
+    let r = b.commande(&["fiche", "une-balade", "--pourquoi", &long]);
+
+    assert!(!r.reussie);
+    assert_eq!(r.erreur, "Ce texte fait 2001 caractères : c'est 2000 au plus.\nRaccourcis-le.\n");
+    assert_eq!(b.json("references/une-balade/reference.json")["pourquoi"], "Le rythme des plans.");
+    assert!(b.commande(&["fiche", "une-balade", "--pourquoi", &"é".repeat(2000)]).reussie);
+}
+
+/// La balade, citée par un groupe et par deux miniatures.
+fn balade_citee() -> Banc {
+    let b = balade();
+    b.ecrire("groupes/ponts.json", r#"{ "titre": "Ponts", "images": ["une-balade/pont.jpg", "une-balade-de-nuit/pont.jpg"] }"#);
+    b.ecrire("groupes/ciels.json", "{\"titre\":\"Ciels\",\"images\":[\"ailleurs/ciel.jpg\"]}");
+    b.ecrire("categories.json", r#"[{ "nom": "video", "titre": "Vidéo", "miniature": "une-balade/000m04s.jpg", "dossiers": [{ "nom": "canal", "titre": "Canal", "miniature": "une-balade/pont.jpg" }] }]"#);
+    b
+}
+
+#[test]
+fn fiche_renommee_change_de_dossier_dans_le_depot_et_sur_le_pc() {
+    let b = balade_citee();
+
+    let f = json_de(&b, &["fiche", "une-balade", "--titre", "  Le canal, au petit matin ", "--json"]);
+
+    // La réponse est la fiche sous son nouveau nom : c'est par lui qu'on la désigne maintenant.
+    assert_eq!((f["nom"].clone(), f["titre"].clone()), (json!("le-canal-au-petit-matin"), json!("Le canal, au petit matin")));
+    assert_eq!((f["images"].clone(), f["video"].clone()), (json!(["000m04s.jpg", "002m14s.jpg"]), json!(true)));
+    assert_eq!(f["transcript"], "references/le-canal-au-petit-matin/transcript.md");
+    assert!(!b.depot.join("references/une-balade").exists() && !b.videos.join("une-balade").exists(), "l'ancien nom ne reste nulle part");
+    assert!(b.depot.join("references/le-canal-au-petit-matin/images/pont.jpg").is_file());
+    assert!(b.videos.join("le-canal-au-petit-matin/plans/001m00s.jpg").is_file());
+    let ecrite = b.json("references/le-canal-au-petit-matin/reference.json");
+    assert_eq!((ecrite["titre"].clone(), ecrite["titre_origine"].clone()), (json!("Le canal, au petit matin"), json!("Une balade")));
+    assert_eq!(ecrite["photos"], json!({ "pont.jpg": "pinterest" }), "le reste de la fiche ne bouge pas");
+}
+
+#[test]
+fn fiche_renommee_est_suivie_par_les_groupes_et_les_miniatures() {
+    let b = balade_citee();
+    let ciels = b.lire("groupes/ciels.json");
+
+    assert!(b.commande(&["fiche", "une-balade", "--titre", "Le canal"]).reussie);
+
+    // Seules ses images changent de nom : une autre référence dont le nom commence pareil n'est pas touchée.
+    assert_eq!(b.json("groupes/ponts.json")["images"], json!(["le-canal/pont.jpg", "une-balade-de-nuit/pont.jpg"]));
+    assert_eq!(b.lire("groupes/ciels.json"), ciels, "un groupe qui ne la cite pas n'est pas réécrit");
+    let categories = b.json("categories.json");
+    assert_eq!((categories[0]["miniature"].clone(), categories[0]["dossiers"][0]["miniature"].clone()), (json!("le-canal/000m04s.jpg"), json!("le-canal/pont.jpg")));
+    assert_eq!(b.commande(&["categories"]).sortie, "Vidéo\t1 référence\tle-canal/000m04s.jpg\nVidéo/Canal\t1 référence\tle-canal/pont.jpg\nÀ ranger\t0 référence\n");
+}
+
+#[test]
+fn fiche_garde_son_tout_premier_titre() {
+    let b = balade();
+
+    // Un titre qui donne le même nom de dossier : rien ne bouge, seul le titre change.
+    let f = json_de(&b, &["fiche", "une-balade", "--titre", "Une balade !", "--json"]);
+
+    assert_eq!((f["nom"].clone(), f["titre"].clone()), (json!("une-balade"), json!("Une balade !")));
+    assert!(b.videos.join("une-balade/video.mkv").is_file());
+    json_de(&b, &["fiche", "une-balade", "--titre", "Canal", "--json"]);
+    let ecrite = b.json("references/canal/reference.json");
+    assert_eq!((ecrite["titre"].clone(), ecrite["titre_origine"].clone()), (json!("Canal"), json!("Une balade")));
+}
+
+#[test]
+fn fiche_refuse_un_titre_vide_trop_long_ou_deja_pris() {
+    let b = balade();
+    b.fiche("le-canal", r#"{ "plateforme": "images", "titre": "Le canal" }"#);
+    std::fs::create_dir_all(b.videos.join("au-bord-de-l-eau")).unwrap();
+    let avant = b.lire("references/une-balade/reference.json");
+
+    assert_eq!(b.commande(&["fiche", "une-balade", "--titre", "   "]).erreur, "Il manque le nouveau titre.\nPar exemple : reference fiche vox-cartes --titre \"Vox · cartes animées\".\n");
+    assert_eq!(b.commande(&["fiche", "une-balade", "--titre", &"é".repeat(201)]).erreur, "Ce titre fait 201 caractères : c'est 200 au plus.\nRaccourcis-le.\n");
+    assert_eq!(b.commande(&["fiche", "une-balade", "--titre", "Le canal"]).erreur, "Le nom le-canal est déjà pris.\nDonne un autre titre.\n");
+    // Pris aussi quand seul le dossier des vidéos du PC porte ce nom.
+    assert_eq!(b.commande(&["fiche", "une-balade", "--titre", "Au bord de l'eau"]).erreur, "Le nom au-bord-de-l-eau est déjà pris.\nDonne un autre titre.\n");
+    // Rien n'est écrit à moitié : un pourquoi donné avec un titre refusé n'est pas noté.
+    assert!(!b.commande(&["fiche", "une-balade", "--titre", "Le canal", "--pourquoi", "Autre chose."]).reussie);
+    assert_eq!(b.lire("references/une-balade/reference.json"), avant);
+    assert!(b.videos.join("une-balade/video.mkv").is_file());
+}
+
+#[test]
+fn fiche_change_le_titre_et_le_pourquoi_d_un_seul_coup() {
+    let b = balade();
+
+    let f = json_de(&b, &["fiche", "une-balade", "--titre", "Le canal", "--pourquoi", "La lumière.", "--json"]);
+
+    assert_eq!((f["nom"].clone(), f["titre"].clone(), f["pourquoi"].clone()), (json!("le-canal"), json!("Le canal"), json!("La lumière.")));
+    assert_eq!(b.json("references/le-canal/reference.json")["pourquoi"], "La lumière.");
+}
+
+#[test]
+fn fiche_renomme_comme_l_outil_node() {
+    let Some(node) = banc::node() else { return };
+    let (a, b) = (balade_citee(), balade_citee());
+
+    let par_node = a.node(&node, &["renommer", "une-balade", "Le canal, au petit matin"]);
+    let par_rust = b.commande(&["fiche", "une-balade", "--titre", "Le canal, au petit matin"]);
+
+    assert!(par_node.reussie && par_rust.reussie, "{}{}", par_node.erreur, par_rust.erreur);
+    // Les mêmes fichiers, écrits de la même façon : l'un relit ce que l'autre a écrit sans différence.
+    for fichier in ["references/le-canal-au-petit-matin/reference.json", "groupes/ponts.json", "groupes/ciels.json"] {
+        assert_eq!(b.lire(fichier), a.lire(fichier), "{fichier}");
+    }
+    assert!(a.videos.join("le-canal-au-petit-matin/video.mkv").is_file() && b.videos.join("le-canal-au-petit-matin/video.mkv").is_file());
+}

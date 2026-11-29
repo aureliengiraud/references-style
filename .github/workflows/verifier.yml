@@ -11,3 +11,5 @@ jobs:
       - run: node verifier.mjs
       - run: which ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
       - run: node --test "test/*.test.mjs"
+      # La version Rust : son cœur et sa commande, comparés à l'outil Node sur les mêmes dossiers.
+      - run: cargo test --workspace

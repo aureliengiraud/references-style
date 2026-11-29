@@ -1,0 +1,10 @@
+[package]
+name = "coeur"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+# Le paquet de l'équipe Unicode de Rust : enlève les accents comme le « normalize('NFD') » de l'outil Node.
+unicode-normalization = "0.1"

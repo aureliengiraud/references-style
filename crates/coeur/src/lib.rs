@@ -1,0 +1,122 @@
+//! Le cœur de l'outil « reference » : toutes les règles vivent ici.
+//! La commande, le MCP et la page appellent ces fonctions, donc ils ne peuvent pas se contredire.
+//! Il lit et écrit les mêmes fichiers que l'outil Node qu'il remplace.
+
+mod categories;
+pub use categories::{Categorie, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
+
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+use std::{env, fmt, fs};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+/// Une panne dite simplement, avec le geste qui la répare.
+#[derive(Debug)]
+pub struct Souci {
+    pub message: String,
+    pub geste: String,
+    /// Pour la page locale : 404 quand la chose demandée n'existe pas.
+    pub statut: u16,
+}
+
+impl Souci {
+    pub fn new(message: impl Into<String>, geste: impl Into<String>) -> Souci {
+        Souci { message: message.into(), geste: geste.into(), statut: 400 }
+    }
+
+    /// La chose demandée n'existe pas.
+    pub fn inconnu(message: impl Into<String>, geste: impl Into<String>) -> Souci {
+        Souci { statut: 404, ..Souci::new(message, geste) }
+    }
+}
+
+impl fmt::Display for Souci {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.geste.is_empty() { write!(f, "{}", self.message) } else { write!(f, "{}\n{}", self.message, self.geste) }
+    }
+}
+
+impl std::error::Error for Souci {}
+
+pub type Rendu<T> = Result<T, Souci>;
+
+/// Le dépôt (léger, dans Git) et le dossier des vidéos (lourd, sur le PC seulement).
+pub struct Lieux {
+    pub depot: PathBuf,
+    pub videos: PathBuf,
+}
+
+impl Lieux {
+    /// REFERENCES_DEPOT et REFERENCES_VIDEOS, sinon le dossier courant et Parallaxes\references de l'utilisateur.
+    pub fn de_l_environnement() -> Lieux {
+        // ponytail: le dépôt par défaut est le dossier courant ; le chercher à partir du programme quand il sera installé sur le PC (C247).
+        let depot = env::var_os("REFERENCES_DEPOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let videos = env::var_os("REFERENCES_VIDEOS").map(PathBuf::from)
+            .unwrap_or_else(|| env::home_dir().unwrap_or_default().join("Parallaxes").join("references"));
+        Lieux { depot, videos }
+    }
+}
+
+/// Une référence : le nom de son dossier et sa fiche, gardée telle qu'elle est écrite pour ne perdre aucun champ.
+pub struct Fiche {
+    pub nom: String,
+    pub champs: Map<String, Value>,
+    /// Faux quand reference.json manque ou n'est pas du JSON : on la liste, on ne la réécrit jamais.
+    pub lisible: bool,
+}
+
+impl Fiche {
+    /// Un champ de texte de la fiche, vide s'il manque.
+    pub fn texte(&self, champ: &str) -> &str {
+        self.champs.get(champ).and_then(Value::as_str).unwrap_or("")
+    }
+}
+
+pub(crate) fn lire_json(fichier: &Path) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(fichier).ok()?).ok()
+}
+
+/// Écrit comme l'outil Node : deux espaces, une fin de ligne. Un fichier écrit par l'un se relit sans différence par l'autre.
+pub(crate) fn ecrire_json(fichier: &Path, valeur: &Value) -> Rendu<()> {
+    let texte = format!("{}\n", serde_json::to_string_pretty(valeur).expect("une valeur JSON s'écrit toujours"));
+    fs::write(fichier, texte).map_err(|e| Souci::new(format!("Impossible d'écrire {} : {e}", fichier.display()), ""))
+}
+
+pub(crate) fn pluriel(n: usize, mot: &str) -> String {
+    format!("{n} {mot}{}", if n > 1 { "s" } else { "" })
+}
+
+/// Les références du dépôt, par nom, avec leur fiche ; le modèle n'en est pas une. Une fiche illisible reste listée, vide.
+pub fn references(depot: &Path) -> Rendu<Vec<Fiche>> {
+    let dir = depot.join("references");
+    let dossiers = fs::read_dir(&dir).map_err(|_| Souci::new(
+        format!("Pas de bibliothèque ici : {}", depot.display()),
+        "Lance la commande depuis le dépôt references-style, ou donne son dossier dans REFERENCES_DEPOT.",
+    ))?;
+    let mut fiches: Vec<Fiche> = dossiers.flatten()
+        .filter(|d| d.path().is_dir())
+        .map(|d| d.file_name().to_string_lossy().into_owned())
+        .filter(|nom| nom != "_modele")
+        .map(|nom| {
+            match lire_json(&dir.join(&nom).join("reference.json")) {
+                Some(Value::Object(champs)) => Fiche { nom, champs, lisible: true },
+                _ => Fiche { nom, champs: Map::new(), lisible: false },
+            }
+        })
+        .collect();
+    fiches.sort_by(|a, b| a.nom.cmp(&b.nom));
+    Ok(fiches)
+}
+
+/// Un nom de dossier : minuscules, chiffres et tirets, 60 caractères au plus. Le même que celui de l'outil Node.
+pub fn slug(texte: &str) -> String {
+    let sans_accent = texte.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase();
+    let mut s = String::new();
+    for c in sans_accent.chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() { s.push(c) } else if !s.ends_with('-') { s.push('-') }
+    }
+    s.truncate(60);
+    let s = s.trim_matches('-');
+    if s.is_empty() { "reference".into() } else { s.into() }
+}

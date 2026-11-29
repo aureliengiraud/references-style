@@ -1,0 +1,13 @@
+[package]
+name = "commande"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "reference"
+path = "src/main.rs"
+
+[dependencies]
+coeur = { path = "../coeur" }
+serde_json.workspace = true

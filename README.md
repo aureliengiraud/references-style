@@ -174,6 +174,23 @@ Il lui faut un modèle : un fichier `ggml-*.bin` de whisper.cpp, à poser dans `
 
 L'outil lui-même n'a aucune dépendance : Node seul. La page n'écoute que ce PC (`127.0.0.1`).
 
+## La version Rust, en cours
+
+L'outil passe en Rust, avec une interface Angular Material, étape par étape (plan C240 à C262). L'outil Node ci-dessus reste celui qui sert, jusqu'à ce que chaque commande soit passée. Les deux lisent et écrivent les mêmes fichiers.
+
+Déjà en Rust (`crates/coeur` pour les règles, `crates/commande` pour la commande `reference`) :
+
+```
+cargo run -q -p commande -- liste [--dans "Catégorie[/Dossier]" | --a-ranger]
+cargo run -q -p commande -- ranger <nom…> [--serie "<série>"] --dans "Catégorie[/Dossier]"
+cargo run -q -p commande -- categories
+cargo run -q -p commande -- categorie "Catégorie[/Dossier]" [--titre "<titre>"] [--miniature <reference/image.jpg>] [--retirer]
+```
+
+Les catégories rangent les références sans rien déplacer : la fiche d'une référence note `categorie` et `dossier`, et `categories.json`, à la racine, garde l'ordre, les titres et les miniatures. `--dans ""` remet une référence à ranger. Une catégorie sans miniature choisie montre la première image de ses références.
+
+Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `liste`, mêmes noms de dossier pour un même titre).
+
 ## Garde-fou
 
 `node verifier.mjs` refuse une vidéo, un fichier de plus de 2 Mo et une vidéo de référence sans lien.

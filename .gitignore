@@ -7,3 +7,6 @@
 *.m4v
 *.flv
 *.wmv
+
+# Ce que cargo compile
+target/

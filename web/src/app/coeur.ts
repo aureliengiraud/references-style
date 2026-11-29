@@ -45,6 +45,13 @@ export const duree = (secondes: number) =>
     ? `${Math.floor(secondes / 60)}:${String(Math.round(secondes % 60)).padStart(2, '0')}`
     : '';
 
+/** « Caméra » se cherche aussi en tapant « camera ». */
+export const sansAccent = (texte: string) =>
+  texte
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
 /** La seule porte de la page vers le cœur : une commande, ses arguments, sa réponse. */
 @Injectable({ providedIn: 'root' })
 export class Coeur {

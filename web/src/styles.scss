@@ -334,3 +334,63 @@ section.carte,
   border-radius: 12px;
   background: #fff;
 }
+
+// L'intérieur d'une catégorie ou d'un dossier.
+.fil {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--doux);
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: none;
+    font-weight: 500;
+  }
+  [aria-current] {
+    color: #1a1c1e;
+    font-weight: 500;
+  }
+}
+.ligne.haut {
+  align-items: flex-start;
+  gap: 16px 24px;
+}
+.vignette.petite {
+  flex: 0 0 240px;
+  max-width: 100%;
+}
+fieldset.ligne legend {
+  float: left;
+  margin-right: 12px;
+  line-height: 40px;
+}
+.filtre {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--trait-fort);
+  border-radius: 20px;
+  background: #fff;
+  color: #1a1c1e;
+  font-weight: 500;
+  cursor: pointer;
+
+  span {
+    color: var(--doux);
+    font-weight: 400;
+  }
+}
+.filtre[aria-pressed='true'] {
+  border-color: var(--mat-sys-primary);
+  background: var(--puce-fond);
+  color: var(--puce-texte);
+}
+.puce.doux {
+  color: var(--doux);
+}

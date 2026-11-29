@@ -10,3 +10,6 @@
 
 # Ce que cargo compile
 target/
+
+# Le programme construit pour Windows, déposé à la racine sur le PC
+/reference.exe

@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationStart, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { ANCIENNE, Coeur } from './coeur';
 import { Icone } from './icone';
 
@@ -32,6 +32,12 @@ import { Icone } from './icone';
 export class App {
   protected readonly coeur = inject(Coeur);
   protected readonly ancienne = ANCIENNE;
+
+  constructor() {
+    // Un souci appartient à l'écran où il est arrivé : changer d'écran l'efface.
+    inject(Router).events.subscribe((e) => e instanceof NavigationStart && this.coeur.souci.set(null));
+  }
+
   // Les rubriques pas encore refaites : elles s'ouvrent dans l'ancienne page.
   protected readonly rubriques = [
     { nom: 'Bibliothèque', adresse: '#/bibliotheque' },

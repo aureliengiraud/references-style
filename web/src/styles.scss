@@ -394,3 +394,18 @@ fieldset.ligne legend {
 .puce.doux {
   color: var(--doux);
 }
+a.filtre {
+  text-decoration: none;
+}
+.menu {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--trait-fort);
+  border-radius: 8px;
+  background: #fff;
+  color: #1a1c1e;
+}
+section[id] {
+  scroll-margin-top: 16px;
+}

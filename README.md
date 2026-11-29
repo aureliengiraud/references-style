@@ -197,6 +197,16 @@ Pour une appli sans terminal (Claude Desktop, Codex, Studio Vidéo), `reference 
 
 `images` range les images d'un dossier par provenance : Pinterest, autres vidéos (les images d'une vidéo de référence), mon parcours. La provenance est celle déjà notée par l'outil Node (la `source` d'une collection, les `photos` d'une vidéo) ; `provenance … --source moi` marque tes propres photos.
 
+### La nouvelle page
+
+`reference ui [--port 5200]` sert la nouvelle page, en Angular Material (`web/`), à l'adresse qu'elle affiche en démarrant : http://127.0.0.1:5200. L'ancienne page (l'outil Node, port 5199) continue de tourner à côté : les écrans pas encore refaits s'y ouvrent, et la nouvelle page le dit à chaque fois.
+
+Déjà refaits : l'accueil par catégories (une carte par catégorie avec sa miniature, « À ranger », créer et renommer une catégorie), l'intérieur d'une catégorie (chercher, filtrer, cocher et déplacer, choisir la miniature, créer un dossier) et le dossier (ses vidéos, puis ses images rangées par provenance, à déplacer d'un rang à l'autre).
+
+La page passe par la même porte que la commande et le MCP : `POST /api/<commande>` avec les arguments en JSON rend la réponse de la commande. Ses protections sont celles de l'ancienne page, plus deux : elle n'écoute que 127.0.0.1 ; elle refuse un autre nom d'hôte, une autre origine, une écriture qui n'est pas du JSON, une demande de plus de 64 Ko, un chemin qui sort de son dossier ; elle dit au navigateur de ne charger que ses propres fichiers et de ne pas se laisser afficher dans un autre site. Aucune police ni aucun script ne vient d'Internet.
+
+Pour la construire et l'essayer, dans `web/` : `npm install` une fois, puis `npm run build` (la page arrive dans `web/dist`, que `reference ui` sert). `npm run e2e` construit la page et le programme, puis essaie les écrans dans un vrai navigateur, contre le vrai programme lancé sur une bibliothèque jetable.
+
 Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `liste`, mêmes noms de dossier pour un même titre).
 
 ## Garde-fou

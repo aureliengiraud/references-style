@@ -1,0 +1,27 @@
+name: Programme pour Windows
+# À la demande seulement (bouton « Run workflow ») : une machine Windows de GitHub compte double dans les minutes gratuites.
+on: workflow_dispatch
+jobs:
+  construire:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: cargo build --release -p commande
+      # Le paquet se dépose tel quel à la racine du dépôt, sur le PC : reference.exe, et la page dans web\dist.
+      - shell: cmd
+        run: |
+          mkdir paquet
+          copy target\release\reference.exe paquet\
+          xcopy /E /I web\dist paquet\web\dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-windows
+          path: paquet
+          retention-days: 30

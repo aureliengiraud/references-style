@@ -52,15 +52,22 @@ export const sansAccent = (texte: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
+const LECTURES = ['liste', 'categories', 'images'];
+
 /** La seule porte de la page vers le cœur : une commande, ses arguments, sa réponse. */
 @Injectable({ providedIn: 'root' })
 export class Coeur {
   /** Le dernier souci, dit en haut de la page avec le geste qui en sort. */
   readonly souci = signal<Souci | null>(null);
 
-  /** Rend la réponse de la commande, ou rien si elle a refusé (le souci est alors affiché). */
+  /**
+   * Rend la réponse de la commande, ou rien si elle a refusé (le souci est alors affiché).
+   * Un souci reste affiché jusqu'au geste suivant : une commande qui écrit, ou un changement d'écran.
+   * Une lecture qui réussit ne l'efface pas, car un écran en lance plusieurs à la fois.
+   */
   async appeler<T>(commande: string, args: object = {}): Promise<T | null> {
     let souci: Souci = { message: 'Le programme ne répond plus.', geste: 'Relance « reference ui ».' };
+    if (!LECTURES.includes(commande)) this.souci.set(null);
     try {
       const reponse = await fetch(`/api/${commande}`, {
         method: 'POST',
@@ -68,10 +75,7 @@ export class Coeur {
         body: JSON.stringify(args),
       });
       const corps = await reponse.json();
-      if (reponse.ok) {
-        this.souci.set(null);
-        return corps as T;
-      }
+      if (reponse.ok) return corps as T;
       souci = { message: corps.erreur, geste: corps.geste ?? '' };
     } catch {
       // Le programme est arrêté, ou sa réponse n'est pas du JSON : le souci par défaut le dit.

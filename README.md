@@ -256,6 +256,8 @@ Sur le PC, deux façons d'avoir le programme, puis `ouvrir-la-nouvelle-page.cmd`
 
 Pour construire et essayer la page pendant qu'on la change, dans `web/` : `npm install` une fois, puis `npm run build` (la page arrive dans `web/dist`, que `reference ui` sert). `npm run e2e` construit la page et le programme, puis essaie les écrans dans un vrai navigateur, contre le vrai programme lancé sur une bibliothèque jetable.
 
+La preuve avant la bascule : `node preuve.mjs` compare l'ancien outil et la nouvelle commande sur une copie de la bibliothèque (les fiches, les textes, les groupes ; les vidéos restent où elles sont, elles ne sont que lues). Elle passe `liste`, `groupes`, douze recherches, les extraits de chaque vidéo et leurs demandes, les crédits de chaque planche et `etat`, puis fait lire chaque fiche par la nouvelle commande. Elle montre la première ligne qui diffère, vérifie qu'aucun fichier n'a été ajouté, retiré ou changé, et retire sa copie. Il lui faut le programme Rust : `reference.exe` à la racine ou dans `target/release`, ou `--programme <chemin>`.
+
 Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `liste`, mêmes noms de dossier pour un même titre).
 
 ## Garde-fou

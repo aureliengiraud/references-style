@@ -74,7 +74,17 @@ fn en_souci(souci: &Souci) -> Response {
 
 async fn api(State(etat): State<Arc<Etat>>, Morceaux(commande): Morceaux<String>, corps: Bytes) -> Response {
     let arguments = if corps.iter().all(u8::is_ascii_whitespace) { Ok(json!({})) } else { serde_json::from_slice(&corps) };
-    let reponse = arguments.map_err(|e| Souci::new(format!("Ce n'est pas du JSON : {e}"), "")).and_then(|a| coeur::appeler(&etat.lieux, &commande, &a));
+    let reponse = arguments.map_err(|e| Souci::new(format!("Ce n'est pas du JSON : {e}"), "")).and_then(|a| {
+        // Aucun chemin de ce PC ne vient du navigateur : la page ne fait entrer que ce que l'outil trouve lui-même.
+        let chemin = coeur::commande(&commande).ok().and_then(|c| c.chemins.iter().find(|cle| a.get(**cle).is_some()).copied());
+        match chemin {
+            Some(cle) => Err(Souci::new(
+                format!("« {cle} » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur."),
+                "Pose les images dans le dossier à trier, ou passe par la commande.",
+            )),
+            None => coeur::appeler(&etat.lieux, &commande, &a),
+        }
+    });
     match reponse {
         Ok(valeur) => en_json(StatusCode::OK, &valeur),
         Err(souci) => en_souci(&souci),

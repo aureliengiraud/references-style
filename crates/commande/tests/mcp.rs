@@ -186,6 +186,7 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
         appeler("decouper", json!({ "nom": "une-balade" })), appeler("capturer", json!({ "nom": "une-balade", "seconde": 2 })),
         appeler("transcrire", json!({ "nom": "une-balade" })), appel(6, "chercher", json!({ "mots": "whisper" })),
         appeler("ajouter", json!({ "lien": "https://www.youtube.com/watch?v=abc" })), appel(8, "chercher", json!({ "mots": "yt-dlp" })),
+        appeler("importer", json!({ "nom": "Essai" })), appel(10, "chercher", json!({ "mots": "importer" })),
     ]);
 
     // Découper ou capturer lance ffmpeg sur son PC et remplace ses images gardées : ces commandes ne sont ni annoncées ni lancées par le MCP.
@@ -196,7 +197,9 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
     assert_eq!(r[6]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(r[8]["result"]["structuredContent"]["commandes"], json!([]));
     // Télécharger une vidéo se décide lien par lien : c'est lui qui le fait.
-    for (reponse, commande) in [(&r[3], "decouper"), (&r[4], "capturer"), (&r[5], "transcrire"), (&r[7], "ajouter")] {
+    assert_eq!(r[10]["result"]["structuredContent"]["commandes"], json!([]));
+    // Faire entrer des fichiers de son PC dans la bibliothèque aussi.
+    for (reponse, commande) in [(&r[3], "decouper"), (&r[4], "capturer"), (&r[5], "transcrire"), (&r[7], "ajouter"), (&r[9], "importer")] {
         assert_eq!(reponse["result"]["isError"], true);
         assert_eq!(reponse["result"]["structuredContent"]["erreur"]["message"], format!("« {commande} » reste un geste de la personne : il ne passe pas par le MCP."));
     }

@@ -229,6 +229,15 @@ pub fn fabriquer_film(fichier: &Path, plans: &[&str]) {
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
 }
 
+/// Une image d'essai fabriquée par ffmpeg (un aplat rouge), dans ce dossier, créé au besoin. Rend son chemin.
+pub fn fabriquer_image(dossier: &Path, nom: &str, taille: &str) -> String {
+    fs::create_dir_all(dossier).unwrap();
+    let fichier = dossier.join(nom);
+    let r = Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", &format!("color=red:s={taille}"), "-frames:v", "1", "-y"]).arg(&fichier).output().unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    fichier.display().to_string()
+}
+
 /// ffmpeg est-il sur cette machine ? Les essais qui découpent un vrai film sautent sans lui.
 pub fn ffmpeg() -> bool {
     Command::new("ffmpeg").arg("-version").output().is_ok_and(|r| r.status.success())

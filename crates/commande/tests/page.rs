@@ -227,3 +227,28 @@ fn sans_page_construite_la_commande_le_dit() {
     assert!(r.erreur.starts_with("La page n'est pas construite"), "{}", r.erreur);
     assert!(r.erreur.contains("npm run build"), "{}", r.erreur);
 }
+
+#[test]
+fn la_page_fait_entrer_le_dossier_a_trier_jamais_un_chemin_venu_du_navigateur() {
+    if !banc::ffmpeg() {
+        return;
+    }
+    let b = bibliotheque();
+    let ailleurs = b.videos.parent().unwrap().join("ailleurs");
+    let photo = banc::fabriquer_image(&ailleurs, "photo.png", "320x200");
+    banc::fabriquer_image(&b.videos.join("_a-trier"), "brume.png", "320x200");
+    let page = b.page();
+
+    let refus = page.appeler("importer", json!({ "nom": "Brume", "chemins": [photo] }));
+
+    assert_eq!(refus.statut, 400);
+    assert_eq!(refus.json(), json!({
+        "erreur": "« chemins » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur.",
+        "geste": "Pose les images dans le dossier à trier, ou passe par la commande.",
+    }));
+    assert!(!b.depot.join("references/brume").exists(), "rien n'est entré");
+    assert_eq!(page.appeler("importer", json!({ "nom": "Brume", "chemins": [] })).statut, 400, "même vide");
+    // Sans chemin, l'outil prend le dossier à trier, qu'il connaît lui-même.
+    let r = page.appeler("importer", json!({ "nom": "Brume", "source": "midjourney" }));
+    assert_eq!((r.statut, r.json()), (200, json!({ "nom": "brume", "images": ["brume.jpg"], "refusees": [] })));
+}

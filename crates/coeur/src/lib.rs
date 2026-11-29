@@ -8,10 +8,12 @@ mod categories;
 mod decoupe;
 mod fiches;
 mod images;
+mod import;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
 pub use api::{Commande, TOUTE, appeler, catalogue, commande, verifier_appel};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
+pub use import::{Import, importer};
 pub use images::{Image, Rang, SOURCES, changer_provenance, chemin_d_image, images, rangs, titre_de_source};
 
 use serde_json::{Map, Value};

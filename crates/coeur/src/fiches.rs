@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 use std::{fs, io, thread};
 
-const MAX_TITRE: usize = 200;
+pub(crate) const MAX_TITRE: usize = 200;
 pub(crate) const MAX_POURQUOI: usize = 2000;
 /// Les images d'une vidéo gardées dans le dépôt : dix au plus.
 pub(crate) const MAX_IMAGES: usize = 10;

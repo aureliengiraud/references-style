@@ -220,6 +220,13 @@ fn depuis_1970() -> std::time::Duration {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
 }
 
+/// Le jour d'aujourd'hui, pour dater une fiche.
+// ponytail: le jour est compté en temps universel : entre minuit et une ou deux heures du matin à Paris, c'est encore la veille.
+// Prendre le paquet « chrono » si ça gêne.
+pub(crate) fn aujourd_hui() -> String {
+    jour(depuis_1970().as_secs())
+}
+
 fn panne(e: io::Error) -> Souci {
     Souci::new(format!("La référence n'a pas pu être rangée : {e}"), "")
 }
@@ -298,11 +305,9 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
     let titre = if arrivee.titre.is_empty() { nom.clone() } else { arrivee.titre };
     let dossier = lieux.depot.join("references").join(&nom);
     fs::create_dir_all(&dossier).map_err(panne)?;
-    // ponytail: le jour est compté en temps universel : entre minuit et une ou deux heures du matin à Paris, c'est encore la veille.
-    // Prendre le paquet « chrono » si ça gêne.
     let Value::Object(mut champs) = json!({
         "url": lien, "plateforme": site, "titre": titre, "auteur": arrivee.auteur, "duree": arrivee.duree,
-        "ajoute_le": jour(depuis_1970().as_secs()), "pourquoi": pourquoi,
+        "ajoute_le": aujourd_hui(), "pourquoi": pourquoi,
     }) else { unreachable!("un objet JSON") };
     // La série : ce qui range ensemble les vidéos d'une même chaîne.
     let serie: String = demande.serie.unwrap_or("").trim().chars().take(80).collect();

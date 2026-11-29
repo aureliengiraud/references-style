@@ -6,6 +6,7 @@ use crate::ajout::{Demande, ajouter};
 use crate::decoupe::{capturer, decouper};
 use crate::fiches::{Changement, regler_fiche};
 use crate::transcript::transcrire;
+use crate::import::importer;
 use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
 use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
 use std::path::Path;
@@ -22,6 +23,9 @@ pub struct Commande {
     /// Les arguments qui suppriment quelque chose ou réécrivent ses mots : permis à la commande et à la page, jamais au MCP.
     /// Avec TOUTE, c'est la commande entière qui reste à la personne.
     pub reserves: &'static [&'static str],
+    /// Les arguments qui désignent des fichiers de ce PC : ils se donnent à la main, dans un terminal.
+    /// La page ne les transmet jamais : aucun chemin ne vient du navigateur.
+    pub chemins: &'static [&'static str],
 }
 
 /// Dans « reserves » : la commande entière reste un geste de la personne (elle lance un programme sur son PC, ou remplace
@@ -108,6 +112,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("image", texte("Sa première image gardée, « reference/image.jpg » ; vide si elle n'en a pas.")),
             ]), "Par nom."))], &["references"]),
             reserves: &[],
+            chemins: &[],
         },
         Commande {
             nom: "ranger",
@@ -124,6 +129,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("creations", textes("Ce qui a été créé en passant, en phrases.")),
             ], &["nombre", "ou", "creations"]),
             reserves: &[],
+            chemins: &[],
         },
         Commande {
             nom: "categories",
@@ -135,6 +141,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("a_ranger", nombre("Les références sans catégorie.")),
             ], &["categories", "a_ranger"]),
             reserves: &[],
+            chemins: &[],
         },
         Commande {
             nom: "categorie",
@@ -148,6 +155,7 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["chemin"]),
             sortie: objet(&[("phrase", texte("Ce qui a été fait."))], &["phrase"]),
             reserves: &["retirer"],
+            chemins: &[],
         },
         Commande {
             nom: "images",
@@ -159,6 +167,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("images", textes("« reference/image.jpg », seulement quand une provenance est demandée.")),
             ], &["source", "titre", "nombre"]), "Un rang par provenance."))], &["rangs"]),
             reserves: &[],
+            chemins: &[],
         },
         Commande {
             nom: "provenance",
@@ -170,6 +179,7 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["cibles", "source"]),
             sortie: objet(&[("nombre", nombre("Les images concernées.")), ("rang", texte("Le rang où elles se lisent maintenant."))], &["nombre", "rang"]),
             reserves: &[],
+            chemins: &[],
         },
         Commande {
             nom: "fiche",
@@ -192,6 +202,7 @@ pub fn catalogue() -> Vec<Commande> {
                     "properties": { "tableau": { "type": "string" }, "prises": { "type": "integer" } }, "required": ["tableau", "prises"] })),
             ]),
             reserves: &["titre", "pourquoi", "images"],
+            chemins: &[],
         },
         Commande {
             nom: "decouper",
@@ -206,6 +217,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("images", textes("Celles gardées dans le dépôt.")),
             ], &["decoupees", "images"]),
             reserves: &[TOUTE],
+            chemins: &[],
         },
         Commande {
             nom: "capturer",
@@ -217,6 +229,7 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["nom"]),
             sortie: objet(&[("image", texte("Le nom de l'image, d'après sa seconde : 002m14s.jpg."))], &["image"]),
             reserves: &[TOUTE],
+            chemins: &[],
         },
         Commande {
             nom: "transcrire",
@@ -228,6 +241,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("transcript", texte("Où lire le texte, depuis le dépôt : « references/<nom>/transcript.md ».")),
             ], &["lignes", "transcript"]),
             reserves: &[TOUTE],
+            chemins: &[],
         },
         Commande {
             nom: "ajouter",
@@ -249,6 +263,25 @@ pub fn catalogue() -> Vec<Commande> {
                 ("images", textes("Celles gardées dans le dépôt.")),
             ], &["nom", "titre", "video", "lignes", "decoupees", "images"]),
             reserves: &[TOUTE],
+            chemins: &[],
+        },
+        Commande {
+            nom: "importer",
+            resume: "Fait entrer des images de ce PC dans la bibliothèque : une collection (un artiste, un thème), créée au besoin, ou les photos ajoutées à la fiche d'une vidéo. Une copie légère va dans le dépôt, l'original reste sur le PC.",
+            cibles: Some(("chemins", true)),
+            entree: objet(&[
+                ("chemins", textes("Des fichiers jpg, png ou webp de ce PC, ou des dossiers qui en contiennent : ils sont copiés. Sans chemin : les images du dossier « _a-trier », à côté des vidéos, qui le quittent.")),
+                ("nom", texte("Le nom de la collection (un artiste, un thème). Celui d'une vidéo déjà là : les images deviennent ses photos ajoutées.")),
+                ("source", texte("D'où viennent ces images : pinterest, midjourney, web, fichier (d'habitude) ou moi.")),
+                ("auteur", texte("L'auteur des images, noté quand la collection est créée.")),
+            ], &["nom"]),
+            sortie: objet(&[
+                ("nom", texte("Le nom de la référence qui a reçu les images.")),
+                ("images", textes("Les images entrées, par nom.")),
+                ("refusees", liste_de(objet(&[("fichier", texte("")), ("raison", texte(""))], &["fichier", "raison"]), "Ce qui n'est pas entré, et pourquoi.")),
+            ], &["nom", "images", "refusees"]),
+            reserves: &[TOUTE],
+            chemins: &["chemins"],
         },
     ]
 }
@@ -421,6 +454,11 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             let demande = Demande { nom: a.texte("nom"), pourquoi: a.texte("pourquoi"), serie: a.texte("serie"), textes: a.oui("textes") };
             let r = ajouter(lieux, a.texte("lien").unwrap_or(""), demande)?;
             json!({ "nom": r.nom, "titre": r.titre, "video": r.video, "lignes": r.lignes, "decoupees": r.decoupees, "images": r.images })
+        }
+        "importer" => {
+            let r = importer(lieux, &a.textes("chemins"), a.texte("nom"), a.texte("source"), a.texte("auteur"))?;
+            let refusees: Vec<Value> = r.refusees.iter().map(|(fichier, raison)| json!({ "fichier": fichier, "raison": raison })).collect();
+            json!({ "nom": r.nom, "images": r.images, "refusees": refusees })
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

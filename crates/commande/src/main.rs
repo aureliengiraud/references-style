@@ -38,6 +38,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference ajouter <lien> [--nom <nom>] [--pourquoi \"<ce que tu aimes dans ce style>\"] [--serie \"<série>\"] [--textes]
       Un lien YouTube ou Instagram devient une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte
       et dix images au plus vont dans le dépôt. --textes : la fiche et le texte seulement ; le même lien sans --textes fait venir la vidéo.
+  reference importer [fichiers ou dossiers…] --nom \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--auteur \"…\"]
+      Des images de ce PC entrent dans une collection, créée au besoin, ou dans la fiche d'une vidéo si c'est son nom :
+      une copie légère dans le dépôt, l'original sur ce PC. Sans chemin : les images du dossier « _a-trier », qui le quittent.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -48,9 +51,10 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
   reference mcp
       Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit et il range. Il ne supprime rien, ne change pas
-      une fiche (titre, « pourquoi », images gardées), ne télécharge rien et ne lance aucun programme sur ce PC (ajouter, decouper, capturer, transcrire).
+      une fiche (titre, « pourquoi », images gardées), ne télécharge rien, ne prend aucun fichier de ce PC et n'y lance aucun programme
+      (ajouter, importer, decouper, capturer, transcrire).
 
-Le reste (lot, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
+Le reste (lot, une image par son adresse web, planche, extraire…) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -194,6 +198,13 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
                 },
                 if r["video"] == true { format!("Images : {gardees} gardée{} sur {decoupees} découpée{}", s(gardees), s(decoupees)) } else { "Textes seulement : la vidéo n'est pas sur ce PC".into() },
             ]
+        }
+        "importer" => {
+            let images: Vec<String> = liste(&r["images"]).iter().map(texte).collect();
+            let n = images.len() as u64;
+            let mut lignes = vec![format!("{} : {} ajoutée{} ({})", texte(&r["nom"]), pluriel(n, "image"), if n > 1 { "s" } else { "" }, images.join(", "))];
+            lignes.extend(liste(&r["refusees"]).iter().map(|x| format!("refusée : {} ({})", texte(&x["fichier"]), texte(&x["raison"]))));
+            lignes
         }
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }

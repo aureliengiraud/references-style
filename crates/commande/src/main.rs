@@ -33,6 +33,8 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Un seuil plus bas donne plus d'images, plus haut en donne moins.
   reference capturer <nom> --seconde 134.5
       Ajoute aux images découpées celle de cette seconde. Elle attend sur ce PC : « fiche --images » la garde.
+  reference transcrire <nom>
+      Refait le texte de la vidéo (transcript.md) : ses sous-titres, sinon son audio transcrit par Whisper (dans ffmpeg).
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -43,9 +45,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
   reference mcp
       Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit et il range. Il ne supprime rien, ne change pas
-      une fiche (titre, « pourquoi », images gardées) et ne lance aucun programme sur ce PC (decouper, capturer).
+      une fiche (titre, « pourquoi », images gardées) et ne lance aucun programme sur ce PC (decouper, capturer, transcrire).
 
-Le reste (ajouter, lot, transcrire, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
+Le reste (ajouter, lot, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -176,6 +178,7 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             vec![format!("{decoupees} image{} découpée{}, {gardees} gardée{} dans le dépôt", s(decoupees), s(decoupees), s(gardees))]
         }
         "capturer" => vec![format!("Image capturée : {}", texte(&r["image"]))],
+        "transcrire" => vec![format!("Transcript écrit ({}) : {}", pluriel(nombre(&r["lignes"]), "ligne"), texte(&r["transcript"]))],
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }

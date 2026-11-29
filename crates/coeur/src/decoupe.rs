@@ -14,13 +14,13 @@ pub struct Decoupage {
 }
 
 /// ffmpeg, par le nom donné dans FFMPEG, sinon celui du PC.
-fn ffmpeg() -> Command {
+pub(crate) fn ffmpeg() -> Command {
     // ponytail: lancé depuis une appli sans console, Windows ouvrirait une fenêtre noire ; ajouter CREATE_NO_WINDOW ce jour-là.
     Command::new(env::var_os("FFMPEG").unwrap_or_else(|| "ffmpeg".into()))
 }
 
 /// Lance le programme sans passer par un shell (aucun argument n'est réinterprété). Rend s'il a réussi, et tout ce qu'il a écrit.
-fn lancer(mut commande: Command) -> Rendu<(bool, String)> {
+pub(crate) fn lancer(mut commande: Command) -> Rendu<(bool, String)> {
     let programme = commande.get_program().to_string_lossy().into_owned();
     let r = commande.output().map_err(|_| Souci::new(format!("ffmpeg introuvable ({programme})."), "Installe-le : winget install Gyan.FFmpeg, puis rouvre le terminal."))?;
     Ok((r.status.success(), format!("{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr))))
@@ -30,14 +30,20 @@ fn panne(nom: &str) -> impl Fn(io::Error) -> Souci + '_ {
     move |e| Souci::new(format!("Les images de {nom} n'ont pas pu être rangées sur ce PC : {e}"), "")
 }
 
-/// La vidéo d'une référence sur ce PC. Une collection n'en a pas ; une vidéo pas encore téléchargée ici non plus.
-fn video_de(lieux: &Lieux, fiche: &Fiche) -> Rendu<PathBuf> {
+/// Une collection d'images n'a pas de vidéo : rien à découper, rien à transcrire.
+pub(crate) fn pas_une_collection(fiche: &Fiche) -> Rendu<()> {
     if est_collection(fiche) {
         return Err(Souci::new(format!("{} est une collection d'images : elle n'a pas de vidéo.", fiche.dite()), ""));
     }
+    Ok(())
+}
+
+/// La vidéo d'une référence sur ce PC. Une collection n'en a pas ; une vidéo pas encore téléchargée ici non plus.
+pub(crate) fn video_de(lieux: &Lieux, fiche: &Fiche) -> Rendu<PathBuf> {
+    pas_une_collection(fiche)?;
     let video = lieux.videos.join(&fiche.nom).join("video.mkv");
     if !video.is_file() {
-        return Err(Souci::new(format!("La vidéo de {} n'est pas sur ce PC.", fiche.nom), "Ses images se prennent dans la vidéo : il faut d'abord la télécharger ici."));
+        return Err(Souci::new(format!("La vidéo de {} n'est pas sur ce PC.", fiche.nom), "Fais-la d'abord venir ici : commande « ajouter », avec son lien."));
     }
     Ok(video)
 }

@@ -4,6 +4,7 @@
 
 use crate::decoupe::{capturer, decouper};
 use crate::fiches::{Changement, regler_fiche};
+use crate::transcript::transcrire;
 use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
 use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
 use std::path::Path;
@@ -216,6 +217,17 @@ pub fn catalogue() -> Vec<Commande> {
             sortie: objet(&[("image", texte("Le nom de l'image, d'après sa seconde : 002m14s.jpg."))], &["image"]),
             reserves: &[TOUTE],
         },
+        Commande {
+            nom: "transcrire",
+            resume: "(Ré)écrit le texte d'une vidéo, transcript.md : depuis ses sous-titres, sinon en transcrivant son audio sur ce PC (Whisper, dans ffmpeg).",
+            cibles: Some(("nom", false)),
+            entree: objet(&[("nom", texte("Le nom de la référence, celui de « liste »."))], &["nom"]),
+            sortie: objet(&[
+                ("lignes", nombre("Les lignes de texte trouvées ; 0 si la vidéo ne parle pas.")),
+                ("transcript", texte("Où lire le texte, depuis le dépôt : « references/<nom>/transcript.md ».")),
+            ], &["lignes", "transcript"]),
+            reserves: &[TOUTE],
+        },
     ]
 }
 
@@ -371,14 +383,16 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             fiche["pinterest"] = tableau.map_or(Value::Null, |t| json!({ "tableau": t, "prises": lie.as_ref().and_then(|l| l["epingles"].as_array()).map_or(0, Vec::len) }));
             fiche
         }
-        "decouper" | "capturer" => {
+        "decouper" | "capturer" | "transcrire" => {
             let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {nom} une-balade. Les noms sont ceux de la commande « liste ».")))?;
             let f = reference_nommee(depot, cible)?;
-            if nom == "capturer" {
-                json!({ "image": capturer(lieux, &f, a.decimal("seconde"))? })
-            } else {
-                let d = decouper(lieux, &f, a.decimal("seuil"))?;
-                json!({ "decoupees": d.decoupees, "images": d.images })
+            match nom {
+                "capturer" => json!({ "image": capturer(lieux, &f, a.decimal("seconde"))? }),
+                "transcrire" => json!({ "lignes": transcrire(lieux, &f)?, "transcript": format!("references/{cible}/transcript.md") }),
+                _ => {
+                    let d = decouper(lieux, &f, a.decimal("seuil"))?;
+                    json!({ "decoupees": d.decoupees, "images": d.images })
+                }
             }
         }
         _ => unreachable!("toute commande du catalogue a son code"),

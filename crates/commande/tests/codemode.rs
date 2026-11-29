@@ -110,7 +110,7 @@ fn une_panne_et_l_aide_sont_notees_et_rien_de_prive_n_entre_dans_le_journal() {
     assert_eq!(dit, [
         json!(["RS-000001", "decrire", "proposer", "ok", "1 proposition", 1]),
         json!(["RS-000002", "fiche", "lire", "erreur", "rien", 0]),
-        json!(["RS-000003", "schema", "lire", "ok", "28 commandes", 28]),
+        json!(["RS-000003", "schema", "lire", "ok", "29 commandes", 29]),
         json!(["RS-000004", "schema", "lire", "ok", "1 commande", 1]),
         json!(["RS-000005", "aide", "lire", "ok", "1 mode d'emploi", 1]),
         json!(["RS-000006", "grouper", "proposer", "ok", "1 proposition", 1]),
@@ -170,11 +170,11 @@ fn chaque_commande_a_une_categorie_de_la_convention() {
         schema["commandes"].as_array().unwrap().iter().filter(|c| c["categorie"] == categorie).map(|c| c["nom"].as_str().unwrap().to_string()).collect()
     };
     // Lire, c'est lire ce qui est sur ce PC : chercher sur Wikimedia Commons sort du PC, c'est préparer une planche.
-    assert_eq!(par_categorie("lire"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat"]);
+    assert_eq!(par_categorie("lire"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat", "appels"]);
     assert_eq!(par_categorie("proposer"), ["decrire", "grouper", "planche", "commons"]);
     assert_eq!(par_categorie("deposer"), ["ajouter", "importer", "lot", "synchroniser", "prendre"]);
     assert_eq!(par_categorie("monter"), ["ranger", "categorie", "provenance", "decouper", "capturer", "transcrire", "retirer", "lier", "extraire", "regler"]);
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 28, "aucune commande sans catégorie");
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 29, "aucune commande sans catégorie");
 }
 
 #[test]
@@ -253,16 +253,16 @@ fn un_refus_est_note_dans_le_journal_et_le_schema_ne_montre_que_ce_que_le_role_o
         let schema: Value = serde_json::from_str(&avec_le_role(&b, role, &["schema"]).sortie).unwrap();
         schema["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap().to_string()).collect()
     };
-    assert_eq!(noms("parallaxe"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat"]);
-    assert_eq!(noms("assistant").len(), 18);
-    assert_eq!(noms("pilote").len(), 28);
-    assert_eq!(b.appels().last().unwrap()["pris"], "28 commandes");
+    assert_eq!(noms("parallaxe"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat", "appels"]);
+    assert_eq!(noms("assistant").len(), 19);
+    assert_eq!(noms("pilote").len(), 29);
+    assert_eq!(b.appels().last().unwrap()["pris"], "29 commandes");
     // Sans rôle dit, on montre ce qu'ouvre l'assistant ; à la personne dans son terminal, tout, et sa visite n'est pas notée.
     let schema: Value = serde_json::from_str(&b.commande(&["schema", "--ia", "codex"]).sortie).unwrap();
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 18);
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 19);
     let notes = b.appels().len();
     let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 28);
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 29);
     assert_eq!(b.appels().len(), notes);
 }
 
@@ -294,7 +294,7 @@ fn par_le_mcp_chaque_appel_est_note_avec_le_nom_de_l_appli_branchee() {
 
     let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["id"], l["ia"], l["pour"], l["role"], l["raison"], l["commande"], l["categorie"], l["resultat"], l["pris"]])).collect();
     assert_eq!(dit, [
-        json!(["RS-000001", "claude-desktop", "SM", "parallaxe", "Choisir un style", "schema", "lire", "ok", "9 commandes"]),
+        json!(["RS-000001", "claude-desktop", "SM", "parallaxe", "Choisir un style", "schema", "lire", "ok", "10 commandes"]),
         json!(["RS-000002", "claude-desktop", "SM", "parallaxe", "Choisir un style", "liste", "lire", "ok", "2 références"]),
         json!(["RS-000003", "claude-desktop", "SM", "parallaxe", "Choisir un style", "fiche", "lire", "ok", "1 fiche"]),
         json!(["RS-000004", "claude-desktop", "SM", "parallaxe", "Choisir un style", "ranger", "monter", "refuse", "rien : fermé au rôle parallaxe"]),
@@ -310,7 +310,7 @@ fn par_le_mcp_chaque_appel_est_note_avec_le_nom_de_l_appli_branchee() {
     assert_eq!(dit, [
         json!(["codex", "inconnu", "liste", "ok", "2 références"]),
         json!(["inconnu", "inconnu", "ranger", "refuse", "rien : fermé au rôle assistant"]),
-        json!(["inconnu", "inconnu", "schema", "ok", "18 commandes"]),
+        json!(["inconnu", "inconnu", "schema", "ok", "19 commandes"]),
     ]);
 }
 
@@ -533,4 +533,125 @@ fn un_registre_qui_ne_peut_pas_s_ecrire_n_empeche_rien() {
     std::fs::write(b.journal.join("projets.json"), "{ abîmé").unwrap();
     assert_eq!(liste_en_json(&b)[0], json!(["affiches", ""]));
     assert_eq!(std::fs::read_to_string(b.journal.join("projets.json")).unwrap(), "{ abîmé");
+}
+
+// C270 : le tableau de bord « Code mode ». La commande « appels » résume le journal ; l'écran la montre.
+
+/// Une ligne du journal, telle que la convention la décrit.
+fn ligne(n: u32, t: u64, qui: [&str; 4], projet: Option<&str>, commande: [&str; 3], pris: &str, nombre: u64) -> String {
+    let [pour, ia, role, raison] = qui;
+    let [commande, categorie, resultat] = commande;
+    json!({
+        "id": format!("RS-{n:06}"), "quand": format!("2026-11-29T00:{:02}:{:02}Z", t / 60 % 60, t % 60), "outil": "RS", "projet": projet,
+        "ia": ia, "pour": pour, "role": role, "raison": raison, "commande": commande, "categorie": categorie, "resultat": resultat,
+        "pris": pris, "nombre": nombre, "ms": 3, "t": t,
+    }).to_string()
+}
+
+/// Deux outils sont venus, et quelqu'un qui n'a dit que son IA. Exemples inventés.
+fn journal_de_deux_outils(b: &Banc) {
+    const SM: [&str; 4] = ["SM", "claude-code", "parallaxe", "Choisir un style"];
+    const SI: [&str; 4] = ["SI", "codex", "pilote", "Décrire les images"];
+    let lignes = [
+        ligne(1, 1000, SM, None, ["liste", "lire", "ok"], "3 références", 3),
+        ligne(2, 1010, SM, Some("RS-P03"), ["fiche", "lire", "ok"], "1 fiche", 1),
+        ligne(3, 1020, SM, Some("RS-P03"), ["ranger", "monter", "refuse"], "rien : fermé au rôle parallaxe", 0),
+        ligne(4, 2000, SI, Some("RS-P03"), ["decrire", "proposer", "ok"], "1 proposition", 1),
+        ligne(5, 2010, SI, Some("RS-P02"), ["importer", "deposer", "ok"], "4 images déposées", 4),
+        ligne(6, 2020, SI, None, ["schema", "lire", "ok"], "29 commandes", 29),
+        ligne(7, 2030, ["inconnu", "codex", "inconnu", "inconnu"], None, ["fiche", "lire", "erreur"], "rien", 0),
+        "une ligne abîmée".to_string(),
+        ligne(8, 2040, SI, Some("RS-P09"), ["commons", "proposer", "ok"], "12 photos trouvées", 12),
+        // Une autre IA, pour le même outil : un changement, qui ne prend, ne dépose ni ne propose rien.
+        ligne(9, 2050, ["SI", "gemini", "pilote", "Ranger"], None, ["ranger", "monter", "ok"], "2 références rangées", 2),
+    ];
+    std::fs::create_dir_all(&b.journal).unwrap();
+    std::fs::write(b.journal.join("appels.jsonl"), lignes.join("\n") + "\n").unwrap();
+}
+
+fn tableau(b: &Banc, args: &[&str]) -> Value {
+    let r = b.commande(&[&["appels", "--json"], args].concat());
+    assert!(r.reussie, "{}", r.erreur);
+    serde_json::from_str(&r.sortie).unwrap()
+}
+
+#[test]
+fn appels_resume_le_journal_qui_est_venu_sur_quelles_references_et_ce_qu_il_a_pris() {
+    let b = trois_references();
+    b.commande(&["liste"]); // les codes sont donnés : « Une balade » est RS-P02, « Un port » RS-P03
+    journal_de_deux_outils(&b);
+
+    let r = tableau(&b, &[]);
+
+    assert_eq!(r.as_object().unwrap().keys().collect::<Vec<_>>(), ["outil", "chiffres", "venus", "projets", "sans_projet", "fil"]);
+    assert_eq!(r["outil"], "RS");
+    // Les éléments pris : ce qui a été lu (3 références, 1 fiche) et trouvé sur Commons (12 photos). L'aide ne compte pas, une panne non plus.
+    assert_eq!(r["chiffres"], json!({ "appels": 9, "ia": 3, "outils": 2, "pris": 16, "deposes": 4, "propositions": 1, "refus": 1 }));
+    // Une carte par outil et par IA, la dernière venue d'abord, avec le rôle et la raison de son dernier passage.
+    assert_eq!(r["venus"], json!([
+        { "pour": "SI", "ia": "gemini", "role": "pilote", "raison": "Ranger", "appels": 1, "dernier": "2026-11-29T00:34:10Z", "t": 2050, "pris": 0, "deposes": 0, "propositions": 0, "refus": 0 },
+        { "pour": "SI", "ia": "codex", "role": "pilote", "raison": "Décrire les images", "appels": 4, "dernier": "2026-11-29T00:34:00Z", "t": 2040, "pris": 12, "deposes": 4, "propositions": 1, "refus": 0 },
+        { "pour": "inconnu", "ia": "codex", "role": "inconnu", "raison": "inconnu", "appels": 1, "dernier": "2026-11-29T00:33:50Z", "t": 2030, "pris": 0, "deposes": 0, "propositions": 0, "refus": 0 },
+        { "pour": "SM", "ia": "claude-code", "role": "parallaxe", "raison": "Choisir un style", "appels": 3, "dernier": "2026-11-29T00:17:00Z", "t": 1020, "pris": 4, "deposes": 0, "propositions": 0, "refus": 1 },
+    ]));
+    // Par projet : la référence la plus visitée d'abord, et pour qui.
+    assert_eq!(r["projets"], json!([
+        { "code": "RS-P03", "titre": "Un port", "appels": 3, "par": [{ "pour": "SM", "appels": 2 }, { "pour": "SI", "appels": 1 }] },
+        { "code": "RS-P02", "titre": "Une balade", "appels": 1, "par": [{ "pour": "SI", "appels": 1 }] },
+        // Une référence partie : son code reste dans le journal, son titre n'est plus connu.
+        { "code": "RS-P09", "titre": "", "appels": 1, "par": [{ "pour": "SI", "appels": 1 }] },
+    ]));
+    assert_eq!(r["sans_projet"], 4);
+    // Le fil : le dernier appel d'abord.
+    let fil = r["fil"].as_array().unwrap();
+    assert_eq!(fil.iter().map(|l| l["id"].as_str().unwrap()).collect::<Vec<_>>(), ["RS-000009", "RS-000008", "RS-000007", "RS-000006", "RS-000005", "RS-000004", "RS-000003", "RS-000002", "RS-000001"]);
+    assert_eq!(fil[1], json!({ "id": "RS-000008", "quand": "2026-11-29T00:34:00Z", "t": 2040, "ia": "codex", "pour": "SI", "projet": "RS-P09", "commande": "commons", "pris": "12 photos trouvées", "resultat": "ok" }));
+    assert_eq!(fil[8]["projet"], Value::Null);
+
+    // Depuis un instant donné : seulement la suite.
+    let r = tableau(&b, &["--depuis", "2000"]);
+    assert_eq!(r["chiffres"], json!({ "appels": 6, "ia": 2, "outils": 1, "pris": 12, "deposes": 4, "propositions": 1, "refus": 0 }));
+    assert_eq!((r["venus"].as_array().unwrap().len(), r["sans_projet"].as_u64(), r["fil"].as_array().unwrap().len()), (3, Some(3), 6));
+
+    // À lire : les chiffres, puis une ligne par appel.
+    let texte = b.commande(&["appels"]).sortie;
+    assert_eq!(texte.lines().next(), Some("9 appels · 3 IA · 2 outils · 16 éléments pris · 4 fichiers déposés · 1 proposition · 1 refus"));
+    assert_eq!(texte.lines().nth(2), Some("RS-000008\t2026-11-29T00:34:00Z\tcodex\tSI\tRS-P09\tcommons\t12 photos trouvées\tok"));
+    // Un appel qui ne vise aucune référence : un tiret à sa place.
+    assert_eq!(texte.lines().last(), Some("RS-000001\t2026-11-29T00:16:40Z\tclaude-code\tSM\t-\tliste\t3 références\tok"));
+    assert_eq!(texte.lines().count(), 10);
+}
+
+#[test]
+fn appels_sans_journal_ne_dit_que_des_zeros_et_un_long_journal_ne_montre_que_les_cinquante_derniers() {
+    let b = trois_references();
+
+    let r = tableau(&b, &[]);
+    assert_eq!(r["chiffres"], json!({ "appels": 0, "ia": 0, "outils": 0, "pris": 0, "deposes": 0, "propositions": 0, "refus": 0 }));
+    assert_eq!((&r["venus"], &r["projets"], &r["sans_projet"], &r["fil"]), (&json!([]), &json!([]), &json!(0), &json!([])));
+    assert_eq!(b.commande(&["appels"]).sortie, "0 appel · 0 IA · 0 outil · 0 élément pris · 0 fichier déposé · 0 proposition · 0 refus\n");
+    assert!(!b.journal.join("appels.jsonl").exists(), "regarder le tableau de bord n'écrit pas dans le journal");
+
+    let lignes: Vec<String> = (1..=60).map(|n| ligne(n, 1000 + n as u64, ["SM", "claude-code", "lecture", "Lire"], None, ["liste", "lire", "ok"], "3 références", 3)).collect();
+    std::fs::create_dir_all(&b.journal).unwrap();
+    std::fs::write(b.journal.join("appels.jsonl"), lignes.join("\n") + "\n").unwrap();
+    let r = tableau(&b, &[]);
+    assert_eq!((r["chiffres"]["appels"].as_u64(), r["chiffres"]["pris"].as_u64()), (Some(60), Some(180)));
+    let fil = r["fil"].as_array().unwrap();
+    assert_eq!((fil.len(), fil[0]["id"].as_str(), fil[49]["id"].as_str()), (50, Some("RS-000060"), Some("RS-000011")));
+}
+
+#[test]
+fn une_ia_qui_lit_le_tableau_de_bord_est_notee_sans_compter_comme_des_elements_pris() {
+    let b = trois_references();
+    journal_de_deux_outils(&b);
+
+    assert!(b.commande(&["appels", "--ia", "codex", "--role", "lecture"]).reussie, "lire le tableau de bord est ouvert à tous les rôles");
+
+    // Le journal de cet essai porte une ligne abîmée : la dernière se lit à la main.
+    let journal = std::fs::read_to_string(b.journal.join("appels.jsonl")).unwrap();
+    let derniere: Value = serde_json::from_str(journal.lines().last().unwrap()).unwrap();
+    assert_eq!(json!([derniere["id"], derniere["commande"], derniere["categorie"], derniere["resultat"], derniere["pris"], derniere["projet"]]), json!(["RS-000010", "appels", "lire", "ok", "9 appels", null]));
+    let r = tableau(&b, &[]);
+    assert_eq!((r["chiffres"]["appels"].as_u64(), r["chiffres"]["pris"].as_u64()), (Some(10), Some(16)));
 }

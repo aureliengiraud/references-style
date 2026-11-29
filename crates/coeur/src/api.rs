@@ -621,6 +621,59 @@ pub fn catalogue() -> Vec<Commande> {
             gestes: &[],
             chemins: &[],
         },
+        Commande {
+            nom: "appels",
+            categorie: "lire",
+            resume: "Le tableau de bord du « Code mode », lu dans le journal de ce PC : qui est venu (quelle IA, pour quel outil, par quel rôle), sur quelles références, ce qui a été pris, déposé, proposé ou refusé, et le fil des derniers appels.",
+            cibles: None,
+            entree: objet(&[("depuis", nombre("Seulement les appels depuis cet instant, en secondes depuis 1970 (le « t » d'un appel). Sans rien : tout le journal."))], &[]),
+            sortie: objet(&[
+                ("outil", texte("Le code de cet outil dans la suite : RS.")),
+                ("chiffres", objet(&[
+                    ("appels", nombre("Les appels notés, refus et pannes compris.")),
+                    ("ia", nombre("Les IA différentes qui ont dit leur nom.")),
+                    ("outils", nombre("Les outils différents pour lesquels on est venu.")),
+                    ("pris", nombre("Les éléments lus ou trouvés. L'aide et ce tableau de bord ne comptent pas.")),
+                    ("deposes", nombre("Les vidéos et les images déposées.")),
+                    ("propositions", nombre("Les textes, les groupes et les planches proposés.")),
+                    ("refus", nombre("Les appels fermés au rôle de l'appelant.")),
+                ], &["appels", "ia", "outils", "pris", "deposes", "propositions", "refus"])),
+                ("venus", liste_de(objet(&[
+                    ("pour", texte("Le code de l'outil servi (SM, SV…), ou « inconnu ».")),
+                    ("ia", texte("L'IA qui est venue, ou « inconnu ».")),
+                    ("role", texte("Le rôle de son dernier passage.")),
+                    ("raison", texte("La raison donnée à son dernier passage.")),
+                    ("appels", nombre("Ses appels.")),
+                    ("dernier", texte("L'instant de son dernier appel, en temps universel.")),
+                    ("t", nombre("Le même instant, en secondes depuis 1970.")),
+                    ("pris", nombre("Les éléments qu'il a lus ou trouvés.")),
+                    ("deposes", nombre("Les fichiers qu'il a déposés.")),
+                    ("propositions", nombre("Ses propositions.")),
+                    ("refus", nombre("Ses appels refusés.")),
+                ], &["pour", "ia", "role", "raison", "appels", "dernier", "t", "pris", "deposes", "propositions", "refus"]), "Une carte par outil servi et par IA, la dernière venue d'abord.")),
+                ("projets", liste_de(objet(&[
+                    ("code", texte("Le code de la référence : RS-P02.")),
+                    ("titre", texte("Son titre aujourd'hui ; vide si elle n'est plus là.")),
+                    ("appels", nombre("Les appels qui l'ont visée.")),
+                    ("par", liste_de(objet(&[("pour", texte("Le code de l'outil servi, ou « inconnu ».")), ("appels", nombre("Ses appels sur cette référence."))], &["pour", "appels"]), "Pour quels outils, le plus venu d'abord.")),
+                ], &["code", "titre", "appels", "par"]), "Les références visées, la plus appelée d'abord.")),
+                ("sans_projet", nombre("Les appels qui ne visent pas une référence : une liste, l'aide, plusieurs références à la fois.")),
+                ("fil", liste_de(objet(&[
+                    ("id", texte("Le numéro de l'appel : RS-000124.")),
+                    ("quand", texte("L'instant, en temps universel.")),
+                    ("t", nombre("Le même instant, en secondes depuis 1970.")),
+                    ("ia", texte("L'IA, ou « inconnu ».")),
+                    ("pour", texte("Le code de l'outil servi, ou « inconnu ».")),
+                    ("projet", texte_ou_rien("Le code de la référence visée, s'il y en a une.")),
+                    ("commande", texte("La commande appelée.")),
+                    ("pris", texte("Ce que l'appelant a pris ou déposé, en quelques mots.")),
+                    ("resultat", texte("ok, refuse ou erreur.")),
+                ], &["id", "quand", "t", "ia", "pour", "projet", "commande", "pris", "resultat"]), "Les cinquante derniers appels, le dernier d'abord.")),
+            ], &["outil", "chiffres", "venus", "projets", "sans_projet", "fil"]),
+            reserves: &[],
+            gestes: &[],
+            chemins: &[],
+        },
     ]
 }
 
@@ -973,6 +1026,7 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             }
         }
         "etat" => etat(lieux),
+        "appels" => crate::codemode::tableau(lieux, a.0.get("depuis").and_then(Value::as_u64).unwrap_or(0)),
         "extraire" | "regler" | "extraits" => {
             let exemple = if nom == "regler" { "regler une-balade --extrait le-meunier --cadence 4" } else { &format!("{nom} une-balade") };
             let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {exemple}. Les noms sont ceux de la commande « liste ».")))?;

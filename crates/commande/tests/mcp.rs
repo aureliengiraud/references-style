@@ -67,7 +67,7 @@ fn chercher_donne_la_table_des_commandes_que_le_role_ouvre_puis_le_detail_d_une(
     let r = b.mcp_role("pilote", &demandes);
 
     let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
-    assert_eq!(table.len(), 28, "le pilote voit toutes les commandes : tout se commande par le MCP");
+    assert_eq!(table.len(), 29, "le pilote voit toutes les commandes : tout se commande par le MCP");
     assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume", "categorie"]); // la table reste courte : pas de schéma
     assert_eq!(table[1]["categorie"], "monter");
     // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.
@@ -84,11 +84,11 @@ fn chercher_donne_la_table_des_commandes_que_le_role_ouvre_puis_le_detail_d_une(
 
     // Un rôle de lecture ne voit que ce qui se lit : on ne lui annonce que cela, et il ne perd pas un appel à essayer le reste.
     let r = b.mcp_role("lecture", &demandes);
-    assert_eq!(noms(&r[0]), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat"]);
+    assert_eq!(noms(&r[0]), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat", "appels"]);
     assert_eq!(noms(&r[1]), ["liste", "categories"], "« ranger » n'est pas annoncée : il reste les commandes qui en parlent");
     // Un assistant voit aussi ce qu'il peut proposer et déposer ; sans rôle dit, l'outil branché est un assistant.
     for r in [b.mcp_role("assistant", &demandes), b.mcp(&demandes)] {
-        assert_eq!(noms(&r[0]).len(), 18);
+        assert_eq!(noms(&r[0]).len(), 19);
         assert!(!noms(&r[0]).contains(&"ranger".to_string()));
     }
 }

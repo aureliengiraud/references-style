@@ -239,7 +239,7 @@ Chaque commande a une catégorie, et chaque rôle ouvre des catégories :
 
 | Catégorie | Commandes |
 |---|---|
-| `lire` | `liste`, `categories`, `images`, `fiche`, `groupes`, `chercher`, `credits`, `extraits`, `etat` |
+| `lire` | `liste`, `categories`, `images`, `fiche`, `groupes`, `chercher`, `credits`, `extraits`, `etat`, `appels` |
 | `proposer` | `decrire`, `grouper`, `planche`, `commons` |
 | `deposer` | `ajouter`, `importer`, `lot`, `synchroniser`, `prendre` |
 | `monter` | `ranger`, `categorie`, `provenance`, `decouper`, `capturer`, `transcrire`, `retirer`, `lier`, `extraire`, `regler` |
@@ -263,6 +263,8 @@ Chaque appel d'une IA ou d'un autre outil laisse une ligne dans `appels.jsonl`, 
 Dans cet outil, le « projet » de la convention est une référence (une vidéo, une collection, une planche). Chacune a un code, donné une fois, dans l'ordre où elles sont arrivées : `RS-P01`, `RS-P02`… Il ne change plus quand la référence est renommée, et le numéro d'une référence partie ne se redonne pas. Le code se donne à la place du nom (`reference fiche RS-P03`), et `RS-P03/000m04s.jpg` désigne une de ses images. `liste --json` et `fiche --json` le donnent dans `code`. Le journal le note dans `projet` quand un appel vise une seule référence. Les codes sont gardés à côté du journal, dans `projets.json` : aucune fiche ne change.
 
 Rien de privé n'y entre : ni titre, ni texte, ni nom de dossier, ni chemin. Seulement des comptes et des noms de commandes. Ce que l'appelant dit de lui est mis sur une ligne, 200 caractères au plus. Les gestes faits dans la page ne sont pas notés.
+
+`reference appels` relit ce journal : c'est le tableau de bord, en chiffres. Une ligne de chiffres (appels, IA différentes, outils servis, éléments pris, fichiers déposés, propositions, refus), puis une ligne par appel, le dernier d'abord, cinquante au plus. `--json` dit aussi qui est venu (une carte par outil servi et par IA, avec le rôle et la raison de son dernier passage) et les appels par référence, avec son code et son titre. `--depuis` ne garde que les appels depuis un instant, en secondes depuis 1970. Ce qui compte comme « pris » : ce qui a été lu, et les photos trouvées sur Commons. L'aide (`schema`, `aide`) et le tableau de bord lui-même ne comptent pas. Le journal est relu en entier à chaque fois.
 
 `fiche` dit tout ce qu'il faut pour montrer une référence : ses images gardées, ses photos ajoutées avec leur provenance, les images découpées qui attendent sur le PC, où lire son texte (le texte lui-même ne voyage pas dans la réponse), le tableau Pinterest lié. `--titre` la renomme comme le faisait `renommer` : son dossier prend le nom tiré du titre, dans le dépôt et sur le PC, les groupes et les miniatures qui citent ses images suivent, et le tout premier titre reste noté (`titre_origine`). `--pourquoi` note ce que tu aimes dans ce style. `--images` choisit les images gardées d'une vidéo : elles deviennent exactement celles données (dix au plus), copiées depuis les images découpées du PC ; une image écartée quitte le dépôt et reste sur le PC, une photo ajoutée n'est jamais touchée. Par le MCP, une IA lit la fiche ; elle ne la change pas.
 

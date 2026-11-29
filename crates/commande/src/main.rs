@@ -88,6 +88,10 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Studio Motion et la rotoscopie. --retirer : le dossier de l'extrait part, la vidéo reste.
   reference etat
       Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer.
+  reference appels [--depuis 1764370800]
+      Le tableau de bord du Code mode : les chiffres (appels, IA, outils servis, éléments pris, fichiers déposés, propositions, refus),
+      puis une ligne par appel, le dernier d'abord, cinquante au plus. Avec --json : qui est venu, et les appels par référence.
+      --depuis : seulement les appels depuis cet instant, en secondes depuis 1970.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -367,6 +371,15 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             lignes
         }
         "credits" => vec![if nombre(&r["photos"]) == 0 { "Aucune photo de Commons dans cette planche : rien à créditer.".into() } else { texte(&r["texte"]) }],
+        "appels" => {
+            let n = |cle: &str| nombre(&r["chiffres"][cle]);
+            let mut lignes = vec![[
+                compte(n("appels"), "appel", "appels"), format!("{} IA", n("ia")), compte(n("outils"), "outil", "outils"), compte(n("pris"), "élément pris", "éléments pris"),
+                compte(n("deposes"), "fichier déposé", "fichiers déposés"), compte(n("propositions"), "proposition", "propositions"), format!("{} refus", n("refus")),
+            ].join(" · ")];
+            lignes.extend(liste(&r["fil"]).iter().map(|a| ["id", "quand", "ia", "pour", "projet", "commande", "pris", "resultat"].map(|cle| a[cle].as_str().unwrap_or("-")).join("\t")));
+            lignes
+        }
         "etat" => liste(&r["lignes"]).iter().map(|l| {
             let ok = l["ok"] == true;
             format!("{}  {} : {}", if ok { "ok    " } else { "manque" }, texte(&l["quoi"]), if ok { texte(&l["detail"]) } else { format!("manque, {}", texte(&l["geste"])) })

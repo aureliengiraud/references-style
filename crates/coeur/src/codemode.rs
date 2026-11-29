@@ -6,7 +6,8 @@ use crate::ajout::maintenant;
 use crate::api::{Commande, appeler, catalogue, commande, verifier_appel};
 use crate::{Lieux, Rendu, Souci, ecrire_json, lire_json, references};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::time::Instant;
@@ -148,6 +149,7 @@ fn pris(nom: &str, arguments: &Value, r: &Value) -> String {
         "credits" => compte(nombre("photos"), "crédit", "crédits"),
         "extraits" => compte(longueur(&r["extraits"]), "extrait", "extraits"),
         "etat" => compte(longueur(&r["lignes"]), "ligne", "lignes"),
+        "appels" => compte(r["chiffres"]["appels"].as_u64().unwrap_or(0), "appel", "appels"),
         // Donner seulement l'image, c'est lire son texte ; lui donner des mots, c'est en proposer un.
         "decrire" if arguments.as_object().is_none_or(|a| a.keys().all(|cle| cle == "image")) => "1 texte".into(),
         "decrire" | "grouper" | "planche" => "1 proposition".into(),
@@ -334,6 +336,84 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
         "commande": appel.commande, "categorie": appel.categorie, "resultat": appel.resultat, "pris": appel.pris, "nombre": nombre, "ms": appel.ms, "t": t,
     });
     journal.write_all(format!("{ligne}\n").as_bytes())
+}
+
+// Le tableau de bord « Code mode » : le journal relu. Qui est venu, pour quel outil, sur quelle référence, et ce qu'il a pris.
+
+/// Les appels qui ne prennent rien : l'aide, et le tableau de bord lui-même.
+const AIDES: [&str; 3] = ["schema", "aide", "appels"];
+/// Le fil ne montre que les derniers appels.
+const FIL: usize = 50;
+
+/// Ce qu'un appel apporte aux chiffres, dans l'ordre : éléments pris, fichiers déposés, propositions, refus.
+fn apport(appel: &Value) -> [u64; 4] {
+    let n = appel["nombre"].as_u64().unwrap_or(0);
+    let (commande, categorie) = (appel["commande"].as_str().unwrap_or(""), appel["categorie"].as_str().unwrap_or(""));
+    // Une panne porte le nombre 0 : elle n'ajoute rien.
+    match categorie {
+        _ if appel["resultat"] == "refuse" => [0, 0, 0, 1],
+        _ if AIDES.contains(&commande) => [0; 4],
+        // Chercher des photos sur Commons, c'est regarder ce qui existe : rien n'est proposé tant que la personne n'a pas choisi.
+        _ if categorie == "lire" || commande == "commons" => [n, 0, 0, 0],
+        "deposer" => [0, n, 0, 0],
+        "proposer" => [0, 0, n, 0],
+        // Un changement se lit dans le fil.
+        _ => [0; 4],
+    }
+}
+
+/// Le journal résumé, depuis un instant donné (0 : tout). Le journal n'est que lu.
+pub(crate) fn tableau(lieux: &Lieux, depuis: u64) -> Value {
+    // ponytail: le journal entier est relu à chaque fois ; garder un résumé par jour quand il passera quelques dizaines de milliers de lignes.
+    let journal = fs::read_to_string(lieux.journal.join("appels.jsonl")).unwrap_or_default();
+    // Une ligne abîmée est sautée : le reste se lit quand même.
+    let appels: Vec<Value> = journal.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|a| a["t"].as_u64().is_some_and(|t| t >= depuis)).collect();
+    let dit = |a: &Value, cle: &str| a[cle].as_str().unwrap_or(INCONNU).to_string();
+    let somme = |a: [u64; 4], b: [u64; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+    let distincts = |cle: &str| appels.iter().map(|a| dit(a, cle)).filter(|v| v != INCONNU).collect::<BTreeSet<_>>().len();
+
+    // Une carte par outil servi et par IA : c'est son dernier passage qui dit son rôle et sa raison.
+    let mut venus: BTreeMap<(String, String), (u64, [u64; 4], &Value)> = BTreeMap::new();
+    let mut projets: BTreeMap<&str, BTreeMap<String, u64>> = BTreeMap::new();
+    for a in &appels {
+        let venu = venus.entry((dit(a, "pour"), dit(a, "ia"))).or_insert((0, [0; 4], a));
+        *venu = (venu.0 + 1, somme(venu.1, apport(a)), a);
+        if let Some(code) = a["projet"].as_str() {
+            *projets.entry(code).or_default().entry(dit(a, "pour")).or_default() += 1;
+        }
+    }
+    let mut venus: Vec<_> = venus.into_iter().collect();
+    venus.sort_by_key(|(_, (_, _, dernier))| Reverse(dernier["t"].as_u64()));
+    let venus: Vec<Value> = venus.into_iter().map(|((pour, ia), (n, [pris, deposes, propositions, refus], dernier))| json!({
+        "pour": pour, "ia": ia, "role": dit(dernier, "role"), "raison": dit(dernier, "raison"), "appels": n, "dernier": dernier["quand"], "t": dernier["t"],
+        "pris": pris, "deposes": deposes, "propositions": propositions, "refus": refus,
+    })).collect();
+
+    // Le titre d'une référence se lit dans la bibliothèque, pas dans le journal : il n'y entre jamais.
+    let codes = codes(lieux);
+    let titres: BTreeMap<&String, String> = references(&lieux.depot).unwrap_or_default().iter().filter_map(|f| Some((codes.get(&f.nom)?, f.texte("titre").to_string()))).collect();
+    let sans_projet = appels.iter().filter(|a| !a["projet"].is_string()).count();
+    let mut projets: Vec<_> = projets.into_iter().map(|(code, par)| {
+        let mut par: Vec<_> = par.into_iter().collect();
+        par.sort_by_key(|(_, n)| Reverse(*n));
+        (code, par.iter().map(|(_, n)| n).sum::<u64>(), par)
+    }).collect();
+    projets.sort_by_key(|(_, n, _)| Reverse(*n));
+    let projets: Vec<Value> = projets.into_iter().map(|(code, n, par)| json!({
+        "code": code, "titre": titres.get(&code.to_string()).map_or("", String::as_str), "appels": n,
+        "par": par.into_iter().map(|(pour, n)| json!({ "pour": pour, "appels": n })).collect::<Vec<_>>(),
+    })).collect();
+
+    let [pris, deposes, propositions, refus] = appels.iter().map(apport).fold([0; 4], somme);
+    let fil: Vec<Value> = appels.iter().rev().take(FIL).map(|a| json!({
+        "id": a["id"], "quand": a["quand"], "t": a["t"], "ia": dit(a, "ia"), "pour": dit(a, "pour"), "projet": a["projet"].as_str(),
+        "commande": a["commande"], "pris": a["pris"], "resultat": a["resultat"],
+    })).collect();
+    json!({
+        "outil": OUTIL,
+        "chiffres": { "appels": appels.len(), "ia": distincts("ia"), "outils": distincts("pour"), "pris": pris, "deposes": deposes, "propositions": propositions, "refus": refus },
+        "venus": venus, "projets": projets, "sans_projet": sans_projet, "fil": fil,
+    })
 }
 
 /// Note un appel qui n'a pas pu être lancé parce qu'il était mal écrit : c'est une panne, elle compte.

@@ -48,9 +48,17 @@ catégorie), et la fiche d'une image (son texte en quatre parties, le prompt pr�
     node outil/reference.mjs decrire jamie-jones/halo.jpg --sujet "…" --composition "…" --style "…" --art "…" --categorie style --pour parallaxe
     node outil/reference.mjs grouper "Contre-jour doré" jamie-jones/halo.jpg --categorie style --pour parallaxe --texte "…"
     node outil/reference.mjs chercher contre-jour --pour parallaxe
+    node outil/reference.mjs importer photo.png --nom vox-cartes --source pinterest   (le nom d'une vidéo : des photos choisies dans sa fiche)
+    node outil/reference.mjs retirer vox-cartes/photo.jpg
+    node outil/reference.mjs renommer vox-cartes "Vox · cartes animées"
 
 - Catégories : `style`, `composition`, `art-digital`. Usages : `storyboard`, `parallaxe`, `texte-video`.
 - Sources d'une collection : `pinterest`, `midjourney`, `web`, `fichier`. Les images d'une vidéo ont la source `video`.
+- La fiche d'une vidéo reçoit aussi des photos choisies (dans la page : « Ajouter des photos », ou le dossier à trier) ;
+  chacune note sa source dans `reference.json` (`photos`), à côté des images de plan.
+- `retirer` ôte une image du dépôt, de ses textes et des groupes ; l'original reste sur le PC.
+- `renommer` change le titre ; le dossier (dépôt et PC) prend le nom tiré du titre, les groupes suivent, le premier
+  titre reste noté (`titre_origine`). Sous Windows, fermer la vidéo avant : un dossier occupé ne se renomme pas.
 - Un groupe sans image est un thème : un texte rangé par catégorie et par usage.
 - Une image hérite de la catégorie et des usages de ses groupes ; la recherche ignore accents et majuscules.
 - L'outil ne va chercher aucune image en ligne et n'en génère aucune : la page ouvre la recherche dans le navigateur

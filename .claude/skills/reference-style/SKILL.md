@@ -34,6 +34,15 @@ Sources : `pinterest`, `midjourney`, `web`, `fichier`. Sans chemin, la commande 
 Une image qu'Aurelien envoie se range ainsi, dans la collection qu'il nomme (lui demander laquelle s'il ne le dit pas).
 L'outil ne télécharge aucune image en ligne : c'est Aurelien qui enregistre celles qu'il choisit.
 
+Avec le nom d'une vidéo (`--nom <nom de la vidéo>`), les images entrent dans sa fiche comme photos choisies.
+
+    node outil/reference.mjs retirer <reference/image.jpg>
+    node outil/reference.mjs renommer <nom> "<nouveau titre>"
+
+`retirer` ôte l'image du dépôt, de ses textes et des groupes (l'original reste sur le PC). `renommer` change le titre
+et le nom du dossier, les groupes suivent : ne jamais renommer un dossier à la main, les liens des groupes casseraient.
+Le titre est le choix d'Aurelien : proposer, ne renommer que s'il le demande.
+
 ## Le texte d'une image, les groupes, la recherche
 
     node outil/reference.mjs decrire <reference/image.jpg> --sujet "…" --composition "…" --style "…" --art "…" --categorie style,composition --pour parallaxe

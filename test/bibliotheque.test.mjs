@@ -86,14 +86,11 @@ test("importer : ce qui n'est pas une image est refusé sans arrêter les autres
   await assert.rejects(outil.importer([], { ...b, nom: 'Vide' }), (e) => /Aucune image/.test(e.message) && e.geste.includes('_a-trier'));
 });
 
-test('importer : il faut un nom, une source connue, et pas le nom d\'une vidéo', async () => {
+test('importer : il faut un nom et une source connue', async () => {
   const b = banc();
   const f = image('a.png');
   await assert.rejects(outil.importer([f], b), /nom/i);
   await assert.rejects(outil.importer([f], { ...b, nom: 'Essai', source: 'ailleurs' }), /Source inconnue/);
-  mkdirSync(join(b.depot, 'references/vox'), { recursive: true });
-  writeFileSync(join(b.depot, 'references/vox/reference.json'), JSON.stringify({ url: 'https://youtu.be/abc', plateforme: 'youtube' }));
-  await assert.rejects(outil.importer([f], { ...b, nom: 'Vox' }), /vidéo/);
 });
 
 /** Une collection de trois images, pour les essais de texte, de groupes et de recherche. */
@@ -236,6 +233,107 @@ test('commandes : une image inconnue sort en erreur avec le geste ; le mode d\'e
   for (const mot of ['importer', 'decrire', 'grouper', 'groupes', 'chercher', '_a-trier']) assert.ok(aide.includes(mot), mot);
 });
 
+/** Une vidéo déjà dans la bibliothèque, sans passer par yt-dlp : sa fiche, une image de plan gardée, son dossier sur le PC. */
+function video(b, nom = 'cartes-qui-mentent') {
+  const ref = join(b.depot, 'references', nom);
+  mkdirSync(join(ref, 'images'), { recursive: true });
+  writeFileSync(join(ref, 'reference.json'), JSON.stringify({ url: 'https://www.youtube.com/watch?v=abc', plateforme: 'youtube', titre: 'Cartes qui mentent', auteur: 'Vox', ajoute_le: AUJOURDHUI, pourquoi: '' }));
+  cpSync(image('000m03s.jpg'), join(ref, 'images/000m03s.jpg'));
+  mkdirSync(join(b.videos, nom, 'plans'), { recursive: true });
+  cpSync(join(ref, 'images/000m03s.jpg'), join(b.videos, nom, 'plans/000m03s.jpg'));
+  return nom;
+}
+
+test("importer : des photos choisies entrent dans la fiche d'une vidéo, à côté de ses images de plan", async () => {
+  const b = banc();
+  const nom = video(b);
+  const r = await outil.importer([image('Affiche gare.png'), image('000m07s.png')], { ...b, nom, source: 'pinterest' });
+  assert.deepEqual(r, { nom, images: ['affiche-gare.jpg', 'photo-000m07s.jpg'], refusees: [] }); // un nom de plan ne se confond pas avec un plan
+
+  const fiche = json(b.depot, 'references', nom, 'reference.json');
+  assert.deepEqual([fiche.plateforme, fiche.titre], ['youtube', 'Cartes qui mentent']); // la fiche reste celle de la vidéo
+  assert.deepEqual(fiche.photos, { 'affiche-gare.jpg': 'pinterest', 'photo-000m07s.jpg': 'pinterest' }); // et note d'où vient chaque photo
+  assert.deepEqual(readdirSync(join(b.videos, nom, 'originaux')).sort(), ['000m07s.png', 'Affiche gare.png']);
+
+  // Dans la bibliothèque, une photo porte sa source ; une image de plan reste « video ».
+  assert.deepEqual(outil.bibliotheque({ ref: nom }, b).images.map((i) => [i.fichier, i.source]),
+    [['000m03s.jpg', 'video'], ['affiche-gare.jpg', 'pinterest'], ['photo-000m07s.jpg', 'pinterest']]);
+  assert.equal(outil.bibliotheque({ source: 'pinterest' }, b).images.length, 2);
+
+  // Choisir d'autres images de plan ne retire pas les photos.
+  outil.garder(nom, [], b);
+  assert.deepEqual(readdirSync(join(b.depot, 'references', nom, 'images')), ['affiche-gare.jpg', 'photo-000m07s.jpg']);
+});
+
+test("retirer : une image quitte sa référence, son texte et ses groupes ; l'original reste sur le PC", async () => {
+  const b = await collection();
+  outil.decrire('essai/digue.jpg', { sujet: 'Un cycliste' }, b);
+  outil.decrire('essai/canal.jpg', { sujet: 'Un canal' }, b);
+  outil.grouper('Contre-jour', { images: ['essai/digue.jpg', 'essai/canal.jpg'] }, b);
+  outil.retirer('essai/digue.jpg', b);
+  assert.deepEqual(readdirSync(join(b.depot, 'references/essai/images')), ['canal.jpg', 'craie.jpg']);
+  assert.deepEqual(Object.keys(json(b.depot, 'references/essai/textes.json')), ['canal.jpg']);
+  assert.deepEqual(json(b.depot, 'groupes/contre-jour.json').images, ['essai/canal.jpg']);
+  assert.ok(existsSync(join(b.videos, 'essai/originaux/digue.png')));
+  assert.throws(() => outil.retirer('essai/digue.jpg', b), /Image inconnue/);
+  assert.throws(() => outil.retirer('essai/../reference.json', b), /Image inconnue/);
+
+  // Une photo retirée de la fiche d'une vidéo quitte aussi la note de ses sources.
+  const nom = video(b);
+  await outil.importer([image('affiche.png')], { ...b, nom, source: 'web' });
+  outil.retirer(`${nom}/affiche.jpg`, b);
+  assert.deepEqual(json(b.depot, 'references', nom, 'reference.json').photos, {});
+});
+
+test('renommer : la fiche prend un nouveau titre ; son dossier, ses textes et ses groupes suivent', async () => {
+  const b = await collection();
+  outil.decrire('essai/digue.jpg', { sujet: 'Un cycliste' }, b);
+  outil.grouper('Contre-jour', { images: ['essai/digue.jpg'] }, b);
+  outil.grouper('Autre', { texte: 'Un thème sans image' }, b);
+  const r = await outil.renommerReference('essai', 'Ana Lune · décors façon affiche', b);
+  assert.deepEqual(r, { nom: 'ana-lune-decors-facon-affiche', titre: 'Ana Lune · décors façon affiche' });
+  assert.ok(!existsSync(join(b.depot, 'references/essai')));
+  assert.ok(!existsSync(join(b.videos, 'essai')));
+
+  const fiche = () => json(b.depot, 'references', r.nom, 'reference.json');
+  assert.deepEqual([fiche().titre, fiche().titre_origine, fiche().auteur], ['Ana Lune · décors façon affiche', 'Essai', 'Ana Lune']);
+  assert.equal(json(b.depot, 'references', r.nom, 'textes.json')['digue.jpg'].sujet, 'Un cycliste');
+  assert.deepEqual(readdirSync(join(b.videos, r.nom, 'originaux')).sort(), ['canal.png', 'craie.png', 'digue.png']);
+  assert.deepEqual(json(b.depot, 'groupes/contre-jour.json'), { titre: 'Contre-jour', categorie: '', pour: [], texte: '', images: [`${r.nom}/digue.jpg`] });
+  assert.deepEqual(json(b.depot, 'groupes/autre.json').images, []);
+  assert.deepEqual(outil.bibliotheque({ q: 'cycliste' }, b).images.map((i) => [i.id, i.groupes]), [[`${r.nom}/digue.jpg`, ['contre-jour']]]);
+
+  // Une retouche qui donne le même dossier ne déplace rien ; le titre d'origine reste le tout premier.
+  assert.equal((await outil.renommerReference(r.nom, 'Ana Lune : décors façon affiche', b)).nom, r.nom);
+  assert.deepEqual([fiche().titre, fiche().titre_origine], ['Ana Lune : décors façon affiche', 'Essai']);
+});
+
+test('renommer : un titre vide, un nom déjà pris ou une référence inconnue sont refusés, et rien ne bouge', async () => {
+  const b = await collection();
+  video(b);
+  await assert.rejects(outil.renommerReference('essai', '  ', b), /Il manque le nouveau titre/);
+  await assert.rejects(outil.renommerReference('essai', 'Cartes qui mentent', b), /déjà pris/);
+  await assert.rejects(outil.renommerReference('absente', 'Ana Lune', b), /Référence inconnue/);
+  await assert.rejects(outil.renommerReference('../essai', 'Ana Lune', b), /Référence inconnue/);
+  assert.equal(json(b.depot, 'references/essai/reference.json').titre, 'Essai');
+  assert.ok(existsSync(join(b.videos, 'essai/originaux')));
+});
+
+test('commandes « renommer » et « retirer » : une ligne chacune ; sans titre, une erreur', async () => {
+  const b = await collection();
+  let r = commande(b, 'renommer', 'essai', 'Ana Lune');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'essai devient ana-lune : Ana Lune\n');
+  r = commande(b, 'retirer', 'ana-lune/digue.jpg');
+  assert.equal(r.stdout, 'Image retirée : ana-lune/digue.jpg\n');
+  assert.deepEqual(readdirSync(join(b.depot, 'references/ana-lune/images')), ['canal.jpg', 'craie.jpg']);
+  r = commande(b, 'renommer', 'ana-lune');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Il manque le nouveau titre/);
+  const aide = commande(b).stdout;
+  for (const mot of ['renommer', 'retirer']) assert.ok(aide.includes(mot), mot);
+});
+
 // La page locale : les mêmes fonctions, appelées par le navigateur.
 async function page(t, b) {
   const s = outil.serveur(b);
@@ -328,6 +426,80 @@ test('page : « ouvrir le dossier » ouvre le dossier d\'une référence ou le d
   for (const nom of ['..', '../essai', 'absente', 'C:\\Windows', '', 0, ['essai'], 'ailleurs']) assert.equal((await appel('POST', '/api/dossier', { nom })).statut, 404, JSON.stringify(nom));
   assert.match((await appel('POST', '/api/dossier', { nom: 'ailleurs' })).corps.erreur, /n'est pas sur ce PC/);
   assert.equal(ouverts.length, 2);
+});
+
+test('page : une fiche se renomme, reçoit des photos choisies (en octets, jamais un chemin), en perd une', async (t) => {
+  const b = banc();
+  const nom = video(b);
+  const { appel } = await page(t, b);
+  const donnees = readFileSync(image('Affiche gare.png')).toString('base64');
+
+  let r = await appel('POST', `/api/references/${nom}/photos`, { nom: 'Affiche gare.png', donnees, source: 'pinterest' });
+  assert.deepEqual(r, { statut: 200, corps: { nom, images: ['affiche-gare.jpg'], refusees: [] } });
+  r = await appel('POST', `/api/references/${nom}/photos`, { nom: '..\\..\\..\\Windows\\../x.png', donnees });
+  assert.deepEqual(r.corps.images, ['x.jpg']); // du nom donné par le navigateur, seul un nom propre est gardé
+  assert.deepEqual(readdirSync(join(b.videos, nom, 'originaux')), ['affiche-gare.png', 'x.png']);
+  r = await appel('GET', `/api/references/${nom}`);
+  assert.deepEqual([r.corps.images, r.corps.photos], [['000m03s.jpg'], ['affiche-gare.jpg', 'x.jpg']]);
+
+  // Refusés : ce qui n'est pas une image, des octets illisibles, une référence inconnue.
+  assert.equal((await appel('POST', `/api/references/${nom}/photos`, { nom: 'notes.txt', donnees })).statut, 400);
+  assert.equal((await appel('POST', `/api/references/${nom}/photos`, { nom: 'vide.png', donnees: '' })).statut, 400);
+  assert.equal((await appel('POST', '/api/references/absente/photos', { nom: 'a.png', donnees })).statut, 404);
+  assert.ok(!existsSync(join(b.depot, 'references/absente')));
+
+  // Le dossier à trier peut aussi entrer dans la fiche.
+  image('brume.png', { dir: join(b.videos, '_a-trier') });
+  r = await appel('POST', '/api/import', { nom, source: 'web' });
+  assert.deepEqual(r.corps, { nom, images: ['brume.jpg'], refusees: [] });
+
+  r = await appel('POST', `/api/references/${nom}/titre`, { titre: 'Vox · cartes animées' });
+  assert.deepEqual(r, { statut: 200, corps: { nom: 'vox-cartes-animees', titre: 'Vox · cartes animées' } });
+  assert.equal((await appel('GET', '/api/references/vox-cartes-animees')).corps.titre_origine, 'Cartes qui mentent');
+  assert.equal((await appel('GET', `/api/references/${nom}`)).statut, 404);
+
+  assert.equal((await appel('DELETE', '/api/images/vox-cartes-animees/x.jpg')).statut, 200);
+  assert.deepEqual((await appel('GET', '/api/references/vox-cartes-animees')).corps.photos, ['affiche-gare.jpg', 'brume.jpg']);
+  assert.equal((await appel('DELETE', '/api/images/vox-cartes-animees/..%2Freference.json')).statut, 404);
+  assert.ok(existsSync(join(b.depot, 'references/vox-cartes-animees/reference.json')));
+});
+
+test('page dans le navigateur : renommer une fiche, lui ajouter des photos choisies, en retirer une', { skip: !playwright }, async (t) => {
+  const b = banc();
+  const nom = video(b);
+  const { url } = await page(t, b);
+  const navigateur = await playwright.chromium.launch();
+  t.after(() => navigateur.close());
+  const p = await navigateur.newPage();
+  const erreurs = [];
+  p.on('pageerror', (e) => erreurs.push(e.message));
+  await p.goto(`${url}/#${nom}`);
+  await p.getByRole('heading', { name: 'Cartes qui mentent' }).waitFor();
+
+  // Renommer : le titre change, l'adresse et le dossier suivent, le titre d'origine reste écrit.
+  await p.getByLabel('Titre de la fiche').fill('Vox · cartes animées');
+  await p.getByRole('button', { name: 'Renommer' }).click();
+  await p.getByRole('heading', { name: 'Vox · cartes animées' }).waitFor();
+  assert.equal(new URL(p.url()).hash, '#vox-cartes-animees');
+  await p.getByText("titre d'origine : « Cartes qui mentent »").waitFor();
+  const images = () => readdirSync(join(b.depot, 'references/vox-cartes-animees/images'));
+
+  // Des photos choisies dans la fenêtre de fichiers entrent dans la fiche, avec leur source.
+  await p.getByLabel('Ces photos viennent de').selectOption('pinterest');
+  await p.getByLabel('Ajouter des photos').setInputFiles([image('Affiche gare.png'), image('port.png', { couleur: 'blue' })]);
+  await p.getByText('2 photos ajoutées').waitFor();
+  assert.deepEqual(images(), ['000m03s.jpg', 'affiche-gare.jpg', 'port.jpg']);
+  assert.deepEqual(json(b.depot, 'references/vox-cartes-animees/reference.json').photos, { 'affiche-gare.jpg': 'pinterest', 'port.jpg': 'pinterest' });
+
+  // Le dossier à trier entre aussi dans la fiche ; une photo mène à son texte ; une photo se retire.
+  image('brume.png', { dir: join(b.videos, '_a-trier') });
+  await p.getByRole('button', { name: 'Prendre le dossier à trier' }).click();
+  await p.getByText('1 photo ajoutée').waitFor();
+  assert.equal(await p.getByRole('link', { name: 'Écrire le texte de affiche-gare.jpg' }).getAttribute('href'), '#/image/vox-cartes-animees/affiche-gare.jpg');
+  await p.getByRole('button', { name: 'Retirer port.jpg' }).click();
+  await p.getByText('Photo retirée : port.jpg').waitFor();
+  assert.deepEqual(images(), ['000m03s.jpg', 'affiche-gare.jpg', 'brume.jpg']);
+  assert.deepEqual(erreurs, []);
 });
 
 test("page dans le navigateur : ranger les images d'un artiste, décrire une image, chercher, regrouper, corriger le groupe", { skip: !playwright }, async (t) => {

@@ -7,8 +7,9 @@
 import { spawn } from 'node:child_process';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, extname, join, relative, resolve } from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -358,6 +359,7 @@ const A_IMPORTER = /\.(jpe?g|png|webp)$/i;
 /**
  * Des images (fichiers ou dossiers ; sans chemin, le dossier « _a-trier » du PC) entrent dans une collection : un JPEG léger
  * dans le dépôt, l'original sur le PC. La collection est créée au besoin. Rend les images ajoutées et les fichiers refusés.
+ * Le nom d'une vidéo déjà là : ce sont des photos choisies qui entrent dans sa fiche, à côté de ses images de plan.
  */
 export async function importer(chemins, { nom, source = 'fichier', auteur = '', depot = DEPOT, videos = VIDEOS, outils = {} } = {}) {
   const titre = String(nom ?? '').trim();
@@ -366,7 +368,7 @@ export async function importer(chemins, { nom, source = 'fichier', auteur = '', 
   const cle = slug(titre);
   const ref = join(depot, 'references', cle), fiche = join(ref, 'reference.json'), originaux = join(videos, cle, 'originaux');
   const neuve = !existsSync(ref), neuveSurPc = !existsSync(join(videos, cle));
-  if (!neuve && lireJson(fiche)?.plateforme !== 'images') throw new Souci(`${cle} est déjà une vidéo de la bibliothèque.`, 'Donne un autre nom à la collection.');
+  const connue = lireJson(fiche), video = !!connue && connue.plateforme !== 'images';
 
   const aTrier = join(videos, '_a-trier');
   const deplacer = !chemins.length; // ce qui attend dans le dossier à trier le quitte ; un fichier désigné est seulement copié
@@ -378,7 +380,8 @@ export async function importer(chemins, { nom, source = 'fichier', auteur = '', 
   mkdirSync(join(ref, 'images'), { recursive: true });
   mkdirSync(originaux, { recursive: true });
   for (const f of fichiers) {
-    const base = slug(basename(f, extname(f)));
+    const brut = slug(basename(f, extname(f)));
+    const base = video && Number.isFinite(secondes(`${brut}.jpg`)) ? `photo-${brut}` : brut; // dans une vidéo, un nom de plan (003m12s) est réservé aux plans
     let image = `${base}.jpg`;
     for (let i = 2; existsSync(join(ref, 'images', image)); i++) image = `${base}-${i}.jpg`;
     const legere = join(ref, 'images', image);
@@ -397,6 +400,8 @@ export async function importer(chemins, { nom, source = 'fichier', auteur = '', 
       deplacer ? `Pose des images (jpg, png, webp) dans ${aTrier}, puis relance.` : 'Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.');
   }
   if (!existsSync(fiche)) writeFileSync(fiche, `${JSON.stringify({ plateforme: 'images', titre, auteur, source, ajoute_le: new Date().toLocaleDateString('sv'), pourquoi: '' }, null, 2)}\n`);
+  // Une collection a une seule source ; dans la fiche d'une vidéo, chaque photo note la sienne.
+  if (video) { const f = lireJson(fiche); ecrireJson(fiche, { ...f, photos: { ...f.photos, ...Object.fromEntries(images.map((i) => [i, source])) } }); }
   return { nom: cle, images: images.sort(), refusees };
 }
 
@@ -472,6 +477,43 @@ export function retirerGroupe(nom, { depot = DEPOT } = {}) {
   rmSync(fichier);
 }
 
+/** Retire une image de sa référence : le fichier léger du dépôt, son texte, sa place dans les groupes. L'original reste sur le PC. */
+export function retirer(id, { depot = DEPOT } = {}) {
+  const { fichier, dir } = imageDe(id, depot);
+  const cle = `${basename(dir)}/${fichier}`, textes = lireJson(join(dir, 'textes.json')), fiche = lireJson(join(dir, 'reference.json'));
+  rmSync(join(dir, 'images', fichier));
+  if (textes?.[fichier]) { delete textes[fichier]; ecrireJson(join(dir, 'textes.json'), textes); }
+  if (fiche?.photos?.[fichier]) { delete fiche.photos[fichier]; ecrireJson(join(dir, 'reference.json'), fiche); }
+  for (const { nom, ...g } of groupes(depot)) if (g.images.includes(cle)) ecrireJson(join(depot, 'groupes', `${nom}.json`), { ...g, images: g.images.filter((i) => i !== cle) });
+}
+
+/**
+ * Donne un nouveau titre à une référence. Son dossier prend le nom tiré du titre, dans le dépôt comme sur le PC, et les
+ * groupes qui citent ses images suivent. Le tout premier titre reste noté dans la fiche (titre_origine).
+ */
+export async function renommerReference(nom, titre, { depot = DEPOT, videos = VIDEOS } = {}) {
+  const ancien = dossier(depot, nom);
+  titre = String(titre ?? '').trim().slice(0, 200);
+  if (!titre) throw new Souci('Il manque le nouveau titre.', 'Par exemple : renommer vox-cartes "Vox · cartes animées".');
+  const cle = slug(titre), nouveau = join(depot, 'references', cle);
+  if (cle !== nom) {
+    if (existsSync(nouveau) || existsSync(join(videos, cle))) throw new Souci(`Le nom ${cle} est déjà pris.`, 'Donne un autre titre.');
+    const occupe = (e) => new Souci(`Le dossier de ${nom} est occupé : il n'a pas pu être renommé (${e.code ?? e.message}).`, "Ferme la vidéo ou la fenêtre qui s'en sert, puis recommence.");
+    // Le dossier du PC d'abord : c'est lui qu'un lecteur peut tenir. S'il refuse, rien n'a bougé ; si le dépôt refuse ensuite, il revient.
+    if (existsSync(join(videos, nom))) await renommer(join(videos, nom), join(videos, cle)).catch((e) => { throw occupe(e); });
+    try { await renommer(ancien, nouveau); } catch (e) {
+      if (existsSync(join(videos, cle))) await renommer(join(videos, cle), join(videos, nom));
+      throw occupe(e);
+    }
+    for (const { nom: groupe, ...g } of groupes(depot)) {
+      if (g.images.some((i) => i.startsWith(`${nom}/`))) ecrireJson(join(depot, 'groupes', `${groupe}.json`), { ...g, images: g.images.map((i) => (i.startsWith(`${nom}/`) ? `${cle}/${i.slice(nom.length + 1)}` : i)) });
+    }
+  }
+  const fiche = lireJson(join(nouveau, 'reference.json')) ?? {};
+  ecrireJson(join(nouveau, 'reference.json'), { ...fiche, titre, titre_origine: fiche.titre_origine ?? fiche.titre ?? nom });
+  return { nom: cle, titre };
+}
+
 /**
  * Toute la bibliothèque, filtrée : les images (avec leur texte et leurs groupes) et les groupes.
  * q : tous les mots doivent se trouver, sans accent ni majuscule, dans le texte de l'image, le titre ou l'auteur de sa
@@ -487,7 +529,7 @@ export function bibliotheque({ q = '', categorie, pour, source, groupe, ref } = 
     const textes = lireJson(join(dir, 'textes.json')) ?? {};
     const fichiers = existsSync(join(dir, 'images')) ? readdirSync(join(dir, 'images')).filter((f) => IMAGE.test(f)) : [];
     return fichiers.map((fichier) => ({
-      id: `${r.nom}/${fichier}`, ref: r.nom, fichier, titre: r.titre ?? r.nom, auteur: r.auteur ?? '', source: r.plateforme === 'images' ? r.source ?? 'fichier' : 'video',
+      id: `${r.nom}/${fichier}`, ref: r.nom, fichier, titre: r.titre ?? r.nom, auteur: r.auteur ?? '', source: r.plateforme === 'images' ? r.source ?? 'fichier' : r.photos?.[fichier] ?? 'video',
       sujet: '', composition: '', style: '', art: '', categories: [], pour: [], lien: '', relu: false, ...textes[fichier],
       groupes: tous.filter((g) => g.images.includes(`${r.nom}/${fichier}`)).map((g) => g.nom),
     }));
@@ -513,7 +555,8 @@ function envoyer(req, res, chemin, type) {
   const fin = morceau?.[2] ? Math.min(Number(morceau[2]), taille - 1) : taille - 1;
   if (debut > fin) return void res.writeHead(416, { 'content-range': `bytes */${taille}` }).end();
   res.writeHead(morceau ? 206 : 200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': fin - debut + 1, 'cache-control': 'no-store', ...(morceau && { 'content-range': `bytes ${debut}-${fin}/${taille}` }) });
-  createReadStream(chemin, { start: debut, end: fin }).pipe(res);
+  // pipeline referme le fichier dès que le lecteur s'en va : sous Windows, un fichier resté ouvert empêche de renommer son dossier.
+  pipeline(createReadStream(chemin, { start: debut, end: fin }), res, () => {});
 }
 
 /**
@@ -530,14 +573,16 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     const images = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => (donnees.plateforme === 'images' ? IMAGE.test(f) : Number.isFinite(secondes(f)))).sort() : []);
     const gardees = images(join(ref, 'images'));
     const texte = join(ref, 'transcript.md');
+    // Les photos choisies d'une vidéo : ce qui, dans ses images, n'est pas un plan.
+    const photos = donnees.plateforme === 'images' || !existsSync(join(ref, 'images')) ? [] : readdirSync(join(ref, 'images')).filter((f) => IMAGE.test(f) && !gardees.includes(f)).sort();
     return {
-      ...donnees, nom, images: gardees, plans: [...new Set([...images(join(videos, nom, 'plans')), ...gardees])].sort(),
+      ...donnees, nom, images: gardees, photos, plans: [...new Set([...images(join(videos, nom, 'plans')), ...gardees])].sort(),
       transcript: existsSync(texte) ? readFileSync(texte, 'utf8') : '', video: existsSync(join(videos, nom, 'video.mkv')),
     };
   };
-  const corps = async (req) => {
+  const corps = async (req, max = 65536) => {
     let texte = '';
-    for await (const morceau of req) if ((texte += morceau).length > 65536) throw new Souci('Demande trop longue.');
+    for await (const morceau of req) if ((texte += morceau).length > max) throw new Souci('Demande trop longue.');
     return JSON.parse(texte || '{}');
   };
 
@@ -591,6 +636,23 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     } else if (api && req.method === 'POST' && action === 'transcript') {
       await transcrit(nom, ou);
       return json(fiche(nom));
+    } else if (api && req.method === 'POST' && action === 'titre') {
+      return json(await renommerReference(nom, (await corps(req)).titre, ou));
+    } else if (api && req.method === 'POST' && action === 'photos') {
+      // Une photo choisie dans la page arrive en octets (base64, 30 Mo au plus), jamais comme un chemin du PC ; de son nom, seul un nom propre est gardé.
+      dossier(depot, nom);
+      const { nom: fichier, donnees, source } = await corps(req, 40e6);
+      const ext = extname(String(fichier ?? '')).toLowerCase();
+      if (!A_IMPORTER.test(ext)) throw new Souci(`${fichier} n'est pas une image jpg, png ou webp.`);
+      const tmp = mkdtempSync(join(tmpdir(), 'photo-'));
+      try {
+        const chemin = join(tmp, `${slug(basename(String(fichier), extname(String(fichier))))}${ext}`);
+        writeFileSync(chemin, Buffer.from(String(donnees ?? ''), 'base64'));
+        return json(await importer([chemin], { ...ou, nom, source: source || undefined }));
+      } finally { rmSync(tmp, { recursive: true, force: true }); }
+    } else if (a === 'api' && b === 'images' && req.method === 'DELETE' && action) {
+      retirer(`${nom}/${action}`, ou);
+      return json({});
     } else if (a === 'api' && b === 'textes' && req.method === 'PUT' && action) {
       return json(decrire(`${nom}/${action}`, await corps(req), ou));
     } else if (groupe && req.method === 'POST' && !nom) {
@@ -677,6 +739,11 @@ const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devi
       refait le transcript (sous-titres de la vidéo, sinon Whisper)
   node outil/reference.mjs importer [fichiers ou dossiers…] --nom "Jamie Jones" [--source pinterest|midjourney|web|fichier] [--auteur "…"]
       range des images dans une collection (un artiste, un thème) ; sans chemin, prend celles du dossier _a-trier
+      avec le nom d'une vidéo, ce sont des photos choisies qui entrent dans sa fiche
+  node outil/reference.mjs retirer <reference/image.jpg>
+      retire une image de sa référence, de ses textes et des groupes ; l'original reste sur le PC
+  node outil/reference.mjs renommer <nom> "<nouveau titre>"
+      change le titre ; le dossier (dépôt et PC), les textes et les groupes suivent le nouveau nom
   node outil/reference.mjs decrire <reference/image.jpg> [--sujet "…"] [--composition "…"] [--style "…"] [--art "…"]
         [--categorie style,composition,art-digital] [--pour storyboard,parallaxe,texte-video] [--lien https://…] [--relu]
       écrit ou retouche le texte d'une image
@@ -716,6 +783,12 @@ async function main() {
     const r = await importer(cibles, { nom: values.nom, source: values.source, auteur: values.auteur });
     dire(`${r.nom} : ${pluriel(r.images.length, 'image')} ajoutée${r.images.length > 1 ? 's' : ''} (${r.images.join(', ')})`);
     for (const x of r.refusees) dire(`refusée : ${x.fichier} (${x.raison})`);
+  } else if (commande === 'retirer') {
+    retirer(cible);
+    dire(`Image retirée : ${cible}`);
+  } else if (commande === 'renommer') {
+    const r = await renommerReference(cible, autres.join(' '));
+    dire(`${cible} devient ${r.nom} : ${r.titre}`);
   } else if (commande === 'decrire') {
     decrire(cible, { sujet: values.sujet, composition: values.composition, style: values.style, art: values.art, lien: values.lien,
       categories: liste(values.categorie), pour: liste(values.pour), relu: values.relu });

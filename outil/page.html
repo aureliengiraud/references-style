@@ -79,6 +79,11 @@
   #image-grande { width: 100%; max-height: 70vh; object-fit: contain; background: var(--fond2); border-radius: 8px; }
   #prompt { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 12px; border-radius: 8px; background: var(--fond2); font: .85rem/1.5 ui-monospace, Consolas, monospace; min-height: 3rem; user-select: all; }
   #nouveau-groupe { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; max-width: 520px; margin-top: 12px; }
+  .rangee { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 8px; }
+  .rangee label { flex: 0 1 280px; }
+  #renommer label { flex: 1 1 320px; max-width: 560px; }
+  #photos li { display: grid; gap: 6px; align-content: start; justify-items: start; }
+  #photos a { width: 100%; }
   @media (max-width: 800px) { #ajout, #collection, .deux, .filtres { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -112,6 +117,10 @@
     <a href="#">Toutes les références</a>
     <h2 id="titre"></h2>
     <p id="meta" class="doux"></p>
+    <form id="renommer" class="rangee">
+      <label>Titre de la fiche <input id="nouveau-titre" required maxlength="200"></label>
+      <button>Renommer</button>
+    </form>
     <p><a id="vers-images">Décrire et regrouper ses images</a></p>
     <div class="deux">
       <div>
@@ -135,6 +144,15 @@
       </span>
     </div>
     <ul id="plans" class="plans"></ul>
+    <h3>Photos ajoutées</h3>
+    <p class="doux">Des photos que tu choisis, en plus des images de la vidéo. Elles suivent la fiche dans la bibliothèque et dans les groupes.</p>
+    <div class="rangee">
+      <label>Ajouter des photos <input id="choisir-photos" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+      <label>Ces photos viennent de <select id="source-photos"></select></label>
+      <button id="photos-a-trier">Prendre le dossier à trier</button>
+      <span id="message-photos" role="status"></span>
+    </div>
+    <ul id="photos" class="cartes"></ul>
   </section>
 
   <section id="bibliotheque" hidden>
@@ -280,7 +298,9 @@ function montrer(nouvelle) {
   fiche = nouvelle;
   choisies = new Set(fiche.images);
   $('#titre').textContent = fiche.titre ?? fiche.nom;
-  $('#meta').replaceChildren([fiche.auteur, fiche.plateforme, fiche.duree && minute(fiche.duree)].filter(Boolean).join(' · '), ' · ', el('a', { href: fiche.url, target: '_blank', rel: 'noreferrer' }, 'ouvrir la vidéo en ligne'));
+  $('#meta').replaceChildren([fiche.auteur, fiche.plateforme, fiche.duree && minute(fiche.duree)].filter(Boolean).join(' · '), ' · ', el('a', { href: fiche.url, target: '_blank', rel: 'noreferrer' }, 'ouvrir la vidéo en ligne'),
+    fiche.titre_origine && fiche.titre_origine !== fiche.titre ? ` · titre d'origine : « ${fiche.titre_origine} »` : '');
+  $('#nouveau-titre').value = fiche.titre ?? fiche.nom;
   $('#pourquoi').value = fiche.pourquoi ?? '';
   $('#vers-images').href = `#/bibliotheque?ref=${fiche.nom}`;
   video.hidden = $('#capturer').hidden = $('#ouvrir-dossier').hidden = !fiche.video;
@@ -292,6 +312,14 @@ function montrer(nouvelle) {
     return m ? el('p', {}, el('button', { onclick: () => aller(m[1] * 60) }, `${m[1]}:00`), m[2]) : el('p', {}, p);
   }));
   plans();
+  photos();
+}
+
+/** Les photos choisies de la fiche : chacune mène à son texte et peut être retirée. */
+function photos() {
+  $('#photos').replaceChildren(...fiche.photos.map((f) => el('li', {},
+    el('a', { href: `#/image/${fiche.nom}/${f}`, ariaLabel: `Écrire le texte de ${f}` }, el('img', { src: `/image/${fiche.nom}/${f}`, alt: '', loading: 'lazy' }), el('strong', {}, f)),
+    el('button', { ariaLabel: `Retirer ${f}`, onclick: () => essayer(direPhotos, async () => { await api('DELETE', `/api/images/${fiche.nom}/${f}`); await relirePhotos(); return `Photo retirée : ${f}`; }) }, 'Retirer'))));
 }
 
 function plans() {
@@ -318,6 +346,45 @@ $('#redecouper').onclick = (e) => pendant(e.target, 'Je redécoupe la vidéo, ç
 $('#retranscrire').onclick = (e) => pendant(e.target, 'Je refais le transcript…', async () => { montrer(await api('POST', reference('/transcript'))); return 'Transcript refait.'; });
 $('#pourquoi').onchange = () => api('PUT', reference(), { pourquoi: $('#pourquoi').value }).then(() => dire('Noté.'), (e) => dire(e.message));
 
+$('#renommer').onsubmit = async (evenement) => {
+  evenement.preventDefault();
+  // Le lecteur lâche la vidéo : sous Windows, un dossier dont un fichier est ouvert ne se renomme pas.
+  video.removeAttribute('src');
+  video.load();
+  try {
+    const r = await api('POST', reference('/titre'), { titre: $('#nouveau-titre').value });
+    if (r.nom !== fiche.nom) return void (location.hash = r.nom);
+    montrer(await api('GET', reference()));
+    dire('Titre changé.');
+  } catch (e) {
+    if (fiche.video) video.src = `/video/${fiche.nom}`;
+    dire(e.message);
+  }
+};
+
+const direPhotos = (texte) => { $('#message-photos').textContent = texte; };
+// Seules les photos sont relues : les cases cochées des images de la vidéo, pas encore enregistrées, restent.
+const relirePhotos = async () => { fiche.photos = (await api('GET', reference())).photos; photos(); };
+const bilanPhotos = (n, refusees) => `${n} photo${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}.${refusees.length ? ` Refusées : ${refusees.join(', ')}.` : ''}`;
+$('#choisir-photos').onchange = () => essayer(direPhotos, async () => {
+  let ajoutees = 0;
+  const refusees = [];
+  // Une photo par envoi : ses octets partent à la page locale, jamais son chemin sur le PC.
+  for (const f of $('#choisir-photos').files) {
+    direPhotos(`J'ajoute ${f.name}…`);
+    const donnees = await new Promise((ok, non) => { const l = new FileReader(); l.onload = () => ok(l.result.split(',')[1] ?? ''); l.onerror = () => non(l.error); l.readAsDataURL(f); });
+    await api('POST', reference('/photos'), { nom: f.name, donnees, source: $('#source-photos').value }).then(() => ajoutees++, (e) => refusees.push(`${f.name} (${e.message})`));
+  }
+  $('#choisir-photos').value = '';
+  await relirePhotos();
+  return bilanPhotos(ajoutees, refusees);
+});
+$('#photos-a-trier').onclick = () => essayer(direPhotos, async () => {
+  const r = await api('POST', '/api/import', { nom: fiche.nom, source: $('#source-photos').value });
+  await relirePhotos();
+  return bilanPhotos(r.images.length, r.refusees.map((x) => `${x.fichier} (${x.raison})`));
+});
+
 // ---- La bibliothèque : chercher, choisir, regrouper ----
 const LIBELLES = {
   categorie: { style: 'Style', composition: 'Composition', 'art-digital': 'Art digital' },
@@ -333,7 +400,9 @@ options($('#f-categorie'), LIBELLES.categorie, 'Toutes');
 options($('#f-pour'), LIBELLES.pour, 'Tous les usages');
 options($('#f-source'), LIBELLES.source, 'Toutes');
 options($('#groupe-categorie'), LIBELLES.categorie, 'Aucune');
-options($('#source-collection'), { fichier: 'Fichier', pinterest: 'Pinterest', midjourney: 'Midjourney', web: "Web (recherche d'images)" });
+const SOURCES_IMPORT = { fichier: 'Fichier', pinterest: 'Pinterest', midjourney: 'Midjourney', web: "Web (recherche d'images)" };
+options($('#source-collection'), SOURCES_IMPORT);
+options($('#source-photos'), SOURCES_IMPORT);
 cases($('#groupe-pour'), LIBELLES.pour);
 cases($('#t-categories'), LIBELLES.categorie);
 cases($('#t-pour'), LIBELLES.pour);
@@ -508,6 +577,7 @@ async function afficher() {
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === (vue === 'accueil' || vue === 'detail' ? '#' : vue === 'image' ? '#/bibliotheque' : `#/${vue}`));
   dire('');
   direBib('');
+  direPhotos('');
   if (vue !== 'detail') video.pause();
   if (vue === 'accueil') return accueil();
   if (vue === 'bibliotheque') return voirBibliotheque(requete);

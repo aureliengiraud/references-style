@@ -29,10 +29,43 @@ fn ranger_puis_liste_en_json() {
     b.commande(&["ranger", "une-balade", "--dans", "Vidéo/Canal de l'Ourcq"]);
 
     assert_eq!(json_de(&b, &["liste", "--json"]), json!({ "references": [
-        { "nom": "le-relief", "titre": "Le relief", "auteur": "Carto", "url": "https://www.youtube.com/watch?v=b", "serie": "Cartes", "categorie": "", "dossier": "" },
-        { "nom": "une-balade", "titre": "Une balade", "auteur": "", "url": "https://www.youtube.com/watch?v=c", "serie": "", "categorie": "video", "dossier": "canal-de-l-ourcq" },
+        { "nom": "le-relief", "titre": "Le relief", "auteur": "Carto", "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "duree": 0,
+          "serie": "Cartes", "categorie": "", "dossier": "", "image": "", "texte": false, "video": false },
+        { "nom": "une-balade", "titre": "Une balade", "auteur": "", "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube", "duree": 0,
+          "serie": "", "categorie": "video", "dossier": "canal-de-l-ourcq", "image": "une-balade/000m04s.jpg", "texte": false, "video": false },
     ] }));
     assert_eq!(json_de(&b, &["liste", "--a-ranger", "--json"])["references"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn liste_dit_ce_qu_il_faut_pour_montrer_une_carte() {
+    let b = rangee();
+    b.fiche("un-trajet", r#"{ "plateforme": "youtube", "titre": "Un trajet", "duree": 724 }"#);
+    b.ecrire("references/un-trajet/transcript.md", "# Transcript : Un trajet\n\nOn part du point A.\n");
+    std::fs::create_dir_all(b.videos.join("un-trajet")).unwrap();
+    std::fs::write(b.videos.join("un-trajet/video.mkv"), "vidéo").unwrap();
+    b.ecrire("references/le-relief/transcript.md", "# Transcript : Le relief\n\nPas encore de transcript : la vidéo n'a pas de sous-titres.\n");
+    b.fiche("peintres", r#"{ "plateforme": "images", "titre": "Peintres" }"#);
+
+    let liste = json_de(&b, &["liste", "--json"]);
+    let carte = |nom: &str| liste["references"].as_array().unwrap().iter().find(|r| r["nom"] == nom).unwrap().clone();
+
+    assert_eq!((carte("un-trajet")["duree"].clone(), carte("un-trajet")["texte"].clone(), carte("un-trajet")["video"].clone()), (json!(724), json!(true), json!(true)));
+    assert_eq!(carte("le-relief")["texte"], false, "un texte qui dit qu'il n'y en a pas encore n'est pas un texte");
+    assert_eq!(carte("le-relief")["video"], false);
+    assert_eq!(carte("peintres")["plateforme"], "images");
+}
+
+#[test]
+fn categories_compte_a_part_les_collections_d_images() {
+    let b = rangee();
+    b.fiche("peintres", r#"{ "plateforme": "images", "titre": "Peintres" }"#);
+    b.ecrire("references/peintres/images/ciel.jpg", "image");
+    b.commande(&["ranger", "une-balade", "peintres", "--dans", "Digital painting"]);
+
+    let c = json_de(&b, &["categories", "--json"])["categories"][0].clone();
+
+    assert_eq!((c["nombre"].clone(), c["videos"].clone(), c["collections"].clone(), c["images"].clone()), (json!(2), json!(1), json!(1), json!(3)));
 }
 
 #[test]
@@ -43,10 +76,10 @@ fn categories_en_json() {
 
     assert_eq!(json_de(&b, &["categories", "--json"]), json!({
         "categories": [
-            { "nom": "video", "titre": "Vidéo", "nombre": 1, "miniature": "une-balade/000m04s.jpg", "dossiers": [
-                { "nom": "canal-de-l-ourcq", "titre": "Canal de l'Ourcq", "nombre": 1, "miniature": "une-balade/000m04s.jpg" },
+            { "nom": "video", "titre": "Vidéo", "nombre": 1, "videos": 1, "collections": 0, "images": 2, "miniature": "une-balade/000m04s.jpg", "dossiers": [
+                { "nom": "canal-de-l-ourcq", "titre": "Canal de l'Ourcq", "nombre": 1, "videos": 1, "collections": 0, "images": 2, "miniature": "une-balade/000m04s.jpg" },
             ] },
-            { "nom": "maps", "titre": "Maps", "nombre": 0, "miniature": null, "dossiers": [] },
+            { "nom": "maps", "titre": "Maps", "nombre": 0, "videos": 0, "collections": 0, "images": 0, "miniature": null, "dossiers": [] },
         ],
         "a_ranger": 1,
     }));

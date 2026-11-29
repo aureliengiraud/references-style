@@ -2,25 +2,34 @@
 //! Rien ne bouge sur le disque. La fiche d'une référence note « categorie » et « dossier » (leurs noms),
 //! et categories.json, à la racine du dépôt, garde l'ordre, les titres et les miniatures.
 
-use crate::images::{fichiers_images, image_du_depot};
+use crate::images::{fichiers_images, image_du_depot, premiere_image};
 use crate::{Fiche, Rendu, Souci, ecrire_fiche, ecrire_json, illisible, lire_json, pluriel, references, slug};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
 const LISTEES: &str = "Les catégories sont listées par la commande « categories ».";
 
+/// Ce qu'une catégorie ou un dossier contient : ses références (vidéos et collections d'images) et leurs images.
+#[derive(Clone, Copy)]
+pub struct Contenu {
+    pub nombre: usize,
+    pub videos: usize,
+    pub collections: usize,
+    pub images: usize,
+}
+
 pub struct Dossier {
     pub nom: String,
     pub titre: String,
-    pub nombre: usize,
+    pub contenu: Contenu,
     pub miniature: Option<String>,
 }
 
 pub struct Categorie {
     pub nom: String,
     pub titre: String,
-    /// Ses références, celles de ses dossiers comprises.
-    pub nombre: usize,
+    /// Celui de ses dossiers compris.
+    pub contenu: Contenu,
     pub miniature: Option<String>,
     pub dossiers: Vec<Dossier>,
 }
@@ -201,7 +210,13 @@ fn miniature(depot: &Path, entree: &Value, siennes: &[&Fiche]) -> Option<String>
     if image_du_depot(depot, choisie) {
         return Some(choisie.to_string());
     }
-    siennes.iter().find_map(|f| fichiers_images(depot, &f.nom).first().map(|image| format!("{}/{image}", f.nom)))
+    siennes.iter().find_map(|f| premiere_image(depot, &f.nom))
+}
+
+fn contenu(depot: &Path, siennes: &[&Fiche]) -> Contenu {
+    let collections = siennes.iter().filter(|f| f.texte("plateforme") == "images").count();
+    let images = siennes.iter().map(|f| fichiers_images(depot, &f.nom).len()).sum();
+    Contenu { nombre: siennes.len(), videos: siennes.len() - collections, collections, images }
 }
 
 /// Les catégories dans leur ordre, avec leurs dossiers, leurs nombres et leurs miniatures.
@@ -217,11 +232,11 @@ pub fn categories(depot: &Path) -> Rendu<Rangement> {
         Categorie {
             nom: texte(c, "nom").into(),
             titre: texte(c, "titre").into(),
-            nombre: siennes.len(),
+            contenu: contenu(depot, &siennes),
             miniature: miniature(depot, c, &siennes),
             dossiers: dossiers(c).iter().enumerate().map(|(j, d)| {
                 let siennes = dans(i, Some(j));
-                Dossier { nom: texte(d, "nom").into(), titre: texte(d, "titre").into(), nombre: siennes.len(), miniature: miniature(depot, d, &siennes) }
+                Dossier { nom: texte(d, "nom").into(), titre: texte(d, "titre").into(), contenu: contenu(depot, &siennes), miniature: miniature(depot, d, &siennes) }
             }).collect(),
         }
     }).collect();

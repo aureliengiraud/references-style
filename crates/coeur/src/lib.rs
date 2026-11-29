@@ -6,7 +6,7 @@ mod api;
 mod categories;
 mod images;
 pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
-pub use categories::{Categorie, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
+pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use images::{Image, Rang, SOURCES, changer_provenance, chemin_d_image, images, rangs, titre_de_source};
 
 use serde_json::{Map, Value};

@@ -2,7 +2,9 @@
 //! La commande, le MCP et la page passent tous par ici. Le catalogue décrit chaque commande (ce qu'elle attend,
 //! ce qu'elle rend) : c'est ce qui permet à une IA d'écrire un petit programme au lieu d'appeler les outils un par un.
 
-use crate::{Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, ranger, rangs, regler_categorie, selection, titre_de_source};
+use crate::images::premiere_image;
+use crate::{Contenu, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, ranger, rangs, regler_categorie, selection, titre_de_source};
+use std::path::Path;
 use serde_json::{Map, Value, json};
 
 pub struct Commande {
@@ -55,9 +57,12 @@ pub fn catalogue() -> Vec<Commande> {
             ("nom", texte("Son nom dans les fiches.")),
             ("titre", texte("Son titre, tel qu'on le lit.")),
             ("nombre", nombre("Ses références, celles de ses dossiers comprises.")),
+            ("videos", nombre("Parmi elles, les vidéos.")),
+            ("collections", nombre("Parmi elles, les collections d'images.")),
+            ("images", nombre("Les images gardées de toutes ses références.")),
             ("miniature", texte_ou_rien("« reference/image.jpg » : celle choisie, sinon la première image de ses références.")),
         ];
-        let mut requis = vec!["nom", "titre", "nombre", "miniature"];
+        let mut requis = vec!["nom", "titre", "nombre", "videos", "collections", "images", "miniature"];
         if let Some(d) = dossiers {
             proprietes.push(("dossiers", d));
             requis.push("dossiers");
@@ -73,9 +78,14 @@ pub fn catalogue() -> Vec<Commande> {
             sortie: objet(&[("references", liste_de(objet(&[
                 ("nom", texte("Le nom de son dossier : c'est par lui qu'on la désigne.")),
                 ("titre", texte("")), ("auteur", texte("")), ("url", texte("Le lien de la vidéo ; vide pour une collection d'images.")),
+                ("plateforme", texte("youtube, instagram… ou « images » pour une collection d'images.")),
+                ("duree", nombre("La durée de la vidéo en secondes ; 0 si elle n'est pas notée.")),
                 ("serie", texte("Le lot d'où elle vient, vide sinon.")),
                 ("categorie", texte("Le nom de sa catégorie, vide si elle reste à ranger.")), ("dossier", texte("Le nom de son dossier, vide sinon.")),
-            ], &["nom", "titre", "auteur", "url", "serie", "categorie", "dossier"]), "Par nom."))], &["references"]),
+                ("image", texte("Sa première image gardée, « reference/image.jpg » ; vide si elle n'en a pas.")),
+                ("texte", oui("Son texte (transcript) est prêt.")),
+                ("video", oui("Sa vidéo est sur ce PC.")),
+            ], &["nom", "titre", "auteur", "url", "plateforme", "duree", "serie", "categorie", "dossier", "image", "texte", "video"]), "Par nom."))], &["references"]),
             reserves: &[],
         },
         Commande {
@@ -151,6 +161,11 @@ pub fn commande(nom: &str) -> Rendu<Commande> {
     toutes.into_iter().find(|c| c.nom == nom).ok_or_else(|| Souci::inconnu(format!("Commande inconnue : {nom}"), geste))
 }
 
+/// Le texte d'une référence est prêt quand son transcript existe et ne dit pas qu'il manque (même règle que l'outil Node).
+fn texte_pret(depot: &Path, nom: &str) -> bool {
+    std::fs::read_to_string(depot.join("references").join(nom).join("transcript.md")).is_ok_and(|t| !t.contains("Pas encore de transcript"))
+}
+
 /// Les arguments, une fois vérifiés contre le schéma : chaque lecture est sûre.
 struct Args<'a>(&'a Map<String, Value>);
 
@@ -212,7 +227,10 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             let ou = if a.texte("dans").is_none() && a.oui("a_ranger") { Ou::ARanger } else { ou() };
             let references: Vec<Value> = selection(depot, ou)?.iter().map(|r| json!({
                 "nom": r.nom, "titre": r.texte("titre"), "auteur": r.texte("auteur"), "url": r.texte("url"),
+                "plateforme": r.texte("plateforme"), "duree": r.champs.get("duree").and_then(Value::as_f64).map_or(0, |d| d.max(0.0).round() as u64),
                 "serie": r.texte("serie"), "categorie": r.texte("categorie"), "dossier": r.texte("dossier"),
+                "image": premiere_image(depot, &r.nom).unwrap_or_default(), "texte": texte_pret(depot, &r.nom),
+                "video": lieux.videos.join(&r.nom).join("video.mkv").is_file(),
             })).collect();
             json!({ "references": references })
         }
@@ -222,10 +240,14 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         }
         "categories" => {
             let r = categories(depot)?;
-            let liste: Vec<Value> = r.categories.iter().map(|c| json!({
-                "nom": c.nom, "titre": c.titre, "nombre": c.nombre, "miniature": c.miniature,
-                "dossiers": c.dossiers.iter().map(|d| json!({ "nom": d.nom, "titre": d.titre, "nombre": d.nombre, "miniature": d.miniature })).collect::<Vec<_>>(),
-            })).collect();
+            let case = |nom: &str, titre: &str, c: Contenu, miniature: &Option<String>| json!({
+                "nom": nom, "titre": titre, "nombre": c.nombre, "videos": c.videos, "collections": c.collections, "images": c.images, "miniature": miniature,
+            });
+            let liste: Vec<Value> = r.categories.iter().map(|c| {
+                let mut categorie = case(&c.nom, &c.titre, c.contenu, &c.miniature);
+                categorie["dossiers"] = c.dossiers.iter().map(|d| case(&d.nom, &d.titre, d.contenu, &d.miniature)).collect();
+                categorie
+            }).collect();
             json!({ "categories": liste, "a_ranger": r.a_ranger })
         }
         "categorie" => {

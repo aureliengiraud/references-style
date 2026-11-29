@@ -51,6 +51,11 @@ pub(crate) fn fichiers_images(depot: &Path, nom: &str) -> Vec<String> {
     images
 }
 
+/// La première image gardée d'une référence, par identifiant : celle de sa carte.
+pub(crate) fn premiere_image(depot: &Path, nom: &str) -> Option<String> {
+    fichiers_images(depot, nom).first().map(|image| format!("{nom}/{image}"))
+}
+
 /// « nom-de-la-reference/image.jpg » désigne-t-il une image gardée dans le dépôt ?
 pub(crate) fn image_du_depot(depot: &Path, id: &str) -> bool {
     chemin_d_image(depot, id).is_some()

@@ -1,7 +1,7 @@
 //! Le serveur MCP : la porte des applis sans terminal. Il parle par l'entrée et la sortie du programme (stdio),
 //! donc il n'ouvre aucune porte réseau. Deux outils seulement, pour que les annoncer coûte peu :
 //! « chercher » dit quelles commandes existent et ce qu'elles attendent, « appeler » en lance une ou plusieurs d'un coup.
-//! Il ne supprime rien, ne renomme pas une fiche et ne réécrit pas les mots de la personne : ces gestes restent les siens,
+//! Il ne supprime rien et ne change pas une fiche (son titre, ses mots, ses images gardées) : ces gestes restent ceux de la personne,
 //! par la commande ou dans la page.
 
 use coeur::{Lieux, Souci, appeler, catalogue, commande, sans_accent, verifier_appel};
@@ -27,7 +27,7 @@ fn outils() -> Value {
         },
         {
             "name": "appeler",
-            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Ne supprime rien, ne renomme pas une fiche, ne réécrit pas les mots de la personne.",
+            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Ne supprime rien et ne change pas une fiche : il la lit.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "appels": { "type": "array", "minItems": 1, "maxItems": MAX_APPELS, "items": {

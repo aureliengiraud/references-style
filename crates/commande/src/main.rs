@@ -24,9 +24,10 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Les images par provenance : Pinterest, autres vidéos, mon parcours. Avec --source : leurs noms, un par ligne.
   reference provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
       Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : tes propres photos.
-  reference fiche <nom> [--titre \"<nouveau titre>\"] [--pourquoi \"<ce que tu aimes dans ce style>\"]
+  reference fiche <nom> [--titre \"<nouveau titre>\"] [--pourquoi \"<ce que tu aimes dans ce style>\"] [--images 000m04s.jpg,002m14s.jpg]
       La fiche d'une référence : ses images gardées, ses photos ajoutées, les images découpées sur ce PC, où lire son texte.
       --titre la renomme : son dossier suit, dans le dépôt et sur le PC, avec les groupes et les miniatures qui citent ses images.
+      --images : ses images gardées deviennent exactement celles-ci (dix au plus), prises parmi les images découpées sur ce PC.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -36,8 +37,8 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference schema [commande]
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
   reference mcp
-      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il ne supprime rien, ne renomme pas une fiche
-      et ne réécrit pas ton « pourquoi ».
+      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il ne supprime rien et ne change pas une fiche
+      (titre, « pourquoi », images gardées) : il la lit.
 
 Le reste (ajouter, lot, decouper, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
@@ -69,6 +70,8 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
             json!(true)
         } else {
             match collee.map(String::from).or_else(|| reste.next().cloned()) {
+                // Une liste se donne en une fois, séparée par des virgules ; vide, c'est la liste vide.
+                Some(v) if proprietes[&cle]["type"] == "array" => json!(v.split(',').map(str::trim).filter(|e| !e.is_empty()).collect::<Vec<_>>()),
                 Some(v) => json!(v),
                 None => return Err(Souci::new(format!("Il manque la valeur de --{option}."), "")),
             }

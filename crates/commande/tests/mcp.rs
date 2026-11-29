@@ -169,6 +169,11 @@ fn le_mcp_lit_une_fiche_sans_reecrire_ses_mots() {
     // Renommer déplace ses dossiers : c'est aussi son geste à lui.
     assert_eq!(r[2]["result"]["structuredContent"]["erreur"]["message"], "« titre » reste un geste de la personne : il ne passe pas par le MCP.");
     assert_eq!(b.json("references/une-balade/reference.json")["titre"], "Une balade");
+    // Choisir ses images en écarte d'autres du dépôt : le MCP ne supprime rien.
+    b.ecrire("references/une-balade/images/000m04s.jpg", "image");
+    let r = b.mcp(&[fiche(json!({ "nom": "une-balade", "images": [] }))]);
+    assert_eq!(r[0]["result"]["structuredContent"]["erreur"]["message"], "« images » reste un geste de la personne : il ne passe pas par le MCP.");
+    assert!(b.depot.join("references/une-balade/images/000m04s.jpg").is_file());
 }
 
 #[test]

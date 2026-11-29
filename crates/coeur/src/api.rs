@@ -167,6 +167,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("nom", texte("Le nom de la référence, celui de « liste ».")),
                 ("titre", texte("Son nouveau titre, 200 caractères au plus. Son dossier est renommé d'après lui, dans le dépôt et sur le PC : la réponse donne son nouveau nom.")),
                 ("pourquoi", texte("Ce qu'il aime dans ce style, 2000 caractères au plus. Vide : le texte est effacé.")),
+                ("images", textes("Ses images gardées deviennent exactement celles-ci, dix au plus, prises parmi « plans ». Les autres images de la vidéo quittent le dépôt ; elles restent sur le PC.")),
             ], &["nom"]),
             sortie: reference(vec![
                 ("pourquoi", texte("Ce qu'il aime dans ce style.")),
@@ -178,7 +179,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("pinterest", json!({ "type": ["object", "null"], "description": "Le tableau Pinterest lié, et le nombre d'épingles déjà prises ; rien sans tableau.",
                     "properties": { "tableau": { "type": "string" }, "prises": { "type": "integer" } }, "required": ["tableau", "prises"] })),
             ]),
-            reserves: &["titre", "pourquoi"],
+            reserves: &["titre", "pourquoi", "images"],
         },
     ]
 }
@@ -307,7 +308,7 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         }
         "fiche" => {
             let nom = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", "Par exemple : reference fiche une-balade. Les noms sont ceux de la commande « liste »."))?;
-            let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi") })?;
+            let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi"), images: a.0.contains_key("images").then(|| a.textes("images")) })?;
             let nom = f.nom.as_str(); // un nouveau titre lui a peut-être donné un nouveau nom
             let dossier = depot.join("references").join(nom);
             let collection = est_collection(&f);

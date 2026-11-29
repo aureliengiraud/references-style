@@ -1,7 +1,7 @@
 //! Ce qu'on change sur la fiche d'une référence : son titre, ce qu'il aime dans ce style.
 
 use crate::categories::suivre_miniatures;
-use crate::images::noms_dans;
+use crate::images::{est_collection, est_un_plan, noms_dans};
 use crate::{Fiche, Lieux, Rendu, Souci, ecrire_fiche, ecrire_json, lire_json, slug};
 use serde_json::Value;
 use std::path::Path;
@@ -10,11 +10,14 @@ use std::{fs, io, thread};
 
 const MAX_TITRE: usize = 200;
 const MAX_POURQUOI: usize = 2000;
+const MAX_IMAGES: usize = 10;
 
 /// Ce que « fiche » change, si c'est demandé.
 pub struct Changement<'a> {
     pub titre: Option<&'a str>,
     pub pourquoi: Option<&'a str>,
+    /// Les images de la vidéo à garder dans le dépôt : exactement celles-ci.
+    pub images: Option<Vec<String>>,
 }
 
 /// Un texte sans ses blancs du bord, refusé s'il est trop long : rien n'est coupé en silence.
@@ -62,7 +65,23 @@ fn suivre_groupes(depot: &Path, ancien: &str, nouveau: &str) -> Rendu<()> {
     Ok(())
 }
 
-/// Change le titre d'une référence, ce qu'il aime dans ce style, ou les deux. Tout est vérifié avant la première écriture.
+/// Les images gardées d'une vidéo deviennent exactement celles-ci, copiées depuis les images découpées du PC.
+/// Seules les images de la vidéo quittent le dépôt : une photo ajoutée ou un fichier déposé à la main reste.
+fn garder(lieux: &Lieux, nom: &str, images: &[String]) -> Rendu<()> {
+    let (gardees, plans) = (lieux.depot.join("references").join(nom).join("images"), lieux.videos.join(nom).join("plans"));
+    let panne = |e: io::Error| Souci::new(format!("Les images de {nom} n'ont pas pu être rangées : {e}"), "");
+    fs::create_dir_all(&gardees).map_err(panne)?;
+    // Copier d'abord : si une copie échoue, rien n'a encore été retiré.
+    for image in images {
+        fs::copy(plans.join(image), gardees.join(image)).map_err(panne)?;
+    }
+    for ancienne in noms_dans(&gardees, est_un_plan).iter().filter(|a| !images.contains(a)) {
+        fs::remove_file(gardees.join(ancienne)).map_err(panne)?;
+    }
+    Ok(())
+}
+
+/// Change le titre d'une référence, ce qu'il aime dans ce style, ses images gardées. Tout est vérifié avant la première écriture.
 /// Un nouveau titre renomme son dossier, dans le dépôt comme sur le PC ; les groupes et les miniatures qui citent ses images suivent.
 /// Le tout premier titre reste noté dans la fiche (titre_origine). Rend la fiche telle qu'elle est maintenant.
 pub(crate) fn regler_fiche(lieux: &Lieux, fiche: Fiche, changement: Changement) -> Rendu<Fiche> {
@@ -73,6 +92,19 @@ pub(crate) fn regler_fiche(lieux: &Lieux, fiche: Fiche, changement: Changement) 
 fn regler_avec(lieux: &Lieux, mut fiche: Fiche, changement: Changement, deplacer: impl Fn(&Path, &Path) -> io::Result<()>) -> Rendu<Fiche> {
     let pourquoi = changement.pourquoi.map(|p| court(p, MAX_POURQUOI, "texte")).transpose()?;
     let titre = changement.titre.map(|t| court(t, MAX_TITRE, "titre")).transpose()?;
+    if let Some(images) = &changement.images {
+        if est_collection(&fiche) {
+            let dite = if fiche.texte("titre").is_empty() { &fiche.nom } else { fiche.texte("titre") };
+            return Err(Souci::new(format!("{dite} est une collection d'images : elle n'a pas d'images découpées à choisir."), ""));
+        }
+        if images.len() > MAX_IMAGES {
+            return Err(Souci::new(format!("{} images choisies : c'est {MAX_IMAGES} au plus par référence.", images.len()), "Décoches-en quelques-unes."));
+        }
+        let plans = lieux.videos.join(&fiche.nom).join("plans");
+        if let Some(inconnue) = images.iter().find(|i| !est_un_plan(i) || !plans.join(i).is_file()) {
+            return Err(Souci::new(format!("Image inconnue : {inconnue}"), "Choisis parmi les images découpées."));
+        }
+    }
     if let Some(titre) = titre {
         if titre.is_empty() {
             return Err(Souci::new("Il manque le nouveau titre.", "Par exemple : reference fiche vox-cartes --titre \"Vox · cartes animées\"."));
@@ -111,6 +143,9 @@ fn regler_avec(lieux: &Lieux, mut fiche: Fiche, changement: Changement, deplacer
     }
     if titre.is_some() || pourquoi.is_some() {
         ecrire_fiche(&lieux.depot, &fiche)?;
+    }
+    if let Some(images) = &changement.images {
+        garder(lieux, &fiche.nom, images)?;
     }
     Ok(fiche)
 }
@@ -168,7 +203,7 @@ mod essais {
         let fiche = reference_nommee(&lieux.depot, "une-balade").unwrap();
 
         // Le dossier du PC se laisse renommer, celui du dépôt est tenu par un autre programme.
-        let rendu = regler_avec(&lieux, fiche, Changement { titre: Some("Le canal"), pourquoi: None }, |de, vers| {
+        let rendu = regler_avec(&lieux, fiche, Changement { titre: Some("Le canal"), pourquoi: None, images: None }, |de, vers| {
             if de.starts_with(&lieux.depot) { Err(ErrorKind::PermissionDenied.into()) } else { fs::rename(de, vers) }
         });
 

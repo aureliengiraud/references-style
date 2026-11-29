@@ -63,7 +63,7 @@ fn chercher_donne_la_table_des_commandes_puis_le_detail_d_une() {
     let r = b.mcp(&[appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))]);
 
     let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
-    assert_eq!(table.len(), 7);
+    assert_eq!(table.len(), 11);
     assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume"]); // la table reste courte : pas de schéma
     // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.
     let detail = r[1]["result"]["structuredContent"]["commandes"].as_array().unwrap();
@@ -192,7 +192,7 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
 
     // Découper ou capturer lance ffmpeg sur son PC et remplace ses images gardées : ces commandes ne sont ni annoncées ni lancées par le MCP.
     let table: Vec<&str> = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche"]);
+    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decrire", "grouper", "groupes", "chercher"]);
     assert_eq!(r[1]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(r[2]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(r[6]["result"]["structuredContent"]["commandes"], json!([]));
@@ -206,6 +206,46 @@ fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
         assert_eq!(reponse["result"]["isError"], true);
         assert_eq!(reponse["result"]["structuredContent"]["erreur"]["message"], format!("« {commande} » reste un geste de la personne : il ne passe pas par le MCP."));
     }
+}
+
+#[test]
+fn par_le_mcp_une_ia_ecrit_le_texte_d_une_image_et_range_dans_un_groupe_sans_rien_effacer_ni_toucher_a_ce_qui_est_relu() {
+    let b = Banc::nouveau();
+    b.fiche("essai", r#"{ "plateforme": "images", "titre": "Essai" }"#);
+    b.ecrire("references/essai/images/digue.jpg", "image");
+    b.ecrire("references/essai/images/canal.jpg", "image");
+    b.ecrire("references/essai/textes.json", r#"{ "canal.jpg": { "sujet": "Un canal", "relu": true } }"#);
+    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
+
+    let r = b.mcp(&[
+        appeler("decrire", json!({ "image": "essai/digue.jpg", "sujet": "Un cycliste" })),
+        appeler("decrire", json!({ "image": "essai/digue.jpg", "relu": true })),
+        appeler("decrire", json!({ "image": "essai/canal.jpg", "sujet": "Autre chose" })),
+        appeler("grouper", json!({ "titre": "Brume", "images": ["essai/digue.jpg"], "categorie": "style" })),
+        appeler("grouper", json!({ "titre": "Brume", "texte": "Des mots à lui" })),
+        appeler("grouper", json!({ "titre": "Brume", "images": [], "remplacer": true })),
+        appeler("retirer", json!({ "image": "essai/digue.jpg" })),
+        appel(8, "chercher", json!({ "mots": "retirer" })),
+        appeler("chercher", json!({ "mots": ["cycliste"] })),
+    ]);
+    let erreur = |i: usize| r[i]["result"]["structuredContent"]["erreur"]["message"].as_str().unwrap_or("").to_string();
+    let reserve = |quoi: &str| format!("« {quoi} » reste un geste de la personne : il ne passe pas par le MCP.");
+
+    // Une IA écrit un texte, qui reste « pas relu » ; elle ne peut ni le dire relu ni changer un texte qu'il a relu.
+    assert_eq!(r[0]["result"]["structuredContent"]["resultats"][0]["reponse"]["relu"], false, "{}", r[0]);
+    assert_eq!(erreur(1), reserve("relu"));
+    assert_eq!(erreur(2), "Le texte de essai/canal.jpg est relu : il ne se change pas par mégarde.");
+    assert_eq!(b.json("references/essai/textes.json")["canal.jpg"]["sujet"], "Un canal");
+    // Elle range des images dans un groupe ; les mots du groupe, sortir des images d'un groupe et retirer restent ses gestes à lui.
+    assert_eq!(r[3]["result"]["isError"], false, "{}", r[3]);
+    assert_eq!(erreur(4), reserve("texte"));
+    assert_eq!(erreur(5), reserve("remplacer"));
+    assert_eq!(erreur(6), reserve("retirer"));
+    assert_eq!(r[7]["result"]["structuredContent"]["commandes"], json!([]));
+    assert_eq!(b.json("groupes/brume.json"), json!({ "titre": "Brume", "categorie": "style", "pour": [], "texte": "", "images": ["essai/digue.jpg"] }));
+    assert!(b.depot.join("references/essai/images/digue.jpg").is_file());
+    // Elle cherche dans la bibliothèque.
+    assert_eq!(r[8]["result"]["structuredContent"]["resultats"][0]["reponse"]["images"][0]["id"], "essai/digue.jpg", "{}", r[8]);
 }
 
 #[test]

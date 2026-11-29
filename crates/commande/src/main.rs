@@ -46,6 +46,20 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       relancer la même commande reprend où le lot s'est arrêté. --max 0 compte sans rien prendre. --mots ne garde que les titres
       qui portent un de ces mots. --textes : les fiches et les textes seulement ; le même lot sans --textes fait venir les vidéos.
       Une vidéo en panne est notée et le lot continue. Si la plateforme bloque, le lot s'arrête : on revient plus tard, on n'insiste pas.
+  reference decrire <reference/image.jpg> [--sujet \"…\"] [--composition \"…\"] [--style \"…\"] [--art \"…\"]
+        [--categories style,composition,art-digital] [--pour storyboard,parallaxe,texte-video] [--lien https://…] [--relu]
+      Écrit ou retouche le texte d'une image ; sans rien donner, le rend tel qu'il est (avec --json).
+      Un texte relu ne se change pas par mégarde : il faut redonner --relu.
+  reference grouper \"<titre>\" [--images reference/image.jpg,…] [--categorie style] [--pour parallaxe] [--texte \"…\"] [--remplacer]
+      Crée ou complète un groupe : des images et un texte qui vont ensemble (sans image, c'est un thème).
+      --remplacer : les images données deviennent la liste exacte du groupe.
+  reference chercher [mots…] [--categorie style|composition|art-digital] [--pour storyboard|parallaxe|texte-video] [--source video|pinterest|…]
+      Une ligne par image ou par groupe trouvé. Tous les mots comptent ; les majuscules et les accents, non.
+  reference groupes
+      Une ligne par groupe.
+  reference retirer [reference/image.jpg] [--groupe <nom>]
+      Retire une image de sa référence, de ses textes et des groupes ; l'original reste sur ce PC.
+      --groupe retire un groupe ; ses images restent.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -55,8 +69,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference schema [commande]
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
   reference mcp
-      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit et il range. Il ne supprime rien, ne change pas
-      une fiche (titre, « pourquoi », images gardées), ne télécharge rien, ne prend aucun fichier de ce PC et n'y lance aucun programme
+      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit, il range, et il écrit le texte d'une image
+      tant que ce texte n'est pas relu. Il ne supprime rien (retirer), ne change pas une fiche (titre, « pourquoi », images gardées) ni les mots
+      d'un groupe, ne dit pas un texte relu, ne télécharge rien, ne prend aucun fichier de ce PC et n'y lance aucun programme
       (ajouter, lot, importer, decouper, capturer, transcrire).
 
 Le reste (une image par son adresse web, planche, extraire…) est encore dans : node outil/reference.mjs";
@@ -223,6 +238,14 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             }
             lignes
         }
+        "decrire" => vec![format!("Texte écrit : {}", texte(&r["image"]))],
+        "grouper" => vec![format!("{} : {}", texte(&r["nom"]), pluriel(liste(&r["images"]).len() as u64, "image"))],
+        "groupes" | "chercher" => {
+            let mut lignes: Vec<String> = liste(&r["images"]).iter().map(|i| format!("image\t{}\t{}", texte(&i["id"]), texte(&i["sujet"]))).collect();
+            lignes.extend(liste(&r["groupes"]).iter().map(|g| format!("groupe\t{}\t{}\t{}", texte(&g["nom"]), texte(&g["titre"]), pluriel(liste(&g["images"]).len() as u64, "image"))));
+            if lignes.is_empty() { vec!["Rien trouvé.".into()] } else { lignes }
+        }
+        "retirer" => [("Image retirée", &r["image"]), ("Groupe retiré", &r["groupe"])].iter().filter_map(|(quoi, nom)| nom.as_str().map(|nom| format!("{quoi} : {nom}"))).collect(),
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }

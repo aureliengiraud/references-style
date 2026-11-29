@@ -3,6 +3,7 @@
 //! ce qu'elle rend) : c'est ce qui permet à une IA d'écrire un petit programme au lieu d'appeler les outils un par un.
 
 use crate::ajout::{Demande, ajouter};
+use crate::bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, chercher, decrire, groupes, grouper, retirer};
 use crate::decoupe::{capturer, decouper};
 use crate::fiches::{Changement, regler_fiche};
 use crate::transcript::transcrire;
@@ -308,7 +309,108 @@ pub fn catalogue() -> Vec<Commande> {
             reserves: &[TOUTE],
             chemins: &[],
         },
+        Commande {
+            nom: "decrire",
+            resume: "Écrit ou retouche le texte d'une image : son sujet, sa composition, son style, son art digital, ses catégories, ses usages. Sans rien donner, rend le texte tel qu'il est. Un texte relu ne se change pas sans redire « relu ».",
+            cibles: Some(("image", false)),
+            entree: objet(&[
+                ("image", texte("« reference/image.jpg », comme dans « chercher ».")),
+                ("sujet", texte("Ce que l'image montre. 4000 caractères au plus, comme chaque partie.")),
+                ("composition", texte("Comment elle est construite : le cadrage, les lignes, les plans.")),
+                ("style", texte("Sa lumière, ses couleurs, sa matière.")),
+                ("art", texte("Ce qui relève de l'art digital : la technique, le rendu.")),
+                ("lien", texte("L'adresse http ou https de la page d'où vient l'image.")),
+                ("categories", textes(FAMILLE)),
+                ("pour", textes(USAGE)),
+                ("relu", oui("Il a relu ce texte. Un texte écrit par une IA reste « pas relu » tant qu'il ne l'a pas dit lui-même.")),
+            ], &["image"]),
+            sortie: objet(&texte_d_image(vec![("image", texte("L'image décrite."))]), &["image", "sujet", "composition", "style", "art", "categories", "pour", "lien", "relu"]),
+            reserves: &["relu"],
+            chemins: &[],
+        },
+        Commande {
+            nom: "grouper",
+            resume: "Crée ou complète un groupe : des images et un texte qui vont ensemble (sans image, c'est un thème). Le refaire ajoute des images et retouche ce qui est donné.",
+            cibles: Some(("titre", false)),
+            entree: objet(&[
+                ("titre", texte("Le titre du groupe, ou son nom. Écrit autrement (accents, majuscules), il désigne le même groupe, qui garde son titre.")),
+                ("images", textes("Des images à ajouter au groupe : « reference/image.jpg ».")),
+                ("categorie", texte("Ce que ce groupe étudie : style, composition ou art-digital. Vide : rien.")),
+                ("pour", textes(USAGE)),
+                ("texte", texte("Ce que ces images ont en commun, 4000 caractères au plus.")),
+                ("remplacer", oui("Les images données deviennent la liste exacte du groupe : les autres en sortent.")),
+            ], &["titre"]),
+            sortie: groupe_dit(),
+            reserves: &["texte", "remplacer"],
+            chemins: &[],
+        },
+        Commande {
+            nom: "groupes",
+            resume: "Les groupes et les thèmes, par nom : leur titre, leur texte, leurs images.",
+            cibles: None,
+            entree: objet(&[], &[]),
+            sortie: objet(&[("groupes", liste_de(groupe_dit(), ""))], &["groupes"]),
+            reserves: &[],
+            chemins: &[],
+        },
+        Commande {
+            nom: "chercher",
+            resume: "Cherche dans la bibliothèque : les images, avec leur texte et leurs groupes, et les groupes. Tous les mots doivent s'y trouver ; les majuscules et les accents ne comptent pas.",
+            cibles: Some(("mots", true)),
+            entree: objet(&[
+                ("mots", textes("Cherchés dans le texte de l'image, le titre et l'auteur de sa référence, le titre de ses groupes. Sans mot : tout.")),
+                ("categorie", texte("Seulement ce qui étudie : style, composition ou art-digital. Une image hérite de la catégorie de ses groupes.")),
+                ("pour", texte("Seulement ce qui sert à : storyboard, parallaxe ou texte-video.")),
+                ("source", texte("Seulement les images de cette provenance : video, pinterest, midjourney, web, fichier ou moi.")),
+            ], &[]),
+            sortie: objet(&[
+                ("images", liste_de(objet(&texte_d_image(vec![
+                    ("id", texte("« reference/image.jpg ».")), ("titre", texte("Le titre de sa référence.")), ("auteur", texte("L'auteur de sa référence.")),
+                    ("source", texte("Sa provenance : video pour une image de la vidéo elle-même.")),
+                    ("groupes", textes("Les noms de ses groupes.")),
+                ]), &["id", "titre", "auteur", "source", "sujet", "composition", "style", "art", "categories", "pour", "lien", "relu", "groupes"]), "Par identifiant.")),
+                ("groupes", liste_de(groupe_dit(), "Par nom.")),
+            ], &["images", "groupes"]),
+            reserves: &[],
+            chemins: &[],
+        },
+        Commande {
+            nom: "retirer",
+            resume: "Retire une image de sa référence (son texte et sa place dans les groupes suivent ; l'original reste sur ce PC), ou retire un groupe (ses images restent).",
+            cibles: Some(("image", false)),
+            entree: objet(&[
+                ("image", texte("L'image à retirer : « reference/image.jpg ».")),
+                ("groupe", texte("Le groupe à retirer, par son nom ou son titre.")),
+            ], &[]),
+            sortie: objet(&[("image", texte_ou_rien("L'image retirée.")), ("groupe", texte_ou_rien("Le nom du groupe retiré."))], &["image", "groupe"]),
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
     ]
+}
+
+const FAMILLE: &str = "Ce que ce texte étudie : style, composition, art-digital. Rien à voir avec les catégories où se rangent les références.";
+const USAGE: &str = "À quoi cela peut servir : storyboard, parallaxe, texte-video.";
+
+/// Le texte d'une image, tel qu'il se lit dans une réponse, après ce qui la désigne.
+fn texte_d_image(mut debut: Vec<(&'static str, Value)>) -> Vec<(&'static str, Value)> {
+    let groupes = debut.iter().position(|(cle, _)| *cle == "groupes").map(|i| debut.remove(i));
+    debut.extend([
+        ("sujet", texte("Ce que l'image montre.")), ("composition", texte("")), ("style", texte("")), ("art", texte("Ce qui relève de l'art digital.")),
+        ("categories", textes("style, composition, art-digital.")), ("pour", textes("storyboard, parallaxe, texte-video.")),
+        ("lien", texte("La page d'où vient l'image, vide sinon.")), ("relu", oui("Il a relu ce texte.")),
+    ]);
+    debut.extend(groupes);
+    debut
+}
+
+/// Un groupe, tel qu'il se lit dans une réponse.
+fn groupe_dit() -> Value {
+    objet(&[
+        ("nom", texte("Son nom : c'est par lui qu'on le désigne.")), ("titre", texte("")),
+        ("categorie", texte("style, composition ou art-digital ; vide sinon.")), ("pour", textes("storyboard, parallaxe, texte-video.")),
+        ("texte", texte("Ce que ses images ont en commun.")), ("images", textes("« reference/image.jpg », dans l'ordre où elles ont été ajoutées.")),
+    ], &["nom", "titre", "categorie", "pour", "texte", "images"])
 }
 
 /// Une commande du catalogue, par son nom.
@@ -346,6 +448,11 @@ impl Args<'_> {
 
     fn textes(&self, cle: &str) -> Vec<String> {
         self.0.get(cle).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default()
+    }
+
+    /// La liste, seulement si elle est donnée : une liste vide n'est pas une liste absente.
+    fn textes_donnes(&self, cle: &str) -> Option<Vec<String>> {
+        self.0.contains_key(cle).then(|| self.textes(cle))
     }
 }
 
@@ -397,6 +504,7 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         "serie": r.texte("serie"), "categorie": r.texte("categorie"), "dossier": r.texte("dossier"),
         "texte": texte_pret(depot, &r.nom), "video": lieux.videos.join(&r.nom).join("video.mkv").is_file(),
     });
+    let groupe = |g: &Groupe| json!({ "nom": g.nom, "titre": g.titre, "categorie": g.categorie, "pour": g.pour, "texte": g.texte, "images": g.images });
     Ok(match nom {
         "liste" => {
             let ou = if a.texte("dans").is_none() && a.oui("a_ranger") { Ou::ARanger } else { ou() };
@@ -445,7 +553,7 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         }
         "fiche" => {
             let nom = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", "Par exemple : reference fiche une-balade. Les noms sont ceux de la commande « liste »."))?;
-            let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi"), images: a.0.contains_key("images").then(|| a.textes("images")) })?;
+            let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi"), images: a.textes_donnes("images") })?;
             let nom = f.nom.as_str(); // un nouveau titre lui a peut-être donné un nouveau nom
             let dossier = depot.join("references").join(nom);
             let collection = est_collection(&f);
@@ -496,6 +604,30 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             let r = lot(lieux, a.texte("lien").unwrap_or(""), passage)?;
             let erreurs: Vec<Value> = r.erreurs.iter().map(|e| json!({ "lien": e.lien, "titre": e.titre, "raison": e.raison })).collect();
             json!({ "trouvees": r.trouvees, "deja": r.deja, "ajoutees": r.ajoutees, "erreurs": erreurs, "restent": r.restent, "arret": r.arret })
+        }
+        "decrire" => {
+            let image = a.texte("image").ok_or_else(|| Souci::new("Il manque l'image.", "Par exemple : reference decrire une-balade/000m04s.jpg --sujet \"Un pont dans la brume\"."))?;
+            let donne = Texte { parties: PARTIES.map(|partie| a.texte(partie)), categories: a.textes_donnes("categories"), pour: a.textes_donnes("pour"), relu: a.0.get("relu").and_then(Value::as_bool) };
+            let ecrit = decrire(depot, image, donne)?;
+            let mut reponse = json!({ "image": image });
+            for partie in ["sujet", "composition", "style", "art", "categories", "pour", "lien", "relu"] {
+                reponse[partie] = ecrit[partie].clone();
+            }
+            reponse
+        }
+        "grouper" => {
+            let donne = Regroupement { categorie: a.texte("categorie"), pour: a.textes_donnes("pour"), texte: a.texte("texte"), images: a.textes_donnes("images"), remplacer: a.oui("remplacer") };
+            groupe(&grouper(depot, a.texte("titre").unwrap_or(""), donne)?)
+        }
+        "groupes" => json!({ "groupes": groupes(depot).iter().map(groupe).collect::<Vec<_>>() }),
+        "chercher" => {
+            let mots = a.textes("mots");
+            let r = chercher(depot, Filtres { mots: &mots, categorie: a.texte("categorie"), pour: a.texte("pour"), source: a.texte("source") })?;
+            json!({ "images": r.images, "groupes": r.groupes.iter().map(groupe).collect::<Vec<_>>() })
+        }
+        "retirer" => {
+            let (image, groupe) = retirer(depot, a.texte("image"), a.texte("groupe"))?;
+            json!({ "image": image, "groupe": groupe })
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

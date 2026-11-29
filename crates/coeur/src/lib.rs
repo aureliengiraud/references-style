@@ -4,6 +4,7 @@
 
 mod ajout;
 mod api;
+mod bibliotheque;
 mod categories;
 mod decoupe;
 mod fiches;
@@ -13,6 +14,7 @@ mod lots;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
 pub use api::{Commande, TOUTE, appeler, catalogue, commande, verifier_appel};
+pub use bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, Trouvailles, chercher, decrire, groupes, grouper, retirer};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use import::{Import, importer};
 pub use lots::{Lot, Panne, Passage, lot};

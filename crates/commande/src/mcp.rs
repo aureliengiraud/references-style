@@ -27,7 +27,7 @@ fn outils() -> Value {
         },
         {
             "name": "appeler",
-            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Lit et range ; ne supprime rien, ne change pas une fiche, ne télécharge rien, ne prend aucun fichier du PC et n'y lance aucun programme.",
+            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Lit, range, et écrit le texte d'une image tant qu'il n'est pas relu ; ne supprime rien, ne change pas une fiche ni les mots d'un groupe, ne télécharge rien, ne prend aucun fichier du PC et n'y lance aucun programme.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "appels": { "type": "array", "minItems": 1, "maxItems": MAX_APPELS, "items": {

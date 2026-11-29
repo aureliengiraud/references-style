@@ -47,3 +47,12 @@ test("une collection d'images n'a pas de lien, un groupe n'est pas une référen
   const r = depot({ 'references/jamie-jones/reference.json': JSON.stringify({ plateforme: 'images', titre: 'Jamie Jones' }), 'references/jamie-jones/images/halo.jpg': 'x', 'groupes/brume.json': '{}' });
   assert.equal(r.status, 0, r.stderr);
 });
+
+test("le code de la page (TypeScript, .ts) n'est pas une vidéo ; un .ts ailleurs reste refusé", () => {
+  const page = depot({ 'web/src/app/accueil.ts': 'export const accueil = 1;', 'web/e2e/banc.ts': 'export {};', 'web/playwright.config.ts': 'export default {};' });
+  assert.equal(page.status, 0, page.stderr);
+
+  const video = depot({ 'references/demo/reference.json': fiche, 'references/demo/extrait.ts': 'x' });
+  assert.equal(video.status, 1);
+  assert.match(video.stderr, /extrait\.ts.*vidéo/);
+});

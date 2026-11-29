@@ -3,7 +3,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 
-const VIDEO = /\.(mkv|mp4|mov|webm|avi|m4v|flv|ts|wmv)$/i;
+// « .ts » est aussi le TypeScript de la page : dans web/, c'est du code. Une vraie vidéo y serait de toute façon trop lourde.
+const VIDEO = /\.(mkv|mp4|mov|webm|avi|m4v|flv|wmv)$|^(?!web\/).*\.ts$/i;
 const MAX = 2 * 1024 * 1024;
 const suivis = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
 const erreurs = [];

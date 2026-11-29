@@ -190,17 +190,21 @@ fn verifier(c: &Commande, arguments: &Map<String, Value>) -> Rendu<()> {
     Ok(())
 }
 
+/// La commande existe-t-elle, et ses arguments sont-ils bien écrits ? Sans rien lancer.
+pub fn verifier_appel(nom: &str, arguments: &Value) -> Rendu<()> {
+    let c = commande(nom)?;
+    match arguments {
+        Value::Null => Ok(()),
+        Value::Object(objet) => verifier(&c, objet),
+        _ => Err(Souci::new(format!("Les arguments de « {nom} » se donnent dans un objet JSON."), "")),
+    }
+}
+
 /// Lance une commande du catalogue avec ses arguments, et rend sa réponse telle que son schéma l'annonce.
 pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
-    let c = commande(nom)?;
+    verifier_appel(nom, arguments)?;
     let vide = Map::new();
-    let arguments = match arguments {
-        Value::Null => &vide,
-        Value::Object(objet) => objet,
-        _ => return Err(Souci::new(format!("Les arguments de « {nom} » se donnent dans un objet JSON."), "")),
-    };
-    verifier(&c, arguments)?;
-    let a = Args(arguments);
+    let a = Args(arguments.as_object().unwrap_or(&vide));
     let depot = &lieux.depot;
     let ou = || a.texte("dans").map_or(Ou::Partout, Ou::Dans);
     Ok(match nom {

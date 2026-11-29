@@ -64,6 +64,28 @@ impl Banc {
         self.lancer(Command::new(node).arg(outil_node()).args(args))
     }
 
+    /// Le serveur MCP de la commande : les messages entrent un par ligne, puis l'entrée se ferme ; rend ses réponses.
+    pub fn mcp(&self, messages: &[serde_json::Value]) -> Vec<serde_json::Value> {
+        let lignes: Vec<String> = messages.iter().map(|m| m.to_string()).collect();
+        self.mcp_brut(&lignes)
+    }
+
+    pub fn mcp_brut(&self, lignes: &[String]) -> Vec<serde_json::Value> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut serveur = Command::new(env!("CARGO_BIN_EXE_reference")).arg("mcp")
+            .env("REFERENCES_DEPOT", &self.depot).env("REFERENCES_VIDEOS", &self.videos)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut entree = serveur.stdin.take().unwrap();
+        for ligne in lignes {
+            writeln!(entree, "{ligne}").unwrap();
+        }
+        drop(entree);
+        let r = serveur.wait_with_output().unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        String::from_utf8(r.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e} : {l}"))).collect()
+    }
+
     fn lancer(&self, commande: &mut Command) -> Rendu {
         let r = commande.env("REFERENCES_DEPOT", &self.depot).env("REFERENCES_VIDEOS", &self.videos).output().unwrap();
         Rendu { reussie: r.status.success(), sortie: String::from_utf8(r.stdout).unwrap(), erreur: String::from_utf8(r.stderr).unwrap() }

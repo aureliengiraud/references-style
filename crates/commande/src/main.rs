@@ -2,6 +2,8 @@
 //! ou en JSON avec --json. Elle ne connaît aucune règle : elle traduit la ligne de commande en arguments, appelle le cœur
 //! et met sa réponse en phrases.
 
+mod mcp;
+
 use coeur::{Commande, Lieux, Rendu, Souci, appeler, catalogue, commande};
 use serde_json::{Map, Value, json};
 use std::process::ExitCode;
@@ -26,6 +28,8 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   --json, sur chaque commande : la réponse en JSON, toujours de la même forme.
   reference schema [commande]
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
+  reference mcp
+      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il ne supprime rien.
 
 Le reste (ajouter, lot, decouper, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
@@ -130,6 +134,10 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<()> {
         let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => catalogue() };
         let commandes: Vec<Value> = choisies.iter().map(|c| json!({ "nom": c.nom, "resume": c.resume, "entree": c.entree, "sortie": c.sortie })).collect();
         println!("{}", en_json(&json!({ "commandes": commandes })));
+        return Ok(());
+    }
+    if nom == "mcp" {
+        mcp::servir(lieux, std::io::stdin().lock(), std::io::stdout().lock());
         return Ok(());
     }
     let Some(c) = catalogue().into_iter().find(|c| c.nom == nom) else {

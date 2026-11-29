@@ -5,7 +5,7 @@
 mod api;
 mod categories;
 mod images;
-pub use api::{Commande, appeler, catalogue, commande};
+pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
 pub use categories::{Categorie, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use images::{Image, Rang, SOURCES, changer_provenance, images, rangs, titre_de_source};
 
@@ -126,11 +126,15 @@ pub fn references(depot: &Path) -> Rendu<Vec<Fiche>> {
     Ok(fiches)
 }
 
+/// Le texte sans accent ni majuscule, pour comparer ce qui est dit de plusieurs façons.
+pub fn sans_accent(texte: &str) -> String {
+    texte.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase()
+}
+
 /// Un nom de dossier : minuscules, chiffres et tirets, 60 caractères au plus. Le même que celui de l'outil Node.
 pub fn slug(texte: &str) -> String {
-    let sans_accent = texte.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase();
     let mut s = String::new();
-    for c in sans_accent.chars() {
+    for c in sans_accent(texte).chars() {
         if c.is_ascii_lowercase() || c.is_ascii_digit() { s.push(c) } else if !s.ends_with('-') { s.push('-') }
     }
     s.truncate(60);

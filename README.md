@@ -193,6 +193,8 @@ Les catégories rangent les références sans rien déplacer : la fiche d'une r�
 
 Pour une IA qui écrit un petit programme au lieu d'appeler les commandes une par une (le « code mode ») : `--json` sur chaque commande rend la réponse en JSON, toujours de la même forme, et `schema [commande]` décrit ce que chacune attend et ce qu'elle rend. Les réponses restent courtes : des noms, des nombres, jamais une image.
 
+Pour une appli sans terminal (Claude Desktop, Codex, Studio Vidéo), `reference mcp` est un serveur MCP. Il parle par l'entrée et la sortie du programme, donc il n'ouvre aucune porte réseau. Deux outils seulement : `chercher` (quelles commandes existent, ce qu'elles attendent et rendent) et `appeler` (une ou plusieurs commandes en un seul envoi, arrêt à la première panne). Il ne supprime rien : retirer reste un geste fait à la main, par la commande ou dans la page.
+
 `images` range les images d'un dossier par provenance : Pinterest, autres vidéos (les images d'une vidéo de référence), mon parcours. La provenance est celle déjà notée par l'outil Node (la `source` d'une collection, les `photos` d'une vidéo) ; `provenance … --source moi` marque tes propres photos.
 
 Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `liste`, mêmes noms de dossier pour un même titre).

@@ -1,0 +1,173 @@
+//! C244 : le MCP, pour les applis sans terminal. Deux outils seulement, pensés pour le code mode :
+//! « chercher » dit quelles commandes existent, « appeler » en lance une ou plusieurs d'un coup.
+//! Il passe par le terminal (stdio) : aucune porte réseau. Il ne supprime rien.
+mod banc;
+use banc::Banc;
+use serde_json::{Value, json};
+
+fn appel(id: u32, outil: &str, arguments: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": outil, "arguments": arguments } })
+}
+
+fn vingt() -> Banc {
+    let b = Banc::nouveau();
+    for n in 1..=20 {
+        b.fiche(&format!("carte-{n:02}"), &format!(r#"{{ "url": "https://www.youtube.com/watch?v=c{n}", "plateforme": "youtube", "titre": "Carte {n}", "serie": "Cartes" }}"#));
+    }
+    b.fiche("une-balade", r#"{ "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "titre": "Une balade" }"#);
+    b
+}
+
+#[test]
+fn le_serveur_se_presente_et_annonce_deux_outils() {
+    let b = Banc::nouveau();
+
+    let r = b.mcp(&[
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "essai", "version": "1" } } }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }),
+    ]);
+
+    // Une annonce sans numéro ne reçoit pas de réponse : trois réponses pour quatre messages.
+    assert_eq!(r.len(), 3);
+    assert_eq!((&r[0]["jsonrpc"], &r[0]["id"]), (&json!("2.0"), &json!(1)));
+    assert_eq!(r[0]["result"]["protocolVersion"], "2025-03-26");
+    assert_eq!(r[0]["result"]["serverInfo"]["name"], "reference");
+    assert!(r[0]["result"]["capabilities"]["tools"].is_object());
+    assert!(r[0]["result"]["instructions"].as_str().unwrap().contains("chercher"));
+    assert_eq!(r[1], json!({ "jsonrpc": "2.0", "id": 2, "result": {} }));
+    let outils = r[2]["result"]["tools"].as_array().unwrap();
+    assert_eq!(outils.iter().map(|o| o["name"].as_str().unwrap()).collect::<Vec<_>>(), ["chercher", "appeler"]);
+    for outil in outils {
+        assert!(outil["description"].as_str().unwrap().len() > 20);
+        assert_eq!(outil["inputSchema"]["type"], "object");
+    }
+    // Annoncer deux outils doit rester court : c'est ce que l'IA relit à chaque conversation.
+    assert!(r[2]["result"].to_string().len() < 2500, "{} caractères", r[2]["result"].to_string().len());
+}
+
+#[test]
+fn une_version_inconnue_recoit_celle_du_serveur() {
+    let b = Banc::nouveau();
+
+    let r = b.mcp(&[json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } })]);
+
+    assert_eq!(r[0]["result"]["protocolVersion"], "2025-06-18");
+}
+
+#[test]
+fn chercher_donne_la_table_des_commandes_puis_le_detail_d_une() {
+    let b = Banc::nouveau();
+
+    let r = b.mcp(&[appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))]);
+
+    let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
+    assert_eq!(table.len(), 6);
+    assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume"]); // la table reste courte : pas de schéma
+    // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.
+    let detail = r[1]["result"]["structuredContent"]["commandes"].as_array().unwrap();
+    assert_eq!(detail.len(), 1);
+    assert_eq!(detail[0]["nom"], "ranger");
+    assert_eq!(detail[0]["entree"]["required"], json!(["dans"]));
+    assert!(detail[0]["sortie"]["properties"]["nombre"].is_object());
+    // Des mots : les commandes qui en parlent.
+    let trouvees: Vec<&str> = r[2]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
+    assert_eq!(trouvees, ["images"]);
+    // Le texte dit la même chose que la réponse typée.
+    assert_eq!(serde_json::from_str::<Value>(r[1]["result"]["content"][0]["text"].as_str().unwrap()).unwrap(), r[1]["result"]["structuredContent"]);
+    assert_eq!(r[1]["result"]["isError"], false);
+}
+
+#[test]
+fn appeler_range_vingt_videos_et_relit_les_categories_en_un_seul_appel() {
+    let b = vingt();
+
+    let r = b.mcp(&[appel(1, "appeler", json!({ "appels": [
+        { "commande": "ranger", "arguments": { "serie": "Cartes", "dans": "Maps" } },
+        { "commande": "categories" },
+    ] }))]);
+
+    let reponse = &r[0]["result"];
+    assert_eq!(reponse["isError"], false, "{reponse}");
+    let resultats = reponse["structuredContent"]["resultats"].as_array().unwrap();
+    assert_eq!(resultats[0], json!({ "commande": "ranger", "reponse": { "nombre": 20, "ou": "Maps", "creations": ["Catégorie créée : Maps"] } }));
+    assert_eq!(resultats[1]["reponse"]["categories"][0]["nombre"], 20);
+    assert_eq!(resultats[1]["reponse"]["a_ranger"], 1);
+    assert_eq!(b.json("references/carte-07/reference.json")["categorie"], "maps");
+    assert_eq!(serde_json::from_str::<Value>(reponse["content"][0]["text"].as_str().unwrap()).unwrap(), reponse["structuredContent"]);
+}
+
+#[test]
+fn appeler_s_arrete_a_la_premiere_panne_et_dit_laquelle() {
+    let b = vingt();
+
+    let r = b.mcp(&[appel(1, "appeler", json!({ "appels": [
+        { "commande": "ranger", "arguments": { "noms": ["une-balade"], "dans": "Vidéo" } },
+        { "commande": "ranger", "arguments": { "noms": ["inconnue"], "dans": "Vidéo" } },
+        { "commande": "categorie", "arguments": { "chemin": "Jamais créée" } },
+    ] }))]);
+
+    let reponse = &r[0]["result"];
+    assert_eq!(reponse["isError"], true);
+    let dit = &reponse["structuredContent"];
+    assert_eq!(dit["resultats"].as_array().unwrap().len(), 1);
+    assert_eq!(dit["erreur"], json!({ "appel": 2, "commande": "ranger", "message": "Référence inconnue : inconnue", "geste": "Les noms sont ceux de la commande « liste »." }));
+    assert_eq!(b.json("categories.json"), json!([{ "nom": "video", "titre": "Vidéo" }]));
+}
+
+#[test]
+fn appeler_refuse_avant_de_rien_lancer_ce_qui_est_mal_ecrit() {
+    let b = vingt();
+    let appeler = |appels: Value| {
+        let r = b.mcp(&[appel(1, "appeler", appels)]);
+        assert_eq!(r[0]["result"]["isError"], true, "{}", r[0]);
+        assert_eq!(r[0]["result"]["structuredContent"]["resultats"], json!([]));
+        r[0]["result"]["structuredContent"]["erreur"].clone()
+    };
+    let ranger = json!({ "commande": "ranger", "arguments": { "noms": ["une-balade"], "dans": "Vidéo" } });
+
+    assert_eq!(appeler(json!({ "appels": [ranger, { "commande": "liste", "arguments": { "dan": "Vidéo" } }] }))["message"], "Argument inconnu pour « liste » : dan");
+    assert_eq!(appeler(json!({ "appels": [ranger, { "commande": "ranger", "arguments": { "noms": "une-balade", "dans": "Vidéo" } }] }))["message"], "L'argument « noms » de « ranger » doit être une liste de textes.");
+    assert_eq!(appeler(json!({ "appels": [ranger, { "commande": "effacer-tout" }] }))["message"], "Commande inconnue : effacer-tout");
+    assert_eq!(appeler(json!({ "appels": [] }))["message"], "Il manque les appels.");
+    assert_eq!(appeler(json!({ "appels": "ranger" }))["message"], "Il manque les appels.");
+    assert_eq!(appeler(json!({ "appels": vec![ranger.clone(); 51] }))["message"], "Trop d'appels d'un coup : 51.");
+    // Rien n'a été lancé : la référence n'est toujours pas rangée.
+    assert_eq!(b.json("references/une-balade/reference.json").get("categorie"), None);
+}
+
+#[test]
+fn le_mcp_ne_supprime_rien() {
+    let b = vingt();
+    b.commande(&["categorie", "Brouillon"]);
+
+    let r = b.mcp(&[appel(1, "appeler", json!({ "appels": [{ "commande": "categorie", "arguments": { "chemin": "Brouillon", "retirer": true } }] }))]);
+
+    assert_eq!(r[0]["result"]["isError"], true);
+    assert_eq!(r[0]["result"]["structuredContent"]["erreur"], json!({
+        "appel": 1, "commande": "categorie",
+        "message": "Supprimer reste un geste de la personne : « retirer » ne passe pas par le MCP.",
+        "geste": "Elle le fait elle-même, par la commande ou dans la page.",
+    }));
+    assert_eq!(b.json("categories.json"), json!([{ "nom": "brouillon", "titre": "Brouillon" }]));
+}
+
+#[test]
+fn ce_qui_n_est_pas_compris_recoit_une_erreur_json_rpc() {
+    let b = Banc::nouveau();
+
+    let r = b.mcp_brut(&[
+        "ceci n'est pas du json".into(),
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "ressources/inventer" }).to_string(),
+        appel(8, "detruire", json!({})).to_string(),
+        json!({ "jsonrpc": "2.0", "method": "notifications/inconnue" }).to_string(),
+        String::new(),
+    ]);
+
+    assert_eq!(r.len(), 3);
+    assert_eq!((&r[0]["id"], &r[0]["error"]["code"]), (&Value::Null, &json!(-32700)));
+    assert_eq!((&r[1]["id"], &r[1]["error"]["code"]), (&json!(7), &json!(-32601)));
+    assert_eq!((&r[2]["id"], &r[2]["error"]["code"]), (&json!(8), &json!(-32602)));
+    assert_eq!(r[2]["error"]["message"], "Outil inconnu : detruire");
+}

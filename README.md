@@ -185,9 +185,13 @@ cargo run -q -p commande -- liste [--dans "Catégorie[/Dossier]" | --a-ranger]
 cargo run -q -p commande -- ranger <nom…> [--serie "<série>"] --dans "Catégorie[/Dossier]"
 cargo run -q -p commande -- categories
 cargo run -q -p commande -- categorie "Catégorie[/Dossier]" [--titre "<titre>"] [--miniature <reference/image.jpg>] [--retirer]
+cargo run -q -p commande -- images [--dans "Catégorie[/Dossier]"] [--source pinterest|video|moi|midjourney|web|fichier]
+cargo run -q -p commande -- provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
 ```
 
 Les catégories rangent les références sans rien déplacer : la fiche d'une référence note `categorie` et `dossier`, et `categories.json`, à la racine, garde l'ordre, les titres et les miniatures. `--dans ""` remet une référence à ranger. Une catégorie sans miniature choisie montre la première image de ses références.
+
+`images` range les images d'un dossier par provenance : Pinterest, autres vidéos (les images d'une vidéo de référence), mon parcours. La provenance est celle déjà notée par l'outil Node (la `source` d'une collection, les `photos` d'une vidéo) ; `provenance … --source moi` marque tes propres photos.
 
 Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `liste`, mêmes noms de dossier pour un même titre).
 

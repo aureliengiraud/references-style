@@ -3,7 +3,9 @@
 //! Il lit et écrit les mêmes fichiers que l'outil Node qu'il remplace.
 
 mod categories;
+mod images;
 pub use categories::{Categorie, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
+pub use images::{Image, Rang, SOURCES, changer_provenance, images, rangs, titre_de_source};
 
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -81,6 +83,19 @@ pub(crate) fn lire_json(fichier: &Path) -> Option<Value> {
 pub(crate) fn ecrire_json(fichier: &Path, valeur: &Value) -> Rendu<()> {
     let texte = format!("{}\n", serde_json::to_string_pretty(valeur).expect("une valeur JSON s'écrit toujours"));
     fs::write(fichier, texte).map_err(|e| Souci::new(format!("Impossible d'écrire {} : {e}", fichier.display()), ""))
+}
+
+/// Réécrit la fiche d'une référence, avec tous ses champs.
+pub(crate) fn ecrire_fiche(depot: &Path, fiche: &Fiche) -> Rendu<()> {
+    ecrire_json(&depot.join("references").join(&fiche.nom).join("reference.json"), &Value::Object(fiche.champs.clone()))
+}
+
+/// Le refus de réécrire une fiche qu'on n'a pas su lire : ce serait effacer ce qu'elle contient.
+pub(crate) fn illisible(nom: &str, geste: &str) -> Souci {
+    Souci::new(
+        format!("La fiche de {nom} est illisible."),
+        format!("Ouvre references/{nom}/reference.json et répare-la : {geste} maintenant effacerait ce qu'elle contient."),
+    )
 }
 
 pub(crate) fn pluriel(n: usize, mot: &str) -> String {

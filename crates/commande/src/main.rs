@@ -1,6 +1,6 @@
 //! La commande « reference » : une porte sur le cœur. Une commande fait un travail entier et répond en quelques lignes.
 
-use coeur::{Lieux, Ou, Reglage, Rendu, Souci, categories, ranger, regler_categorie, selection};
+use coeur::{Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, ranger, rangs, regler_categorie, selection};
 use std::collections::HashMap;
 use std::process::ExitCode;
 
@@ -10,6 +10,8 @@ const COMMANDES: &[(&str, &[&str], &[&str])] = &[
     ("ranger", &["dans", "serie"], &[]),
     ("categories", &[], &[]),
     ("categorie", &["titre", "miniature"], &["retirer"]),
+    ("images", &["dans", "source"], &[]),
+    ("provenance", &["source"], &[]),
 ];
 
 const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déjà passées de l'outil Node.
@@ -23,6 +25,10 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Les catégories, leurs dossiers, leur nombre de références, leur miniature, et ce qui reste à ranger.
   reference categorie \"Catégorie[/Dossier]\" [--titre \"<titre>\"] [--miniature <reference/image.jpg>] [--retirer]
       Crée une catégorie ou un dossier, change son titre ou sa miniature, le retire s'il est vide.
+  reference images [--dans \"Catégorie[/Dossier]\"] [--source pinterest|video|moi|midjourney|web|fichier]
+      Les images par provenance : Pinterest, autres vidéos, mon parcours. Avec --source : leurs noms, un par ligne.
+  reference provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
+      Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : tes propres photos.
 
 Le reste (ajouter, lot, decouper, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
@@ -112,6 +118,17 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<()> {
             let chemin = d.cibles.first().ok_or_else(|| Souci::new("Il manque le nom de la catégorie.", "Par exemple : reference categorie \"Maps\"."))?;
             let reglage = Reglage { titre: d.option("titre"), miniature: d.option("miniature"), retirer: d.option("retirer").is_some() };
             println!("{}", regler_categorie(depot, chemin, reglage)?.phrase);
+        }
+        "images" => {
+            let toutes = images(depot, d.option("dans").map_or(Ou::Partout, Ou::Dans))?;
+            match d.option("source") {
+                Some(source) => toutes.iter().filter(|i| i.source == source).for_each(|i| println!("{}", i.id)),
+                None => rangs(toutes).iter().for_each(|r| println!("{}\t{}", r.titre, pluriel(r.images.len(), "image"))),
+            }
+        }
+        "provenance" => {
+            let (nombre, rang) = changer_provenance(depot, &d.cibles, d.option("source"))?;
+            println!("{} passe{} dans « {rang} »", pluriel(nombre, "image"), if nombre > 1 { "nt" } else { "" });
         }
         _ => unreachable!("toute commande de la table a son code"),
     }

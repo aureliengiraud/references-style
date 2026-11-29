@@ -2,9 +2,9 @@
 //! Rien ne bouge sur le disque. La fiche d'une référence note « categorie » et « dossier » (leurs noms),
 //! et categories.json, à la racine du dépôt, garde l'ordre, les titres et les miniatures.
 
-use crate::{Fiche, Rendu, Souci, ecrire_json, lire_json, pluriel, references, slug};
+use crate::images::{fichiers_images, image_du_depot};
+use crate::{Fiche, Rendu, Souci, ecrire_fiche, ecrire_json, illisible, lire_json, pluriel, references, slug};
 use serde_json::{Map, Value, json};
-use std::fs;
 use std::path::Path;
 
 const LISTEES: &str = "Les catégories sont listées par la commande « categories ».";
@@ -122,10 +122,6 @@ fn place(liste: &[Value], fiche: &Fiche) -> Option<(usize, Option<usize>)> {
     Some((i, j))
 }
 
-fn ecrire_fiche(depot: &Path, fiche: &Fiche) -> Rendu<()> {
-    ecrire_json(&depot.join("references").join(&fiche.nom).join("reference.json"), &Value::Object(fiche.champs.clone()))
-}
-
 /// Trouve la catégorie, puis le dossier, et les crée s'ils manquent. Rend leurs places et dit ce qui a été créé.
 fn ouvrir(liste: &mut Vec<Value>, chemin: &str, creations: &mut Vec<String>) -> Rendu<(usize, Option<usize>)> {
     let (c, d) = destination(chemin)?;
@@ -162,10 +158,7 @@ pub fn ranger(depot: &Path, noms: &[String], serie: Option<&str>, dans: Option<&
     }
     let mut choisies: Vec<Fiche> = toutes.into_iter().filter(|f| noms.contains(&f.nom) || serie.is_some_and(|s| f.texte("serie") == s)).collect();
     if let Some(abimee) = choisies.iter().find(|f| !f.lisible) {
-        return Err(Souci::new(
-            format!("La fiche de {} est illisible.", abimee.nom),
-            format!("Ouvre references/{}/reference.json et répare-la : la ranger maintenant effacerait ce qu'elle contient.", abimee.nom),
-        ));
+        return Err(illisible(&abimee.nom, "la ranger"));
     }
 
     let mut liste = lire(depot);
@@ -202,21 +195,13 @@ pub fn selection(depot: &Path, ou: Ou) -> Rendu<Vec<Fiche>> {
     })
 }
 
-/// La première image gardée d'une référence, écrite « nom/image.jpg ».
-fn premiere_image(depot: &Path, nom: &str) -> Option<String> {
-    let mut images: Vec<String> = fs::read_dir(depot.join("references").join(nom).join("images")).ok()?
-        .flatten().map(|f| f.file_name().to_string_lossy().into_owned()).filter(|f| f.ends_with(".jpg")).collect();
-    images.sort();
-    images.first().map(|image| format!("{nom}/{image}"))
-}
-
 /// La miniature choisie si son image existe encore, sinon la première image parmi ces références.
 fn miniature(depot: &Path, entree: &Value, siennes: &[&Fiche]) -> Option<String> {
     let choisie = texte(entree, "miniature");
     if image_du_depot(depot, choisie) {
         return Some(choisie.to_string());
     }
-    siennes.iter().find_map(|f| premiere_image(depot, &f.nom))
+    siennes.iter().find_map(|f| fichiers_images(depot, &f.nom).first().map(|image| format!("{}/{image}", f.nom)))
 }
 
 /// Les catégories dans leur ordre, avec leurs dossiers, leurs nombres et leurs miniatures.
@@ -241,16 +226,6 @@ pub fn categories(depot: &Path) -> Rendu<Rangement> {
         }
     }).collect();
     Ok(Rangement { categories, a_ranger: places.iter().filter(|p| p.is_none()).count() })
-}
-
-/// Une image gardée dans le dépôt, écrite « nom-de-la-reference/image.jpg ». Rien d'autre ne passe : ni « .. », ni chemin.
-fn image_du_depot(depot: &Path, id: &str) -> bool {
-    let simple = |s: &str, permis: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || permis.contains(c));
-    match id.split_once('/') {
-        Some((reference, image)) => simple(reference, "-") && image.strip_suffix(".jpg").is_some_and(|i| simple(i, "-"))
-            && depot.join("references").join(reference).join("images").join(image).is_file(),
-        None => false,
-    }
 }
 
 /// Crée une catégorie ou un dossier, change son titre ou sa miniature, ou le retire s'il est vide.

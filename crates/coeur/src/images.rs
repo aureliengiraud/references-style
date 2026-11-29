@@ -1,0 +1,159 @@
+//! Les images gardées dans le dépôt et leur provenance : d'où vient chacune.
+//! Même règle que l'outil Node : une collection a une seule source ; dans une vidéo, une photo ajoutée note la sienne
+//! et les autres images viennent de la vidéo elle-même. S'y ajoute « moi », pour ses propres photos.
+
+use crate::{Fiche, Ou, Rendu, Souci, ecrire_fiche, illisible, references, selection, slug};
+use serde_json::{Map, Value};
+use std::fs;
+use std::path::Path;
+
+/// Les provenances qu'on peut donner à une image importée. « video » ne se donne pas : c'est une image de la vidéo.
+pub const SOURCES: [&str; 5] = ["pinterest", "midjourney", "web", "fichier", "moi"];
+
+pub struct Image {
+    /// « reference/image.jpg »
+    pub id: String,
+    pub reference: String,
+    pub fichier: String,
+    pub source: String,
+}
+
+/// Les images d'une même provenance.
+pub struct Rang {
+    pub source: String,
+    pub titre: String,
+    pub images: Vec<Image>,
+}
+
+/// Le nom d'un rang, tel qu'il se lit dans un dossier.
+pub fn titre_de_source(source: &str) -> String {
+    match source {
+        "pinterest" => "Pinterest".into(),
+        "video" => "Autres vidéos".into(),
+        "moi" => "Mon parcours".into(),
+        "midjourney" => "Midjourney".into(),
+        "web" => "Web".into(),
+        "fichier" => "Fichier".into(),
+        autre => autre.into(),
+    }
+}
+
+/// Un nom d'image du dépôt : minuscules, chiffres, tirets, « .jpg ». Rien d'autre ne passe : ni « .. », ni chemin.
+fn nom_d_image(fichier: &str) -> bool {
+    fichier.strip_suffix(".jpg").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+}
+
+/// Les images gardées d'une référence, par nom.
+pub(crate) fn fichiers_images(depot: &Path, nom: &str) -> Vec<String> {
+    let Ok(dir) = fs::read_dir(depot.join("references").join(nom).join("images")) else { return Vec::new() };
+    let mut images: Vec<String> = dir.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).filter(|f| nom_d_image(f)).collect();
+    images.sort();
+    images
+}
+
+/// « nom-de-la-reference/image.jpg » désigne-t-il une image gardée dans le dépôt ?
+pub(crate) fn image_du_depot(depot: &Path, id: &str) -> bool {
+    id.split_once('/').is_some_and(|(reference, image)| slug(reference) == reference && nom_d_image(image)
+        && depot.join("references").join(reference).join("images").join(image).is_file())
+}
+
+fn est_collection(fiche: &Fiche) -> bool {
+    fiche.texte("plateforme") == "images"
+}
+
+fn source_de(fiche: &Fiche, fichier: &str) -> String {
+    if est_collection(fiche) {
+        return fiche.champs.get("source").and_then(Value::as_str).unwrap_or("fichier").into();
+    }
+    fiche.champs.get("photos").and_then(|p| p.get(fichier)).and_then(Value::as_str).unwrap_or("video").into()
+}
+
+/// Les images de toute la bibliothèque, d'une catégorie ou d'un dossier, par identifiant, chacune avec sa provenance.
+pub fn images(depot: &Path, ou: Ou) -> Rendu<Vec<Image>> {
+    // ponytail: tout est relu à chaque appel ; un index en mémoire si la bibliothèque dépasse quelques milliers d'images.
+    let mut images: Vec<Image> = selection(depot, ou)?.iter()
+        .filter(|f| !f.texte("plateforme").is_empty() && slug(&f.nom) == f.nom)
+        .flat_map(|f| fichiers_images(depot, &f.nom).into_iter().map(|fichier| Image {
+            id: format!("{}/{fichier}", f.nom), reference: f.nom.clone(), source: source_de(f, &fichier), fichier,
+        }).collect::<Vec<_>>())
+        .collect();
+    images.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(images)
+}
+
+/// Range les images par provenance : Pinterest, autres vidéos et mon parcours toujours, les autres seulement si elles ont des images.
+pub fn rangs(images: Vec<Image>) -> Vec<Rang> {
+    let mut sources: Vec<String> = ["pinterest", "video", "moi"].map(String::from).to_vec();
+    let mut autres: Vec<String> = images.iter().map(|i| i.source.clone()).filter(|s| !sources.contains(s)).collect();
+    autres.sort();
+    autres.dedup();
+    sources.extend(autres);
+    let mut rangs: Vec<Rang> = sources.into_iter().map(|source| Rang { titre: titre_de_source(&source), source, images: Vec::new() }).collect();
+    for image in images {
+        rangs.iter_mut().find(|r| r.source == image.source).expect("chaque provenance a son rang").images.push(image);
+    }
+    rangs
+}
+
+/// Ce qui change de provenance : une collection entière, ou une photo ajoutée à une vidéo.
+enum Cible {
+    Collection(usize),
+    Photo(usize, String),
+}
+
+/// Donne une provenance à des collections ou à des photos ajoutées à une vidéo. Rend le nombre d'images concernées
+/// et le nom de leur nouveau rang. Tout est vérifié avant la première écriture.
+pub fn changer_provenance(depot: &Path, cibles: &[String], source: Option<&str>) -> Rendu<(usize, String)> {
+    let permises = SOURCES.join(", ");
+    let source = source.ok_or_else(|| Souci::new("Il manque la provenance.", format!("Ajoute --source suivi de : {permises}.")))?;
+    if !SOURCES.contains(&source) {
+        return Err(Souci::new(format!("Provenance inconnue : {source}"), format!("Choisis parmi : {permises}.")));
+    }
+    if cibles.is_empty() {
+        return Err(Souci::new("Il manque ce qui change de provenance.", "Donne une collection, ou une photo ajoutée à une vidéo : « reference/image.jpg »."));
+    }
+    let mut fiches = references(depot)?;
+    let mut prevues = Vec::new();
+    for cible in cibles {
+        let (nom, image) = match cible.split_once('/') { Some((n, i)) => (n, Some(i)), None => (cible.as_str(), None) };
+        let trouvee = fiches.iter().position(|f| f.nom == nom);
+        let Some(image) = image else {
+            let i = trouvee.ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {cible}"), "Les noms sont ceux de la commande « liste »."))?;
+            if !est_collection(&fiches[i]) && fiches[i].lisible {
+                return Err(Souci::new(format!("{nom} est une vidéo."), format!("Désigne une de ses photos ajoutées : « {nom}/image.jpg ».")));
+            }
+            prevues.push(Cible::Collection(i));
+            continue;
+        };
+        let i = trouvee.filter(|_| image_du_depot(depot, cible)).ok_or_else(|| Souci::inconnu(format!("Image inconnue : {cible}"), "Une image se désigne par « reference/image.jpg »."))?;
+        if est_collection(&fiches[i]) {
+            return Err(Souci::new("Une collection a une seule provenance.", format!("Change celle de la collection entière : « {nom} ».")));
+        }
+        if fiches[i].lisible && fiches[i].champs.get("photos").and_then(|p| p.get(image)).is_none() {
+            return Err(Souci::new(format!("{cible} est une image de la vidéo elle-même : sa provenance ne change pas."), ""));
+        }
+        prevues.push(Cible::Photo(i, image.to_string()));
+    }
+    if let Some(abimee) = prevues.iter().map(|c| match c { Cible::Collection(i) | Cible::Photo(i, _) => &fiches[*i] }).find(|f| !f.lisible) {
+        return Err(illisible(&abimee.nom, "la changer"));
+    }
+
+    let mut nombre = 0;
+    for cible in prevues {
+        let i = match cible {
+            Cible::Collection(i) => {
+                fiches[i].champs.insert("source".into(), source.into());
+                nombre += fichiers_images(depot, &fiches[i].nom).len();
+                i
+            }
+            Cible::Photo(i, image) => {
+                let photos = fiches[i].champs.entry("photos").or_insert_with(|| Value::Object(Map::new()));
+                photos.as_object_mut().expect("les photos d'une fiche sont un objet").insert(image, source.into());
+                nombre += 1;
+                i
+            }
+        };
+        ecrire_fiche(depot, &fiches[i])?;
+    }
+    Ok((nombre, titre_de_source(source)))
+}

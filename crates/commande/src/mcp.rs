@@ -1,10 +1,10 @@
 //! Le serveur MCP : la porte des applis sans terminal. Il parle par l'entrée et la sortie du programme (stdio),
 //! donc il n'ouvre aucune porte réseau. Deux outils seulement, pour que les annoncer coûte peu :
 //! « chercher » dit quelles commandes existent et ce qu'elles attendent, « appeler » en lance une ou plusieurs d'un coup.
-//! Il ne supprime rien et ne change pas une fiche (son titre, ses mots, ses images gardées) : ces gestes restent ceux de la personne,
-//! par la commande ou dans la page.
+//! Il lit et il range. Il ne supprime rien, ne change pas une fiche (son titre, ses mots, ses images gardées) et ne lance aucun
+//! programme sur le PC : ces gestes restent ceux de la personne, par la commande ou dans la page.
 
-use coeur::{Lieux, Souci, appeler, catalogue, commande, sans_accent, verifier_appel};
+use coeur::{Commande, Lieux, Souci, TOUTE, appeler, catalogue, commande, sans_accent, verifier_appel};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -27,7 +27,7 @@ fn outils() -> Value {
         },
         {
             "name": "appeler",
-            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Ne supprime rien et ne change pas une fiche : il la lit.",
+            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Lit et range ; ne supprime rien, ne change pas une fiche, ne lance aucun programme sur le PC.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "appels": { "type": "array", "minItems": 1, "maxItems": MAX_APPELS, "items": {
@@ -44,7 +44,8 @@ fn outils() -> Value {
 
 /// Sans mot : la table des commandes. Le nom d'une commande : elle seule. Des mots : celles qui en parlent. Avec leurs schémas.
 fn chercher(mots: &str) -> Value {
-    let toutes = catalogue();
+    // Une commande qui reste à la personne n'est pas annoncée : une IA ne perd pas un appel à l'essayer.
+    let toutes: Vec<Commande> = catalogue().into_iter().filter(|c| !c.reserves.contains(&TOUTE)).collect();
     let mots = sans_accent(mots);
     let mots: Vec<&str> = mots.split_whitespace().collect();
     let commandes: Vec<Value> = if mots.is_empty() {
@@ -76,9 +77,9 @@ fn appeler_plusieurs(lieux: &Lieux, arguments: &Value) -> (Value, bool) {
         let nom = nom_de(appel);
         let verifie = verifier_appel(&nom, &appel["arguments"]).and_then(|()| commande(&nom)).and_then(|c| {
             // Un drapeau à faux ne demande rien : il passe.
-            match c.reserves.iter().find(|r| appel["arguments"].get(**r).is_some_and(|v| *v != false)) {
+            match c.reserves.iter().find(|r| **r == TOUTE || appel["arguments"].get(**r).is_some_and(|v| *v != false)) {
                 Some(reserve) => Err(Souci::new(
-                    format!("« {reserve} » reste un geste de la personne : il ne passe pas par le MCP."),
+                    format!("« {} » reste un geste de la personne : il ne passe pas par le MCP.", if *reserve == TOUTE { c.nom } else { reserve }),
                     "Elle le fait elle-même, par la commande ou dans la page.",
                 )),
                 None => Ok(()),

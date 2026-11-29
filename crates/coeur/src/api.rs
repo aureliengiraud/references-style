@@ -2,6 +2,7 @@
 //! La commande, le MCP et la page passent tous par ici. Le catalogue décrit chaque commande (ce qu'elle attend,
 //! ce qu'elle rend) : c'est ce qui permet à une IA d'écrire un petit programme au lieu d'appeler les outils un par un.
 
+use crate::decoupe::{capturer, decouper};
 use crate::fiches::{Changement, regler_fiche};
 use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
 use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
@@ -17,8 +18,13 @@ pub struct Commande {
     pub entree: Value,
     pub sortie: Value,
     /// Les arguments qui suppriment quelque chose ou réécrivent ses mots : permis à la commande et à la page, jamais au MCP.
+    /// Avec TOUTE, c'est la commande entière qui reste à la personne.
     pub reserves: &'static [&'static str],
 }
+
+/// Dans « reserves » : la commande entière reste un geste de la personne (elle lance un programme sur son PC, ou remplace
+/// ce qu'il a choisi). Le MCP ne l'annonce pas et ne la lance pas.
+pub const TOUTE: &str = "*";
 
 fn texte(description: &str) -> Value {
     json!({ "type": "string", "description": description })
@@ -30,6 +36,10 @@ fn texte_ou_rien(description: &str) -> Value {
 
 fn oui(description: &str) -> Value {
     json!({ "type": "boolean", "description": description })
+}
+
+fn decimal(description: &str) -> Value {
+    json!({ "type": "number", "description": description })
 }
 
 fn nombre(description: &str) -> Value {
@@ -181,6 +191,31 @@ pub fn catalogue() -> Vec<Commande> {
             ]),
             reserves: &["titre", "pourquoi", "images"],
         },
+        Commande {
+            nom: "decouper",
+            resume: "Redécoupe la vidéo d'une référence en images sur ce PC (ffmpeg), puis en garde dix au plus, réparties, dans le dépôt.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("Le nom de la référence, celui de « liste ».")),
+                ("seuil", decimal("À partir de quel changement d'image un nouveau plan commence : 0.3 d'habitude. Plus bas donne plus d'images, plus haut en donne moins.")),
+            ], &["nom"]),
+            sortie: objet(&[
+                ("decoupees", nombre("Les images découpées, qui attendent sur ce PC.")),
+                ("images", textes("Celles gardées dans le dépôt.")),
+            ], &["decoupees", "images"]),
+            reserves: &[TOUTE],
+        },
+        Commande {
+            nom: "capturer",
+            resume: "Ajoute aux images découpées celle d'une seconde précise de la vidéo (ffmpeg). Elle attend sur ce PC : « fiche » la garde.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("Le nom de la référence, celui de « liste ».")),
+                ("seconde", decimal("Où prendre l'image dans la vidéo, en secondes : 134.5.")),
+            ], &["nom"]),
+            sortie: objet(&[("image", texte("Le nom de l'image, d'après sa seconde : 002m14s.jpg."))], &["image"]),
+            reserves: &[TOUTE],
+        },
     ]
 }
 
@@ -205,6 +240,10 @@ impl Args<'_> {
         self.0.get(cle).and_then(Value::as_str)
     }
 
+    fn decimal(&self, cle: &str) -> Option<f64> {
+        self.0.get(cle).and_then(Value::as_f64)
+    }
+
     fn oui(&self, cle: &str) -> bool {
         self.0.get(cle).and_then(Value::as_bool).unwrap_or(false)
     }
@@ -226,6 +265,7 @@ fn verifier(c: &Commande, arguments: &Map<String, Value>) -> Rendu<()> {
         let (bon, attendu) = match schema["type"].as_str() {
             Some("string") => (valeur.is_string(), "un texte"),
             Some("boolean") => (valeur.is_boolean(), "vrai ou faux"),
+            Some("number") => (valeur.is_number(), "un nombre"),
             Some("array") => (valeur.as_array().is_some_and(|l| l.iter().all(Value::is_string)), "une liste de textes"),
             _ => (true, ""),
         };
@@ -330,6 +370,16 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             fiche["transcript"] = if dossier.join("transcript.md").is_file() { format!("references/{nom}/transcript.md") } else { String::new() }.into();
             fiche["pinterest"] = tableau.map_or(Value::Null, |t| json!({ "tableau": t, "prises": lie.as_ref().and_then(|l| l["epingles"].as_array()).map_or(0, Vec::len) }));
             fiche
+        }
+        "decouper" | "capturer" => {
+            let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {nom} une-balade. Les noms sont ceux de la commande « liste ».")))?;
+            let f = reference_nommee(depot, cible)?;
+            if nom == "capturer" {
+                json!({ "image": capturer(lieux, &f, a.decimal("seconde"))? })
+            } else {
+                let d = decouper(lieux, &f, a.decimal("seuil"))?;
+                json!({ "decoupees": d.decoupees, "images": d.images })
+            }
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })

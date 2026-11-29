@@ -10,7 +10,8 @@ use std::{fs, io, thread};
 
 const MAX_TITRE: usize = 200;
 const MAX_POURQUOI: usize = 2000;
-const MAX_IMAGES: usize = 10;
+/// Les images d'une vidéo gardées dans le dépôt : dix au plus.
+pub(crate) const MAX_IMAGES: usize = 10;
 
 /// Ce que « fiche » change, si c'est demandé.
 pub struct Changement<'a> {
@@ -67,7 +68,7 @@ fn suivre_groupes(depot: &Path, ancien: &str, nouveau: &str) -> Rendu<()> {
 
 /// Les images gardées d'une vidéo deviennent exactement celles-ci, copiées depuis les images découpées du PC.
 /// Seules les images de la vidéo quittent le dépôt : une photo ajoutée ou un fichier déposé à la main reste.
-fn garder(lieux: &Lieux, nom: &str, images: &[String]) -> Rendu<()> {
+pub(crate) fn garder(lieux: &Lieux, nom: &str, images: &[String]) -> Rendu<()> {
     let (gardees, plans) = (lieux.depot.join("references").join(nom).join("images"), lieux.videos.join(nom).join("plans"));
     let panne = |e: io::Error| Souci::new(format!("Les images de {nom} n'ont pas pu être rangées : {e}"), "");
     fs::create_dir_all(&gardees).map_err(panne)?;
@@ -94,8 +95,7 @@ fn regler_avec(lieux: &Lieux, mut fiche: Fiche, changement: Changement, deplacer
     let titre = changement.titre.map(|t| court(t, MAX_TITRE, "titre")).transpose()?;
     if let Some(images) = &changement.images {
         if est_collection(&fiche) {
-            let dite = if fiche.texte("titre").is_empty() { &fiche.nom } else { fiche.texte("titre") };
-            return Err(Souci::new(format!("{dite} est une collection d'images : elle n'a pas d'images découpées à choisir."), ""));
+            return Err(Souci::new(format!("{} est une collection d'images : elle n'a pas d'images découpées à choisir.", fiche.dite()), ""));
         }
         if images.len() > MAX_IMAGES {
             return Err(Souci::new(format!("{} images choisies : c'est {MAX_IMAGES} au plus par référence.", images.len()), "Décoches-en quelques-unes."));

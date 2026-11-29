@@ -247,12 +247,6 @@ fn fiche_renomme_comme_l_outil_node() {
     assert!(a.videos.join("le-canal-au-petit-matin/video.mkv").is_file() && b.videos.join("le-canal-au-petit-matin/video.mkv").is_file());
 }
 
-fn noms(dossier: &std::path::Path) -> Vec<String> {
-    let mut noms: Vec<String> = std::fs::read_dir(dossier).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    noms.sort();
-    noms
-}
-
 #[test]
 fn fiche_garde_exactement_les_images_choisies() {
     let b = balade();
@@ -262,15 +256,15 @@ fn fiche_garde_exactement_les_images_choisies() {
 
     assert_eq!(f["images"], json!(["001m00s.jpg", "002m14s.jpg"]));
     // L'image choisie est copiée depuis le PC ; celle qui n'est plus choisie quitte le dépôt ; ce qui n'est pas une image de la vidéo reste.
-    assert_eq!(noms(&b.depot.join("references/une-balade/images")), ["001m00s.jpg", "002m14s.jpg", "Pas-Une-Image.png", "pont.jpg"]);
+    assert_eq!(Banc::noms(&b.depot.join("references/une-balade/images")), ["001m00s.jpg", "002m14s.jpg", "Pas-Une-Image.png", "pont.jpg"]);
     assert_eq!(b.lire("references/une-balade/images/001m00s.jpg"), "le pont, à une minute");
     assert_eq!(f["photos"], json!([{ "fichier": "pont.jpg", "source": "pinterest" }]));
     // Sur le PC, rien ne bouge : une image écartée peut être reprise.
-    assert_eq!(noms(&b.videos.join("une-balade/plans")), ["000m04s.jpg", "001m00s.jpg", "002m14s.jpg", "notes.txt"]);
+    assert_eq!(Banc::noms(&b.videos.join("une-balade/plans")), ["000m04s.jpg", "001m00s.jpg", "002m14s.jpg", "notes.txt"]);
     assert_eq!(f["plans"], json!(["000m04s.jpg", "001m00s.jpg", "002m14s.jpg"]));
     // Une liste vide : aucune image de la vidéo n'est gardée.
     assert_eq!(json_de(&b, &["fiche", "une-balade", "--images", "", "--json"])["images"], json!([]));
-    assert_eq!(noms(&b.depot.join("references/une-balade/images")), ["Pas-Une-Image.png", "pont.jpg"]);
+    assert_eq!(Banc::noms(&b.depot.join("references/une-balade/images")), ["Pas-Une-Image.png", "pont.jpg"]);
 }
 
 #[test]
@@ -290,7 +284,7 @@ fn fiche_refuse_des_images_qui_ne_sont_pas_celles_de_la_video() {
     }
     // Rien n'a bougé, et rien n'est fait à moitié avec un autre changement.
     assert!(!b.commande(&["fiche", "une-balade", "--images", "009m59s.jpg", "--titre", "Autre"]).reussie);
-    assert_eq!(noms(&b.depot.join("references/une-balade/images")), ["000m04s.jpg", "002m14s.jpg", "Pas-Une-Image.png", "pont.jpg"]);
+    assert_eq!(Banc::noms(&b.depot.join("references/une-balade/images")), ["000m04s.jpg", "002m14s.jpg", "Pas-Une-Image.png", "pont.jpg"]);
     assert_eq!(b.json("references/une-balade/reference.json")["titre"], "Une balade");
 }
 
@@ -310,13 +304,13 @@ fn fiche_d_une_collection_n_a_pas_d_images_a_choisir() {
 fn fiche_garde_les_images_comme_l_outil_node() {
     let Some(node) = banc::node() else { return };
     let (a, b) = (balade(), balade());
-    let script = "import(require('node:url').pathToFileURL(process.argv[1]).href).then((m) => m.garder('une-balade', ['001m00s.jpg', '002m14s.jpg']))";
+    let script = "import(require('node:url').pathToFileURL(process.argv[2]).href).then((m) => m.garder('une-balade', process.argv[1].split(',')))";
     let outil = format!("{}/../../outil/reference.mjs", env!("CARGO_MANIFEST_DIR"));
 
-    let par_node = std::process::Command::new(&node).args(["-e", script, &outil]).env("REFERENCES_DEPOT", &a.depot).env("REFERENCES_VIDEOS", &a.videos).output().unwrap();
+    let par_node = std::process::Command::new(&node).args(["-e", script, "001m00s.jpg,002m14s.jpg", &outil]).env("REFERENCES_DEPOT", &a.depot).env("REFERENCES_VIDEOS", &a.videos).output().unwrap();
     let par_rust = b.commande(&["fiche", "une-balade", "--images", "001m00s.jpg,002m14s.jpg"]);
 
     assert!(par_node.status.success() && par_rust.reussie, "{}{}", String::from_utf8_lossy(&par_node.stderr), par_rust.erreur);
-    assert_eq!(noms(&b.depot.join("references/une-balade/images")), noms(&a.depot.join("references/une-balade/images")));
+    assert_eq!(Banc::noms(&b.depot.join("references/une-balade/images")), Banc::noms(&a.depot.join("references/une-balade/images")));
     assert_eq!(b.lire("references/une-balade/reference.json"), a.lire("references/une-balade/reference.json"), "choisir ses images ne réécrit pas la fiche");
 }

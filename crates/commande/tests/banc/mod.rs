@@ -151,6 +151,31 @@ impl Banc {
         self.lancer(Command::new(env!("CARGO_BIN_EXE_reference")).args(args))
     }
 
+    /// La commande Rust, avec un réglage de plus dans son environnement (par exemple un autre ffmpeg).
+    pub fn commande_avec(&self, reglage: (&str, &str), args: &[&str]) -> Rendu {
+        self.lancer(Command::new(env!("CARGO_BIN_EXE_reference")).args(args).env(reglage.0, reglage.1))
+    }
+
+    /// Un petit film fabriqué par ffmpeg (des images de synthèse qui se suivent), posé comme la vidéo d'une référence sur le PC.
+    pub fn film(&self, nom: &str, plans: &[&str]) {
+        let dossier = self.videos.join(nom);
+        fs::create_dir_all(&dossier).unwrap();
+        let mut ffmpeg = Command::new("ffmpeg");
+        ffmpeg.args(["-v", "error"]);
+        for plan in plans {
+            ffmpeg.args(["-f", "lavfi", "-i", plan]);
+        }
+        let r = ffmpeg.args(["-filter_complex", &format!("concat=n={}[v]", plans.len()), "-map", "[v]", "-c:v", "mpeg4", "-y"]).arg(dossier.join("video.mkv")).output().unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    }
+
+    /// Les fichiers d'un dossier, par nom.
+    pub fn noms(dossier: &Path) -> Vec<String> {
+        let mut noms: Vec<String> = fs::read_dir(dossier).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        noms.sort();
+        noms
+    }
+
     /// L'outil Node, sur ce même dépôt.
     pub fn node(&self, node: &Path, args: &[&str]) -> Rendu {
         self.lancer(Command::new(node).arg(outil_node()).args(args))
@@ -193,6 +218,11 @@ impl Drop for Banc {
 
 fn outil_node() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../outil/reference.mjs")
+}
+
+/// ffmpeg est-il sur cette machine ? Les essais qui découpent un vrai film sautent sans lui.
+pub fn ffmpeg() -> bool {
+    Command::new("ffmpeg").arg("-version").output().is_ok_and(|r| r.status.success())
 }
 
 /// Node, s'il est sur cette machine et tant que l'outil Node existe : la comparaison s'éteint avec lui.

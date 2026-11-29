@@ -177,6 +177,27 @@ fn le_mcp_lit_une_fiche_sans_reecrire_ses_mots() {
 }
 
 #[test]
+fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
+    let b = vingt();
+    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
+
+    let r = b.mcp(&[
+        appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "decouper" })), appel(3, "chercher", json!({ "mots": "ffmpeg" })),
+        appeler("decouper", json!({ "nom": "une-balade" })), appeler("capturer", json!({ "nom": "une-balade", "seconde": 2 })),
+    ]);
+
+    // Découper ou capturer lance ffmpeg sur son PC et remplace ses images gardées : ces commandes ne sont ni annoncées ni lancées par le MCP.
+    let table: Vec<&str> = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
+    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche"]);
+    assert_eq!(r[1]["result"]["structuredContent"]["commandes"], json!([]));
+    assert_eq!(r[2]["result"]["structuredContent"]["commandes"], json!([]));
+    for (reponse, commande) in [(&r[3], "decouper"), (&r[4], "capturer")] {
+        assert_eq!(reponse["result"]["isError"], true);
+        assert_eq!(reponse["result"]["structuredContent"]["erreur"]["message"], format!("« {commande} » reste un geste de la personne : il ne passe pas par le MCP."));
+    }
+}
+
+#[test]
 fn ce_qui_n_est_pas_compris_recoit_une_erreur_json_rpc() {
     let b = Banc::nouveau();
 

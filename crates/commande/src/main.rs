@@ -28,6 +28,11 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       La fiche d'une référence : ses images gardées, ses photos ajoutées, les images découpées sur ce PC, où lire son texte.
       --titre la renomme : son dossier suit, dans le dépôt et sur le PC, avec les groupes et les miniatures qui citent ses images.
       --images : ses images gardées deviennent exactement celles-ci (dix au plus), prises parmi les images découpées sur ce PC.
+  reference decouper <nom> [--seuil 0.3]
+      Redécoupe la vidéo en images sur ce PC (ffmpeg) et en garde dix au plus, réparties, dans le dépôt.
+      Un seuil plus bas donne plus d'images, plus haut en donne moins.
+  reference capturer <nom> --seconde 134.5
+      Ajoute aux images découpées celle de cette seconde. Elle attend sur ce PC : « fiche --images » la garde.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -37,10 +42,10 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference schema [commande]
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
   reference mcp
-      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il ne supprime rien et ne change pas une fiche
-      (titre, « pourquoi », images gardées) : il la lit.
+      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit et il range. Il ne supprime rien, ne change pas
+      une fiche (titre, « pourquoi », images gardées) et ne lance aucun programme sur ce PC (decouper, capturer).
 
-Le reste (ajouter, lot, decouper, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
+Le reste (ajouter, lot, transcrire, importer, planche, extraire…) est encore dans : node outil/reference.mjs";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -72,6 +77,8 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
             match collee.map(String::from).or_else(|| reste.next().cloned()) {
                 // Une liste se donne en une fois, séparée par des virgules ; vide, c'est la liste vide.
                 Some(v) if proprietes[&cle]["type"] == "array" => json!(v.split(',').map(str::trim).filter(|e| !e.is_empty()).collect::<Vec<_>>()),
+                // Un nombre mal écrit reste un texte : le cœur le refuse en le disant.
+                Some(v) if proprietes[&cle]["type"] == "number" => v.parse::<f64>().ok().filter(|n| n.is_finite()).map_or(json!(v), |n| json!(n)),
                 Some(v) => json!(v),
                 None => return Err(Souci::new(format!("Il manque la valeur de --{option}."), "")),
             }
@@ -163,6 +170,12 @@ fn dire(commande: &str, r: &Value) -> Vec<String> {
             }
             lignes
         }
+        "decouper" => {
+            let (decoupees, gardees) = (nombre(&r["decoupees"]), liste(&r["images"]).len() as u64);
+            let s = |n: u64| if n > 1 { "s" } else { "" };
+            vec![format!("{decoupees} image{} découpée{}, {gardees} gardée{} dans le dépôt", s(decoupees), s(decoupees), s(gardees))]
+        }
+        "capturer" => vec![format!("Image capturée : {}", texte(&r["image"]))],
         _ => unreachable!("toute commande du catalogue a ses phrases"),
     }
 }

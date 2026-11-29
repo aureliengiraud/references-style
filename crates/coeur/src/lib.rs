@@ -4,9 +4,10 @@
 
 mod api;
 mod categories;
+mod decoupe;
 mod fiches;
 mod images;
-pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
+pub use api::{Commande, TOUTE, appeler, catalogue, commande, verifier_appel};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use images::{Image, Rang, SOURCES, changer_provenance, chemin_d_image, images, rangs, titre_de_source};
 
@@ -76,6 +77,11 @@ impl Fiche {
     /// Un champ de texte de la fiche, vide s'il manque.
     pub fn texte(&self, champ: &str) -> &str {
         self.champs.get(champ).and_then(Value::as_str).unwrap_or("")
+    }
+
+    /// Comment la nommer dans une phrase : son titre, sinon le nom de son dossier.
+    pub(crate) fn dite(&self) -> &str {
+        if self.texte("titre").is_empty() { &self.nom } else { self.texte("titre") }
     }
 }
 

@@ -188,15 +188,19 @@ cargo run -q -p commande -- categorie "Catégorie[/Dossier]" [--titre "<titre>"]
 cargo run -q -p commande -- images [--dans "Catégorie[/Dossier]"] [--source pinterest|video|moi|midjourney|web|fichier]
 cargo run -q -p commande -- provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
 cargo run -q -p commande -- fiche <nom> [--titre "<nouveau titre>"] [--pourquoi "<ce que tu aimes dans ce style>"] [--images 000m04s.jpg,002m14s.jpg]
+cargo run -q -p commande -- decouper <nom> [--seuil 0.3]
+cargo run -q -p commande -- capturer <nom> --seconde 134.5
 ```
 
 Les catégories rangent les références sans rien déplacer : la fiche d'une référence note `categorie` et `dossier`, et `categories.json`, à la racine, garde l'ordre, les titres et les miniatures. `--dans ""` remet une référence à ranger. Une catégorie sans miniature choisie montre la première image de ses références.
 
 Pour une IA qui écrit un petit programme au lieu d'appeler les commandes une par une (le « code mode ») : `--json` sur chaque commande rend la réponse en JSON, toujours de la même forme, et `schema [commande]` décrit ce que chacune attend et ce qu'elle rend. Les réponses restent courtes : des noms, des nombres, jamais une image.
 
-Pour une appli sans terminal (Claude Desktop, Codex, Studio Vidéo), `reference mcp` est un serveur MCP. Il parle par l'entrée et la sortie du programme, donc il n'ouvre aucune porte réseau. Deux outils seulement : `chercher` (quelles commandes existent, ce qu'elles attendent et rendent) et `appeler` (une ou plusieurs commandes en un seul envoi, arrêt à la première panne). Il ne supprime rien : retirer reste un geste fait à la main, par la commande ou dans la page.
+Pour une appli sans terminal (Claude Desktop, Codex, Studio Vidéo), `reference mcp` est un serveur MCP. Il parle par l'entrée et la sortie du programme, donc il n'ouvre aucune porte réseau. Deux outils seulement : `chercher` (quelles commandes existent, ce qu'elles attendent et rendent) et `appeler` (une ou plusieurs commandes en un seul envoi, arrêt à la première panne). Il lit et il range. Il ne supprime rien, ne change pas une fiche et ne lance aucun programme sur le PC : ces gestes restent faits à la main, par la commande ou dans la page.
 
 `fiche` dit tout ce qu'il faut pour montrer une référence : ses images gardées, ses photos ajoutées avec leur provenance, les images découpées qui attendent sur le PC, où lire son texte (le texte lui-même ne voyage pas dans la réponse), le tableau Pinterest lié. `--titre` la renomme comme le faisait `renommer` : son dossier prend le nom tiré du titre, dans le dépôt et sur le PC, les groupes et les miniatures qui citent ses images suivent, et le tout premier titre reste noté (`titre_origine`). `--pourquoi` note ce que tu aimes dans ce style. `--images` choisit les images gardées d'une vidéo : elles deviennent exactement celles données (dix au plus), copiées depuis les images découpées du PC ; une image écartée quitte le dépôt et reste sur le PC, une photo ajoutée n'est jamais touchée. Par le MCP, une IA lit la fiche ; elle ne la change pas.
+
+`decouper` redécoupe la vidéo en images sur le PC (une image par plan, au moins une toutes les 30 secondes) et en garde dix au plus, réparties, dans le dépôt ; `capturer` ajoute l'image d'une seconde précise, qui attend sur le PC jusqu'à ce que `fiche --images` la garde. Les deux lancent ffmpeg (son nom se change par la variable `FFMPEG`). Un découpage se fait à côté des images d'avant : s'il rate, elles sont toujours là. Ces deux commandes lancent un programme sur le PC : le MCP ne les annonce pas et ne les lance pas.
 
 `images` range les images d'un dossier par provenance : Pinterest, autres vidéos (les images d'une vidéo de référence), mon parcours. La provenance est celle déjà notée par l'outil Node (la `source` d'une collection, les `photos` d'une vidéo) ; `provenance … --source moi` marque tes propres photos.
 

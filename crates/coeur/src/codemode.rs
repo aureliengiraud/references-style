@@ -75,11 +75,14 @@ fn ouvertes(role: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Le rôle d'un appelant qui ne dit pas le sien.
+const SANS_ROLE: &str = "assistant";
+
 /// Le rôle qui s'applique à cet appelant ; rien quand tout lui est ouvert. Sans rôle dit, c'est un assistant.
 fn role_de(qui: &Appelant) -> Option<&str> {
     match qui.role.as_str() {
         _ if qui.est_la_personne() => None,
-        INCONNU => Some("assistant"),
+        INCONNU => Some(SANS_ROLE),
         role => Some(role),
     }
 }
@@ -150,6 +153,7 @@ fn pris(nom: &str, arguments: &Value, r: &Value) -> String {
         "extraits" => compte(longueur(&r["extraits"]), "extrait", "extraits"),
         "etat" => compte(longueur(&r["lignes"]), "ligne", "lignes"),
         "appels" => compte(r["chiffres"]["appels"].as_u64().unwrap_or(0), "appel", "appels"),
+        "roles" => compte(longueur(&r["roles"]), "rôle", "rôles"),
         // Donner seulement l'image, c'est lire son texte ; lui donner des mots, c'est en proposer un.
         "decrire" if arguments.as_object().is_none_or(|a| a.keys().all(|cle| cle == "image")) => "1 texte".into(),
         "decrire" | "grouper" | "planche" => "1 proposition".into(),
@@ -358,8 +362,8 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
 
 // Le tableau de bord « Code mode » : le journal relu. Qui est venu, pour quel outil, sur quelle référence, et ce qu'il a pris.
 
-/// Les appels qui ne prennent rien : l'aide, et le tableau de bord lui-même.
-const AIDES: [&str; 3] = ["schema", "aide", "appels"];
+/// Les appels qui ne prennent rien : l'aide, le tableau de bord lui-même, et de quoi brancher un outil.
+const AIDES: [&str; 4] = ["schema", "aide", "appels", "roles"];
 /// Le fil ne montre que les derniers appels.
 const FIL: usize = 50;
 
@@ -385,7 +389,9 @@ pub(crate) fn tableau(lieux: &Lieux, depuis: u64) -> Value {
     // ponytail: le journal entier est relu à chaque fois ; garder un résumé par jour quand il passera quelques dizaines de milliers de lignes.
     let journal = fs::read_to_string(lieux.journal.join("appels.jsonl")).unwrap_or_default();
     // Une ligne abîmée est sautée : le reste se lit quand même.
-    let appels: Vec<Value> = journal.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|a| a["t"].as_u64().is_some_and(|t| t >= depuis)).collect();
+    let tous: Vec<Value> = journal.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let total = tous.len();
+    let appels: Vec<Value> = tous.into_iter().filter(|a| a["t"].as_u64().is_some_and(|t| t >= depuis)).collect();
     let dit = |a: &Value, cle: &str| a[cle].as_str().unwrap_or(INCONNU).to_string();
     let somme = |a: [u64; 4], b: [u64; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     let distincts = |cle: &str| appels.iter().map(|a| dit(a, cle)).filter(|v| v != INCONNU).collect::<BTreeSet<_>>().len();
@@ -425,12 +431,36 @@ pub(crate) fn tableau(lieux: &Lieux, depuis: u64) -> Value {
     let [pris, deposes, propositions, refus] = appels.iter().map(apport).fold([0; 4], somme);
     let fil: Vec<Value> = appels.iter().rev().take(FIL).map(|a| json!({
         "id": a["id"], "quand": a["quand"], "t": a["t"], "ia": dit(a, "ia"), "pour": dit(a, "pour"), "projet": a["projet"].as_str(),
-        "commande": a["commande"], "pris": a["pris"], "resultat": a["resultat"],
+        "commande": a["commande"], "categorie": a["categorie"], "pris": a["pris"], "resultat": a["resultat"],
     })).collect();
     json!({
         "outil": OUTIL,
-        "chiffres": { "appels": appels.len(), "ia": distincts("ia"), "outils": distincts("pour"), "pris": pris, "deposes": deposes, "propositions": propositions, "refus": refus },
+        "chiffres": { "appels": appels.len(), "total": total, "ia": distincts("ia"), "outils": distincts("pour"), "pris": pris, "deposes": deposes, "propositions": propositions, "refus": refus },
         "venus": venus, "projets": projets, "sans_projet": sans_projet, "fil": fil,
+    })
+}
+
+// « Brancher un outil » : ce qu'il faut pour choisir qui se branche et par quel rôle.
+
+/// Les autres outils de la suite : leur code, leur nom, leur signe, et le rôle qui leur va d'habitude ici.
+/// Ils viennent chercher un style : ils lisent. La personne peut leur en donner un autre en les branchant.
+const OUTILS: [[&str; 4]; 9] = [
+    ["SV", "Studio Vidéo", "🎬", "lecture"], ["SC", "Studio Scénario", "📝", "lecture"], ["SB", "Studio Storyboard", "🎬", "images"],
+    ["SI", "Studio Image", "🖼️", "images"], ["SM", "Studio Motion", "🎞️", "animation"], ["A3", "Atelier 3D", "🧊", "lecture"],
+    ["SO", "Studio Son", "🎙️", "lecture"], ["SA", "Studio Atlas", "🗺️", "carte"], ["HI", "Hub IA", "🧠", "assistant"],
+];
+const CATEGORIES: [&str; 4] = ["lire", "proposer", "deposer", "monter"];
+
+/// Qui peut se brancher, ce que chaque rôle ouvre, et le programme à lancer : celui qui tourne.
+pub(crate) fn brancher() -> Value {
+    let catalogue = catalogue();
+    json!({
+        "outil": OUTIL,
+        "outils": OUTILS.map(|[code, nom, emoji, role]| json!({ "code": code, "nom": nom, "emoji": emoji, "role": role })),
+        "roles": ROLES.map(|role| json!({ "nom": role, "ouvre": ouvertes(role) })),
+        "categories": CATEGORIES.map(|categorie| json!({ "nom": categorie, "commandes": catalogue.iter().filter(|c| c.categorie == categorie).map(|c| c.nom).collect::<Vec<_>>() })),
+        "sans_role": SANS_ROLE,
+        "commande": std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
     })
 }
 

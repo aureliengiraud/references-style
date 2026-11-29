@@ -110,7 +110,7 @@ fn une_panne_et_l_aide_sont_notees_et_rien_de_prive_n_entre_dans_le_journal() {
     assert_eq!(dit, [
         json!(["RS-000001", "decrire", "proposer", "ok", "1 proposition", 1]),
         json!(["RS-000002", "fiche", "lire", "erreur", "rien", 0]),
-        json!(["RS-000003", "schema", "lire", "ok", "29 commandes", 29]),
+        json!(["RS-000003", "schema", "lire", "ok", "30 commandes", 30]),
         json!(["RS-000004", "schema", "lire", "ok", "1 commande", 1]),
         json!(["RS-000005", "aide", "lire", "ok", "1 mode d'emploi", 1]),
         json!(["RS-000006", "grouper", "proposer", "ok", "1 proposition", 1]),
@@ -170,11 +170,11 @@ fn chaque_commande_a_une_categorie_de_la_convention() {
         schema["commandes"].as_array().unwrap().iter().filter(|c| c["categorie"] == categorie).map(|c| c["nom"].as_str().unwrap().to_string()).collect()
     };
     // Lire, c'est lire ce qui est sur ce PC : chercher sur Wikimedia Commons sort du PC, c'est préparer une planche.
-    assert_eq!(par_categorie("lire"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat", "appels"]);
+    assert_eq!(par_categorie("lire"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat", "appels", "roles"]);
     assert_eq!(par_categorie("proposer"), ["decrire", "grouper", "planche", "commons"]);
     assert_eq!(par_categorie("deposer"), ["ajouter", "importer", "lot", "synchroniser", "prendre"]);
     assert_eq!(par_categorie("monter"), ["ranger", "categorie", "provenance", "decouper", "capturer", "transcrire", "retirer", "lier", "extraire", "regler"]);
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 29, "aucune commande sans catégorie");
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 30, "aucune commande sans catégorie");
 }
 
 #[test]
@@ -253,16 +253,16 @@ fn un_refus_est_note_dans_le_journal_et_le_schema_ne_montre_que_ce_que_le_role_o
         let schema: Value = serde_json::from_str(&avec_le_role(&b, role, &["schema"]).sortie).unwrap();
         schema["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap().to_string()).collect()
     };
-    assert_eq!(noms("parallaxe"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat", "appels"]);
-    assert_eq!(noms("assistant").len(), 19);
-    assert_eq!(noms("pilote").len(), 29);
-    assert_eq!(b.appels().last().unwrap()["pris"], "29 commandes");
+    assert_eq!(noms("parallaxe"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat", "appels", "roles"]);
+    assert_eq!(noms("assistant").len(), 20);
+    assert_eq!(noms("pilote").len(), 30);
+    assert_eq!(b.appels().last().unwrap()["pris"], "30 commandes");
     // Sans rôle dit, on montre ce qu'ouvre l'assistant ; à la personne dans son terminal, tout, et sa visite n'est pas notée.
     let schema: Value = serde_json::from_str(&b.commande(&["schema", "--ia", "codex"]).sortie).unwrap();
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 19);
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 20);
     let notes = b.appels().len();
     let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 29);
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 30);
     assert_eq!(b.appels().len(), notes);
 }
 
@@ -294,7 +294,7 @@ fn par_le_mcp_chaque_appel_est_note_avec_le_nom_de_l_appli_branchee() {
 
     let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["id"], l["ia"], l["pour"], l["role"], l["raison"], l["commande"], l["categorie"], l["resultat"], l["pris"]])).collect();
     assert_eq!(dit, [
-        json!(["RS-000001", "claude-desktop", "SM", "parallaxe", "Choisir un style", "schema", "lire", "ok", "10 commandes"]),
+        json!(["RS-000001", "claude-desktop", "SM", "parallaxe", "Choisir un style", "schema", "lire", "ok", "11 commandes"]),
         json!(["RS-000002", "claude-desktop", "SM", "parallaxe", "Choisir un style", "liste", "lire", "ok", "2 références"]),
         json!(["RS-000003", "claude-desktop", "SM", "parallaxe", "Choisir un style", "fiche", "lire", "ok", "1 fiche"]),
         json!(["RS-000004", "claude-desktop", "SM", "parallaxe", "Choisir un style", "ranger", "monter", "refuse", "rien : fermé au rôle parallaxe"]),
@@ -310,7 +310,7 @@ fn par_le_mcp_chaque_appel_est_note_avec_le_nom_de_l_appli_branchee() {
     assert_eq!(dit, [
         json!(["codex", "inconnu", "liste", "ok", "2 références"]),
         json!(["inconnu", "inconnu", "ranger", "refuse", "rien : fermé au rôle assistant"]),
-        json!(["inconnu", "inconnu", "schema", "ok", "19 commandes"]),
+        json!(["inconnu", "inconnu", "schema", "ok", "20 commandes"]),
     ]);
 }
 
@@ -586,7 +586,7 @@ fn appels_resume_le_journal_qui_est_venu_sur_quelles_references_et_ce_qu_il_a_pr
     assert_eq!(r.as_object().unwrap().keys().collect::<Vec<_>>(), ["outil", "chiffres", "venus", "projets", "sans_projet", "fil"]);
     assert_eq!(r["outil"], "RS");
     // Les éléments pris : ce qui a été lu (3 références, 1 fiche) et trouvé sur Commons (12 photos). L'aide ne compte pas, une panne non plus.
-    assert_eq!(r["chiffres"], json!({ "appels": 9, "ia": 3, "outils": 2, "pris": 16, "deposes": 4, "propositions": 1, "refus": 1 }));
+    assert_eq!(r["chiffres"], json!({ "appels": 9, "total": 9, "ia": 3, "outils": 2, "pris": 16, "deposes": 4, "propositions": 1, "refus": 1 }));
     // Une carte par outil et par IA, la dernière venue d'abord, avec le rôle et la raison de son dernier passage.
     assert_eq!(r["venus"], json!([
         { "pour": "SI", "ia": "gemini", "role": "pilote", "raison": "Ranger", "appels": 1, "dernier": "2026-11-29T00:34:10Z", "t": 2050, "pris": 0, "deposes": 0, "propositions": 0, "refus": 0 },
@@ -605,12 +605,12 @@ fn appels_resume_le_journal_qui_est_venu_sur_quelles_references_et_ce_qu_il_a_pr
     // Le fil : le dernier appel d'abord.
     let fil = r["fil"].as_array().unwrap();
     assert_eq!(fil.iter().map(|l| l["id"].as_str().unwrap()).collect::<Vec<_>>(), ["RS-000009", "RS-000008", "RS-000007", "RS-000006", "RS-000005", "RS-000004", "RS-000003", "RS-000002", "RS-000001"]);
-    assert_eq!(fil[1], json!({ "id": "RS-000008", "quand": "2026-11-29T00:34:00Z", "t": 2040, "ia": "codex", "pour": "SI", "projet": "RS-P09", "commande": "commons", "pris": "12 photos trouvées", "resultat": "ok" }));
+    assert_eq!(fil[1], json!({ "id": "RS-000008", "quand": "2026-11-29T00:34:00Z", "t": 2040, "ia": "codex", "pour": "SI", "projet": "RS-P09", "commande": "commons", "categorie": "proposer", "pris": "12 photos trouvées", "resultat": "ok" }));
     assert_eq!(fil[8]["projet"], Value::Null);
 
-    // Depuis un instant donné : seulement la suite.
+    // Depuis un instant donné : seulement la suite. Le total, lui, reste celui de tout le journal.
     let r = tableau(&b, &["--depuis", "2000"]);
-    assert_eq!(r["chiffres"], json!({ "appels": 6, "ia": 2, "outils": 1, "pris": 12, "deposes": 4, "propositions": 1, "refus": 0 }));
+    assert_eq!(r["chiffres"], json!({ "appels": 6, "total": 9, "ia": 2, "outils": 1, "pris": 12, "deposes": 4, "propositions": 1, "refus": 0 }));
     assert_eq!((r["venus"].as_array().unwrap().len(), r["sans_projet"].as_u64(), r["fil"].as_array().unwrap().len()), (3, Some(3), 6));
 
     // À lire : les chiffres, puis une ligne par appel.
@@ -627,7 +627,7 @@ fn appels_sans_journal_ne_dit_que_des_zeros_et_un_long_journal_ne_montre_que_les
     let b = trois_references();
 
     let r = tableau(&b, &[]);
-    assert_eq!(r["chiffres"], json!({ "appels": 0, "ia": 0, "outils": 0, "pris": 0, "deposes": 0, "propositions": 0, "refus": 0 }));
+    assert_eq!(r["chiffres"], json!({ "appels": 0, "total": 0, "ia": 0, "outils": 0, "pris": 0, "deposes": 0, "propositions": 0, "refus": 0 }));
     assert_eq!((&r["venus"], &r["projets"], &r["sans_projet"], &r["fil"]), (&json!([]), &json!([]), &json!(0), &json!([])));
     assert_eq!(b.commande(&["appels"]).sortie, "0 appel · 0 IA · 0 outil · 0 élément pris · 0 fichier déposé · 0 proposition · 0 refus\n");
     assert!(!b.journal.join("appels.jsonl").exists(), "regarder le tableau de bord n'écrit pas dans le journal");
@@ -671,4 +671,51 @@ fn les_styles_et_l_origine_d_une_planche_sont_le_choix_de_la_personne_ou_d_un_pi
     // Un appel qui désigne la planche par le code de son projet d'origine la vise : le journal note son code d'ici.
     assert!(b.commande(&["--ia", "codex", "fiche", "SC-P03"]).reussie);
     assert_eq!(b.appels().last().unwrap()["projet"], "RS-P04");
+}
+
+// C271 : « Brancher un outil ». La commande « roles » dit qui peut se brancher, ce que chaque rôle ouvre, et où est le programme.
+
+#[test]
+fn roles_dit_qui_peut_se_brancher_ce_que_chaque_role_ouvre_et_ou_est_le_programme() {
+    let b = deux_videos();
+
+    let rendu = b.commande(&["roles", "--json"]);
+    assert!(rendu.reussie, "{}", rendu.erreur);
+    let r: Value = serde_json::from_str(&rendu.sortie).unwrap();
+
+    assert_eq!(r.as_object().unwrap().keys().collect::<Vec<_>>(), ["outil", "outils", "roles", "categories", "sans_role", "commande"]);
+    assert_eq!((&r["outil"], &r["sans_role"]), (&json!("RS"), &json!("assistant")));
+    // Les autres outils de la suite, avec le rôle qui leur va d'habitude ici : ils viennent chercher un style, ils lisent.
+    let outils: Vec<String> = r["outils"].as_array().unwrap().iter().map(|o| ["code", "emoji", "nom", "role"].map(|cle| o[cle].as_str().unwrap()).join(" ")).collect();
+    assert_eq!(outils, [
+        "SV 🎬 Studio Vidéo lecture", "SC 📝 Studio Scénario lecture", "SB 🎬 Studio Storyboard images", "SI 🖼️ Studio Image images", "SM 🎞️ Studio Motion animation",
+        "A3 🧊 Atelier 3D lecture", "SO 🎙️ Studio Son lecture", "SA 🗺️ Studio Atlas carte", "HI 🧠 Hub IA assistant",
+    ]);
+    assert_eq!(r["roles"], json!([
+        { "nom": "lecture", "ouvre": ["lire"] }, { "nom": "parallaxe", "ouvre": ["lire"] }, { "nom": "animation", "ouvre": ["lire"] },
+        { "nom": "carte", "ouvre": ["lire"] }, { "nom": "images", "ouvre": ["lire"] },
+        { "nom": "assistant", "ouvre": ["lire", "proposer", "deposer"] },
+        { "nom": "pilote", "ouvre": ["lire", "proposer", "deposer", "monter"] },
+    ]));
+    // Les commandes de chaque catégorie : celles du schéma, dans le même ordre.
+    let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
+    let du_schema = |categorie: &str| -> Vec<Value> { schema["commandes"].as_array().unwrap().iter().filter(|c| c["categorie"] == categorie).map(|c| c["nom"].clone()).collect() };
+    assert_eq!(r["categories"], json!(["lire", "proposer", "deposer", "monter"].map(|nom| json!({ "nom": nom, "commandes": du_schema(nom) }))));
+    assert!(du_schema("lire").contains(&json!("roles")) && du_schema("monter").contains(&json!("ranger")));
+    // Le programme qui tourne : c'est lui que la ligne à copier lance.
+    let programme = r["commande"].as_str().unwrap();
+    assert_eq!(std::fs::canonicalize(programme).unwrap(), std::fs::canonicalize(env!("CARGO_BIN_EXE_reference")).unwrap());
+
+    // À lire : une ligne par rôle, une par outil, et la ligne qui branche.
+    let texte = b.commande(&["roles"]).sortie;
+    let lignes: Vec<&str> = texte.lines().collect();
+    assert_eq!(lignes.len(), 18);
+    assert_eq!((lignes[0], lignes[1], lignes[7], lignes[8]), ("Sans rôle dit : assistant", "lecture\tlire", "pilote\tlire, proposer, deposer, monter", "SV\tStudio Vidéo\tlecture"));
+    assert_eq!(lignes[17], format!("Pour brancher un outil : \"{programme}\" mcp --role <rôle> --pour <code>"));
+
+    // Une IA qui ne fait que lire peut le demander. C'est de l'aide : notée, sans compter comme des éléments pris.
+    assert!(b.commande(&["roles", "--ia", "codex", "--role", "lecture"]).reussie);
+    let derniere = b.appels().pop().unwrap();
+    assert_eq!(json!([derniere["commande"], derniere["categorie"], derniere["resultat"], derniere["pris"]]), json!(["roles", "lire", "ok", "7 rôles"]));
+    assert_eq!(tableau(&b, &[])["chiffres"]["pris"], 0);
 }

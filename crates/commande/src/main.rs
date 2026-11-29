@@ -95,6 +95,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Le tableau de bord du Code mode : les chiffres (appels, IA, outils servis, éléments pris, fichiers déposés, propositions, refus),
       puis une ligne par appel, le dernier d'abord, cinquante au plus. Avec --json : qui est venu, et les appels par référence.
       --depuis : seulement les appels depuis cet instant, en secondes depuis 1970.
+  reference roles
+      De quoi brancher un autre outil : ce que chaque rôle ouvre, les outils de la suite avec le rôle qui leur va d'habitude,
+      et la ligne à donner à l'outil. Le programme trouve sa bibliothèque tout seul, d'où qu'on le lance.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -397,6 +400,13 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
                 compte(n("deposes"), "fichier déposé", "fichiers déposés"), compte(n("propositions"), "proposition", "propositions"), format!("{} refus", n("refus")),
             ].join(" · ")];
             lignes.extend(liste(&r["fil"]).iter().map(|a| ["id", "quand", "ia", "pour", "projet", "commande", "pris", "resultat"].map(|cle| a[cle].as_str().unwrap_or("-")).join("\t")));
+            lignes
+        }
+        "roles" => {
+            let mut lignes = vec![format!("Sans rôle dit : {}", texte(&r["sans_role"]))];
+            lignes.extend(liste(&r["roles"]).iter().map(|role| format!("{}\t{}", texte(&role["nom"]), liste(&role["ouvre"]).iter().map(texte).collect::<Vec<_>>().join(", "))));
+            lignes.extend(liste(&r["outils"]).iter().map(|o| [texte(&o["code"]), texte(&o["nom"]), texte(&o["role"])].join("\t")));
+            lignes.push(format!("Pour brancher un outil : \"{}\" mcp --role <rôle> --pour <code>", texte(&r["commande"])));
             lignes
         }
         "etat" => liste(&r["lignes"]).iter().map(|l| {

@@ -81,11 +81,14 @@ pub struct Lieux {
 }
 
 impl Lieux {
-    /// REFERENCES_DEPOT et REFERENCES_VIDEOS, sinon le dossier courant et Parallaxes\references de l'utilisateur.
+    /// REFERENCES_DEPOT et REFERENCES_VIDEOS, sinon le dossier courant (ou le dépôt où le programme est posé) et Parallaxes\references de l'utilisateur.
     /// Le journal va dans le dossier des vidéos, sauf si REFERENCES_JOURNAL dit un autre dossier.
     pub fn de_l_environnement() -> Lieux {
-        // ponytail: le dépôt par défaut est le dossier courant ; le chercher à partir du programme quand il sera installé sur le PC (C247).
-        let depot = env::var_os("REFERENCES_DEPOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        // Un outil qui branche le programme le lance depuis son propre dossier : la bibliothèque est alors celle du dépôt où le programme
+        // est posé, à sa racine ou dans target\release. Le dossier courant passe d'abord, quand c'est une bibliothèque.
+        let ici = || PathBuf::from(".").join("references").is_dir();
+        let pose = || env::current_exe().ok()?.ancestors().skip(1).find(|d| d.join("references").is_dir()).map(Path::to_path_buf);
+        let depot = env::var_os("REFERENCES_DEPOT").map(PathBuf::from).or_else(|| if ici() { None } else { pose() }).unwrap_or_else(|| PathBuf::from("."));
         let videos = env::var_os("REFERENCES_VIDEOS").map(PathBuf::from)
             .unwrap_or_else(|| env::home_dir().unwrap_or_default().join("Parallaxes").join("references"));
         let journal = env::var_os("REFERENCES_JOURNAL").map(PathBuf::from).unwrap_or_else(|| videos.clone());

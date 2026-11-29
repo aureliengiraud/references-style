@@ -645,13 +645,14 @@ pub fn catalogue() -> Vec<Commande> {
                 ("outil", texte("Le code de cet outil dans la suite : RS.")),
                 ("chiffres", objet(&[
                     ("appels", nombre("Les appels notés, refus et pannes compris.")),
+                    ("total", nombre("Les appels de tout le journal, quel que soit « depuis ».")),
                     ("ia", nombre("Les IA différentes qui ont dit leur nom.")),
                     ("outils", nombre("Les outils différents pour lesquels on est venu.")),
                     ("pris", nombre("Les éléments lus ou trouvés. L'aide et ce tableau de bord ne comptent pas.")),
                     ("deposes", nombre("Les vidéos et les images déposées.")),
                     ("propositions", nombre("Les textes, les groupes et les planches proposés.")),
                     ("refus", nombre("Les appels fermés au rôle de l'appelant.")),
-                ], &["appels", "ia", "outils", "pris", "deposes", "propositions", "refus"])),
+                ], &["appels", "total", "ia", "outils", "pris", "deposes", "propositions", "refus"])),
                 ("venus", liste_de(objet(&[
                     ("pour", texte("Le code de l'outil servi (SM, SV…), ou « inconnu ».")),
                     ("ia", texte("L'IA qui est venue, ou « inconnu ».")),
@@ -680,10 +681,31 @@ pub fn catalogue() -> Vec<Commande> {
                     ("pour", texte("Le code de l'outil servi, ou « inconnu ».")),
                     ("projet", texte_ou_rien("Le code de la référence visée, s'il y en a une.")),
                     ("commande", texte("La commande appelée.")),
+                    ("categorie", texte("Sa catégorie pour cet appel : lire, proposer, deposer, monter ; vide pour une commande inconnue.")),
                     ("pris", texte("Ce que l'appelant a pris ou déposé, en quelques mots.")),
                     ("resultat", texte("ok, refuse ou erreur.")),
-                ], &["id", "quand", "t", "ia", "pour", "projet", "commande", "pris", "resultat"]), "Les cinquante derniers appels, le dernier d'abord.")),
+                ], &["id", "quand", "t", "ia", "pour", "projet", "commande", "categorie", "pris", "resultat"]), "Les cinquante derniers appels, le dernier d'abord.")),
             ], &["outil", "chiffres", "venus", "projets", "sans_projet", "fil"]),
+            reserves: &[],
+            gestes: &[],
+            chemins: &[],
+        },
+        Commande {
+            nom: "roles",
+            categorie: "lire",
+            resume: "De quoi brancher un autre outil : les outils de la suite et le rôle qui leur va d'habitude ici, ce que chaque rôle ouvre, les commandes de chaque catégorie, et où est le programme à lancer.",
+            cibles: None,
+            entree: objet(&[], &[]),
+            sortie: objet(&[
+                ("outil", texte("Le code de cet outil dans la suite : RS.")),
+                ("outils", liste_de(objet(&[
+                    ("code", texte("Son code : SM.")), ("nom", texte("Son nom.")), ("emoji", texte("Son signe.")), ("role", texte("Le rôle qui lui va d'habitude ici.")),
+                ], &["code", "nom", "emoji", "role"]), "Les autres outils de la suite.")),
+                ("roles", liste_de(objet(&[("nom", texte("Le rôle.")), ("ouvre", textes("Les catégories qu'il ouvre."))], &["nom", "ouvre"]), "Les rôles de la convention, du plus fermé au plus ouvert.")),
+                ("categories", liste_de(objet(&[("nom", texte("lire, proposer, deposer ou monter.")), ("commandes", textes("Ses commandes."))], &["nom", "commandes"]), "Les commandes de chaque catégorie.")),
+                ("sans_role", texte("Le rôle d'un appelant qui ne dit pas le sien.")),
+                ("commande", texte("Le programme qui tourne, avec son chemin complet. Un outil se branche par lui : « <commande> mcp --role images --pour SI ».")),
+            ], &["outil", "outils", "roles", "categories", "sans_role", "commande"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -1054,6 +1076,7 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         }
         "etat" => etat(lieux),
         "appels" => crate::codemode::tableau(lieux, a.0.get("depuis").and_then(Value::as_u64).unwrap_or(0)),
+        "roles" => crate::codemode::brancher(),
         "extraire" | "regler" | "extraits" => {
             let exemple = if nom == "regler" { "regler une-balade --extrait le-meunier --cadence 4" } else { &format!("{nom} une-balade") };
             let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {exemple}. Les noms sont ceux de la commande « liste ».")))?;

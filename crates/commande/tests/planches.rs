@@ -52,7 +52,7 @@ fn une_planche_se_cree_avec_ses_elements_et_son_dossier_sur_le_pc() {
     let r = dit(&b, &["planche", "Port de Brume", "--elements", "Le phare des Sablons,Les barques=barque de pêche bois"]);
 
     let elements = json!([{ "nom": "Le phare des Sablons", "mots": "Le phare des Sablons", "images": [] }, { "nom": "Les barques", "mots": "barque de pêche bois", "images": [] }]);
-    assert_eq!(r, json!({ "nom": "port-de-brume", "titre": "Port de Brume", "elements": elements }));
+    assert_eq!(r, json!({ "nom": "port-de-brume", "titre": "Port de Brume", "elements": elements, "styles": [], "origine": "" }));
     let fiche = b.json("references/port-de-brume/reference.json");
     let jour = fiche["ajoute_le"].as_str().unwrap();
     assert!(jour.len() == 10 && jour.split('-').all(|n| n.parse::<u32>().is_ok()), "{jour}");
@@ -85,7 +85,7 @@ fn une_collection_d_images_devient_une_planche_sans_rien_perdre_de_sa_fiche() {
 
     let r = dit(&b, &["planche", "essai", "--elements", "La digue"]);
 
-    assert_eq!(r, json!({ "nom": "essai", "titre": "Essai", "elements": [{ "nom": "La digue", "mots": "La digue", "images": [] }] }));
+    assert_eq!(r, json!({ "nom": "essai", "titre": "Essai", "elements": [{ "nom": "La digue", "mots": "La digue", "images": [] }], "styles": [], "origine": "" }));
     assert_eq!(b.json("references/essai/reference.json"), json!({ "plateforme": "images", "titre": "Essai", "auteur": "Ana Lune", "source": "pinterest", "categorie": "maps",
         "elements": [{ "nom": "La digue", "mots": "La digue", "images": [] }] }));
 }
@@ -456,4 +456,104 @@ fn la_planche_ecrit_les_memes_fichiers_que_l_outil_node() {
         let chez_node = autre.depot.parent().unwrap().join(dossier.strip_prefix(b.depot.parent().unwrap()).unwrap());
         assert_eq!(Banc::noms(dossier), Banc::noms(&chez_node));
     }
+}
+
+// Brancher un autre outil de la suite : la planche est le projet. Elle dit quels styles elle reproduit, et garde le code que lui
+// donne l'outil d'où vient le film. Exemples inventés.
+
+/// Deux références de style et la planche « Port de Brume ».
+fn planche_et_styles() -> Banc {
+    let b = Banc::nouveau();
+    b.fiche("un-trait-epais", r#"{ "plateforme": "youtube", "titre": "Un trait épais", "pourquoi": "Les aplats.", "ajoute_le": "2026-11-01" }"#);
+    b.ecrire("references/un-trait-epais/images/000m04s.jpg", "image");
+    b.ecrire("references/un-trait-epais/style.md", "# Style : Un trait épais\n\n## Palette\nOcre et bleu nuit.\n");
+    b.fiche("une-lumiere-rasante", r#"{ "plateforme": "images", "titre": "Une lumière rasante", "ajoute_le": "2026-11-02" }"#);
+    assert!(b.commande(&["planche", "Port de Brume", "--elements", "Le phare"]).reussie);
+    b
+}
+
+fn fiche_de_la_planche(b: &Banc) -> Value {
+    b.json("references/port-de-brume/reference.json")
+}
+
+#[test]
+fn une_planche_dit_quels_styles_elle_reproduit_et_sa_fiche_les_donne_avec_leurs_mots() {
+    let b = planche_et_styles();
+
+    // Un style est une référence : elle se donne par son nom, ou par son code.
+    let r = dit(&b, &["planche", "Port de Brume", "--styles", "un-trait-epais,RS-P02"]);
+    assert_eq!(r["styles"], json!(["un-trait-epais", "une-lumiere-rasante"]));
+    assert_eq!(fiche_de_la_planche(&b)["styles"], json!(["un-trait-epais", "une-lumiere-rasante"]));
+    assert_eq!(elements(&b), [element("Le phare", &[])], "les éléments ne bougent pas");
+
+    // Un seul appel donne à un autre outil ce qu'il y a à créer et les styles à reproduire, avec leurs mots et leurs images.
+    let images = |nom: &str| b.depot.join("references").join(nom).join("images").to_str().unwrap().to_string();
+    assert_eq!(dit(&b, &["fiche", "port-de-brume"])["styles"], json!([
+        { "nom": "un-trait-epais", "code": "RS-P01", "titre": "Un trait épais", "pourquoi": "Les aplats.",
+          "style": "# Style : Un trait épais\n\n## Palette\nOcre et bleu nuit.\n", "dossier_images": images("un-trait-epais"), "images": ["000m04s.jpg"] },
+        { "nom": "une-lumiere-rasante", "code": "RS-P02", "titre": "Une lumière rasante", "pourquoi": "", "style": "", "dossier_images": images("une-lumiere-rasante"), "images": [] },
+    ]));
+    assert!(b.commande(&["fiche", "port-de-brume"]).sortie.contains("\nStyles à reproduire : Un trait épais, Une lumière rasante\n"));
+    assert_eq!(b.commande(&["planche", "Port de Brume"]).sortie, "port-de-brume : 1 élément (Le phare) · 2 styles (un-trait-epais, une-lumiere-rasante)\n");
+
+    // La liste donnée est la liste exacte. Sans la redonner, elle reste ; vide, elle est retirée.
+    assert_eq!(dit(&b, &["planche", "Port de Brume", "--styles", "une-lumiere-rasante"])["styles"], json!(["une-lumiere-rasante"]));
+    assert_eq!(dit(&b, &["planche", "Port de Brume", "--elements", "Les barques"])["styles"], json!(["une-lumiere-rasante"]));
+    assert_eq!(dit(&b, &["planche", "Port de Brume", "--styles", ""])["styles"], json!([]));
+    assert_eq!(fiche_de_la_planche(&b).get("styles"), None);
+}
+
+#[test]
+fn un_style_est_une_reference_connue_et_suit_son_nouveau_nom() {
+    let b = planche_et_styles();
+
+    assert_eq!(refus(&b, &[], &["planche", "Port de Brume", "--styles", "un-trait-epais,inconnue"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(refus(&b, &[], &["planche", "Port de Brume", "--styles", "port-de-brume"]), "Une planche n'est pas son propre style.\nDonne les références dont elle reproduit le style.\n");
+    assert_eq!(fiche_de_la_planche(&b).get("styles"), None, "rien n'est écrit quand un style est refusé");
+
+    dit(&b, &["planche", "Port de Brume", "--styles", "un-trait-epais,une-lumiere-rasante"]);
+    assert!(b.commande(&["planche", "Quai Nord", "--styles", "une-lumiere-rasante"]).reussie);
+    let quai = b.lire("references/quai-nord/reference.json");
+
+    // Une référence renommée reste le style des planches qui la citent ; une planche qui ne la cite pas n'est pas réécrite.
+    assert!(b.commande(&["fiche", "un-trait-epais", "--titre", "Un trait large"]).reussie);
+    assert_eq!(fiche_de_la_planche(&b)["styles"], json!(["un-trait-large", "une-lumiere-rasante"]));
+    assert_eq!(b.lire("references/quai-nord/reference.json"), quai);
+
+    // Une référence partie n'est plus montrée ; la planche se lit quand même.
+    std::fs::remove_dir_all(b.depot.join("references/une-lumiere-rasante")).unwrap();
+    let styles = dit(&b, &["fiche", "port-de-brume"])["styles"].clone();
+    assert_eq!(styles.as_array().unwrap().iter().map(|s| s["nom"].as_str().unwrap()).collect::<Vec<_>>(), ["un-trait-large"]);
+}
+
+#[test]
+fn une_planche_garde_le_code_que_lui_donne_un_autre_outil_et_se_trouve_par_lui() {
+    let b = planche_et_styles();
+
+    let r = dit(&b, &["planche", "Port de Brume", "--origine", "SC-P03"]);
+    assert_eq!(r["origine"], "SC-P03");
+    assert_eq!(fiche_de_la_planche(&b)["origine"], "SC-P03");
+
+    // Le code du film, donné par l'outil qui l'a créé, se donne à la place du nom : chaque outil le reprend tel quel.
+    let fiche = dit(&b, &["fiche", "SC-P03"]);
+    assert_eq!((fiche["nom"].as_str(), fiche["origine"].as_str(), fiche["code"].as_str()), (Some("port-de-brume"), Some("SC-P03"), Some("RS-P03")));
+    assert!(b.commande(&["fiche", "SC-P03"]).sortie.contains("\nProjet d'origine : SC-P03\n"));
+    assert_eq!(b.commande(&["planche", "Port de Brume"]).sortie, "port-de-brume : 1 élément (Le phare) · projet d'origine SC-P03\n");
+    assert_eq!(b.commande(&["credits", "SC-P03"]).sortie, "Aucune photo de Commons dans cette planche : rien à créditer.\n");
+    assert_eq!(refus(&b, &[], &["fiche", "SC-P99"]), "Code inconnu : SC-P99\nAucune planche ne porte ce code. Pour le lui donner : reference planche \"<titre>\" --origine SC-P99\n");
+
+    // Un code de projet s'écrit comme partout dans la suite ; celui de cet outil n'est pas une origine.
+    for faux in ["le film", "SC-03", "sc-p03", "sc-P03", "SCE-P03", "SC-P", "SC-P3a", "RS-P01"] {
+        assert_eq!(refus(&b, &[], &["planche", "Port de Brume", "--origine", faux]),
+            format!("Ce n'est pas le code d'un projet d'un autre outil : {faux}\nPar exemple SC-P03 : le code de l'outil, puis -P et le numéro du projet.\n"));
+    }
+    // Deux planches ne portent pas le même code : il doit mener à une seule.
+    assert!(b.commande(&["planche", "Quai Nord"]).reussie);
+    assert_eq!(refus(&b, &[], &["planche", "Quai Nord", "--origine", "SC-P03"]), "SC-P03 est déjà le projet d'origine de port-de-brume.\nUn code de projet mène à une seule planche.\n");
+    assert!(b.commande(&["planche", "Port de Brume", "--origine", "SC-P03"]).reussie, "redonner le même code à la même planche ne gêne pas");
+
+    // Vide : le code est retiré, et ne mène plus nulle part.
+    assert_eq!(dit(&b, &["planche", "Port de Brume", "--origine", ""])["origine"], "");
+    assert_eq!(fiche_de_la_planche(&b).get("origine"), None);
+    assert!(refus(&b, &[], &["fiche", "SC-P03"]).starts_with("Code inconnu : SC-P03\n"));
 }

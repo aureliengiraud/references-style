@@ -9,7 +9,8 @@ use crate::fiches::{MAX_TITRE, court, deplacer};
 use crate::images::{chemin_d_image, est_collection};
 use crate::import::{du_web, entrer, sans_extension, telecharger_image};
 use crate::transcript::{sans_balises, sans_entites};
-use crate::{Fiche, Lieux, Rendu, Souci, ecrire_fiche, illisible, lire_json, references, slug};
+use crate::codemode::code_d_ailleurs;
+use crate::{Fiche, Lieux, Rendu, Souci, ecrire_fiche, illisible, lire_json, reference_nommee, references, slug};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -26,6 +27,18 @@ pub struct Planche {
     pub titre: String,
     /// Ses éléments, comme dans sa fiche : « nom », « mots », « images ».
     pub elements: Vec<Value>,
+    /// Les références dont elle reproduit le style, par leur nom.
+    pub styles: Vec<String>,
+    /// Le code du projet chez l'outil de la suite d'où il vient ; vide sinon.
+    pub origine: String,
+}
+
+/// Ce qui fait d'une planche le projet d'un autre outil : les styles à reproduire, et le code que cet outil lui donne.
+/// Rien : ce qui est noté reste. Une liste vide ou un code vide : c'est retiré.
+#[derive(Default)]
+pub struct Projet<'a> {
+    pub styles: Option<&'a [String]>,
+    pub origine: Option<&'a str>,
 }
 
 /// Ce qui se dit d'un fichier de Wikimedia Commons.
@@ -131,7 +144,7 @@ pub(crate) fn ranger_dans(depot: &Path, planche: &str, element: &str, images: &[
 /// Crée une planche (une collection d'images rangée par éléments) ou la complète. Un élément se donne par son nom, ou par
 /// « nom=mots cherchés » : nouveau, il s'ajoute ; connu, il change de mots. Un élément retiré laisse ses images dans la planche.
 /// « element » et « images » : ces images de la planche se rangent dans cet élément. Tout est vérifié avant de rien écrire.
-pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<&str>, element: Option<&str>, images: Option<&[String]>) -> Rendu<Planche> {
+pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<&str>, element: Option<&str>, images: Option<&[String]>, projet: Projet) -> Rendu<Planche> {
     let titre = court(titre, MAX_TITRE, "titre")?;
     if titre.is_empty() {
         return Err(Souci::new("Il manque le titre de la planche.", "Par exemple : reference planche \"Port de Brume\" --elements \"Le phare,Les barques\"."));
@@ -175,11 +188,34 @@ pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<
         (None, Some(_)) => return Err(Souci::new("Il manque l'élément où ranger ces images.", geste)),
         (Some(element), Some(images)) => ranger(&lieux.depot, &nom, &mut liste, element, images)?,
     }
+    if let Some(styles) = projet.styles {
+        for style in styles {
+            if *style == nom {
+                return Err(Souci::new("Une planche n'est pas son propre style.", "Donne les références dont elle reproduit le style."));
+            }
+            reference_nommee(&lieux.depot, style)?;
+        }
+        if styles.is_empty() { fiche.champs.remove("styles"); } else { fiche.champs.insert("styles".into(), json!(styles)); }
+    }
+    match projet.origine {
+        None => {}
+        Some("") => { fiche.champs.remove("origine"); }
+        Some(code) => {
+            if !code_d_ailleurs(code) {
+                return Err(Souci::new(format!("Ce n'est pas le code d'un projet d'un autre outil : {code}"), "Par exemple SC-P03 : le code de l'outil, puis -P et le numéro du projet."));
+            }
+            // ponytail: un code mène à une seule planche ; une liste « par projet d'origine » si un film a un jour plusieurs planches.
+            if let Some(autre) = references(&lieux.depot)?.iter().find(|f| f.nom != nom && f.texte("origine") == code) {
+                return Err(Souci::new(format!("{code} est déjà le projet d'origine de {}.", autre.nom), "Un code de projet mène à une seule planche."));
+            }
+            fiche.champs.insert("origine".into(), code.into());
+        }
+    }
     let pret = fs::create_dir_all(dossier.join("images")).and_then(|()| fs::create_dir_all(lieux.videos.join(&nom).join("originaux")));
     pret.map_err(|e| Souci::new(format!("Les dossiers de la planche n'ont pas pu être créés : {e}"), ""))?;
     fiche.champs.insert("elements".into(), Value::Array(liste.clone()));
     ecrire_fiche(&lieux.depot, &fiche)?;
-    Ok(Planche { nom, titre: fiche.texte("titre").to_string(), elements: liste })
+    Ok(Planche { nom, titre: fiche.texte("titre").to_string(), elements: liste, styles: textes_de(&fiche.champs.get("styles").cloned().unwrap_or_default()), origine: fiche.texte("origine").to_string() })
 }
 
 /// Comme « encodeURIComponent » : des mots prêts à entrer dans une adresse.

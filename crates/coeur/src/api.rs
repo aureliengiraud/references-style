@@ -7,12 +7,13 @@ use crate::bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, cherche
 use crate::decoupe::{capturer, decouper};
 use crate::etat::etat;
 use crate::extraits::{Extraction, Retouche, extraire, extraits, regler_extrait, retirer_extrait};
-use crate::fiches::{Changement, regler_fiche};
+use crate::bibliotheque::textes_de;
+use crate::fiches::{Changement, regler_fiche, style_ecrit};
 use crate::transcript::transcrire;
 use crate::import::importer;
 use crate::lots::{Passage, lot};
 use crate::pinterest::{lier, synchroniser};
-use crate::planches::{chercher_commons, credits, planche, prendre_commons, recherche_google};
+use crate::planches::{Projet, chercher_commons, credits, planche, prendre_commons, recherche_google};
 use crate::images::{est_collection, est_un_plan, fichiers_images, noms_dans, premiere_image, source_de};
 use crate::{Contenu, Fiche, Lieux, Ou, Reglage, Rendu, Souci, categories, changer_provenance, images, lire_json, ranger, rangs, reference_nommee, regler_categorie, selection, titre_de_source};
 use std::path::Path;
@@ -218,7 +219,15 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["nom"]),
             sortie: reference(vec![
                 ("pourquoi", texte("Ce qu'il aime dans ce style.")),
+                ("style", texte("Sa fiche de style, écrite en mots (style.md) : palette, cadrage, rythme, ce qu'il garde. Vide tant qu'elle n'est que le modèle.")),
+                ("origine", texte("Pour une planche : le code du projet chez l'outil de la suite d'où il vient (SC-P03). Vide sinon.")),
+                ("styles", liste_de(objet(&[
+                    ("nom", texte("Le nom de la référence de style.")), ("code", texte("Son code : RS-P07.")), ("titre", texte("")),
+                    ("pourquoi", texte("Ce qu'il aime dans ce style.")), ("style", texte("Sa fiche de style, écrite en mots ; vide si elle n'est pas écrite.")),
+                    ("dossier_images", texte("Le dossier de ses images sur ce PC.")), ("images", textes("Ses images, par leur nom dans ce dossier.")),
+                ], &["nom", "code", "titre", "pourquoi", "style", "dossier_images", "images"]), "Pour une planche : les références dont elle reproduit le style, avec leurs mots et leurs images. Vide sinon.")),
                 ("images", textes("Ses images gardées dans le dépôt. Pour une vidéo : celles qui portent le nom de leur seconde (003m12s.jpg).")),
+                ("dossier_images", texte("Le dossier de ses images sur ce PC, en entier : chaque image de « images », de « photos » et de « elements » s'y trouve sous son nom.")),
                 ("photos", liste_de(objet(&[("fichier", texte("")), ("source", texte("pinterest, midjourney, web, fichier ou moi."))], &["fichier", "source"]),
                     "Les photos ajoutées à une vidéo, chacune avec sa provenance. Vide pour une collection.")),
                 ("plans", textes("Les images découpées de la vidéo sur ce PC, celles gardées comprises. Vide pour une collection.")),
@@ -479,12 +488,17 @@ pub fn catalogue() -> Vec<Commande> {
                 ("retirer", texte("Un élément à retirer. Ses images restent dans la planche.")),
                 ("element", texte("L'élément où ranger les images données.")),
                 ("images", textes("Des images de la planche (« coque.jpg ») à ranger dans cet élément : elles quittent celui où elles étaient.")),
+                ("styles", textes("Les références dont la planche reproduit le style, par leur nom ou leur code : elles deviennent la liste exacte. Vide : aucune.")),
+                ("origine", texte("Le code du projet chez l'outil de la suite d'où il vient (SC-P03) : la planche se trouve ensuite par ce code. Vide : il est retiré.")),
             ], &["titre"]),
             sortie: objet(&[
                 ("nom", texte("Le nom de la planche, pour les autres commandes.")), ("titre", texte("")),
                 ("elements", liste_de(element_dit(&[]), "Dans l'ordre où ils ont été ajoutés.")),
-            ], &["nom", "titre", "elements"]),
-            reserves: &["retirer"],
+                ("styles", textes("Les références dont elle reproduit le style, par leur nom. « fiche » les donne avec leurs mots et leurs images.")),
+                ("origine", texte("Le code du projet chez l'outil d'où il vient ; vide sinon.")),
+            ], &["nom", "titre", "elements", "styles", "origine"]),
+            // Les styles d'un projet et son code d'origine sont le choix de la personne.
+            reserves: &["retirer", "styles", "origine"],
             gestes: &[],
             chemins: &[],
         },
@@ -910,9 +924,20 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             }
             let lie = lire_json(&dossier.join("pinterest.json"));
             let tableau = lie.as_ref().and_then(|l| l["tableau"].as_str());
+            // Où sont les images sur ce PC : un autre outil les trouve sans connaître ce dépôt.
+            let dossier_images = |nom: &str| std::path::absolute(depot.join("references").join(nom).join("images")).map_or_else(|_| String::new(), |d| d.to_string_lossy().into_owned());
+            // Les styles qu'une planche reproduit, chacun avec ses mots et ses images. Une référence partie n'est plus montrée.
+            let styles: Vec<Value> = textes_de(&f.champs.get("styles").cloned().unwrap_or_default()).iter().filter_map(|style| reference_nommee(depot, style).ok()).map(|s| json!({
+                "nom": s.nom, "code": reference(&s)["code"], "titre": s.texte("titre"), "pourquoi": s.texte("pourquoi"), "style": style_ecrit(depot, &s.nom),
+                "dossier_images": dossier_images(&s.nom), "images": fichiers_images(depot, &s.nom),
+            })).collect();
             let mut fiche = reference(&f);
             fiche["pourquoi"] = f.texte("pourquoi").into();
+            fiche["style"] = style_ecrit(depot, nom).into();
+            fiche["origine"] = f.texte("origine").into();
+            fiche["styles"] = styles.into();
             fiche["images"] = json!(images);
+            fiche["dossier_images"] = dossier_images(nom).into();
             fiche["photos"] = photos.iter().map(|p| json!({ "fichier": p, "source": source_de(&f, p) })).collect();
             fiche["plans"] = json!(plans);
             fiche["transcript"] = if dossier.join("transcript.md").is_file() { format!("references/{nom}/transcript.md") } else { String::new() }.into();
@@ -995,8 +1020,10 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         }
         "planche" => {
             let images = a.textes_donnes("images");
-            let r = planche(lieux, a.texte("titre").unwrap_or(""), &a.textes("elements"), a.texte("retirer"), a.texte("element"), images.as_deref())?;
-            json!({ "nom": r.nom, "titre": r.titre, "elements": r.elements.iter().map(element).collect::<Vec<_>>() })
+            let styles = a.textes_donnes("styles");
+            let projet = Projet { styles: styles.as_deref(), origine: a.texte("origine") };
+            let r = planche(lieux, a.texte("titre").unwrap_or(""), &a.textes("elements"), a.texte("retirer"), a.texte("element"), images.as_deref(), projet)?;
+            json!({ "nom": r.nom, "titre": r.titre, "elements": r.elements.iter().map(element).collect::<Vec<_>>(), "styles": r.styles, "origine": r.origine })
         }
         "commons" | "prendre" | "credits" => {
             let exemple = match nom {

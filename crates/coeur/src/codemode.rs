@@ -186,6 +186,17 @@ fn est_un_code(texte: &str) -> bool {
     texte.strip_prefix(OUTIL).and_then(|reste| reste.strip_prefix("-P")).is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
 }
 
+/// Le code d'un projet chez un autre outil de la suite : deux caractères, « -P », un numéro. SC-P03, A3-P12.
+pub(crate) fn code_d_ailleurs(texte: &str) -> bool {
+    let Some((outil, numero)) = texte.split_once("-P") else { return false };
+    outil != OUTIL && outil.len() == 2 && outil.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) && !numero.is_empty() && numero.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// La planche qui porte ce code de projet, donné par l'outil d'où vient le film.
+fn nom_de_l_origine(lieux: &Lieux, code: &str) -> Option<String> {
+    references(&lieux.depot).ok()?.into_iter().find(|f| f.texte("origine") == code).map(|f| f.nom)
+}
+
 /// Le registre des codes : le numéro de chaque référence, par son nom. Il vit à côté du journal, sur le PC : la bibliothèque n'en porte rien.
 /// Un nom n'en sort jamais, même quand la référence part : son numéro ne se redonne donc pas.
 // ponytail: une référence renommée par l'ancien outil Node perd son code (elle en reçoit un neuf). Plus de souci quand Node s'éteint (C261).
@@ -252,20 +263,27 @@ fn code_de(lieux: &Lieux, designe: &str) -> Option<String> {
     if est_un_code(designe) {
         return nom_du_code(lieux, designe).map(|_| designe.to_string());
     }
+    if code_d_ailleurs(designe) {
+        return codes(lieux).remove(&nom_de_l_origine(lieux, designe)?);
+    }
     if est_une_reference(lieux, designe) { codes(lieux).remove(designe) } else { None }
 }
 
 /// Les arguments qui désignent une référence, ou une de ses images (« reference/image.jpg »).
-const DESIGNENT: [&str; 7] = ["nom", "planche", "image", "noms", "cibles", "images", "miniature"];
+const DESIGNENT: [&str; 8] = ["nom", "planche", "image", "noms", "cibles", "images", "miniature", "styles"];
 
 /// Un code donné à la place d'un nom (RS-P03, ou RS-P03/image.jpg) redevient ce nom, avant que la commande le lise.
 pub(crate) fn sans_codes(lieux: &Lieux, arguments: &Value) -> Rendu<Value> {
     let traduit = |texte: &str| -> Rendu<Option<String>> {
         let (tete, suite) = texte.split_once('/').map_or((texte, None), |(tete, suite)| (tete, Some(suite)));
-        if !est_un_code(tete) {
+        let nom = if est_un_code(tete) {
+            nom_du_code(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), "« reference liste --json » donne le code de chaque référence."))?
+        } else if code_d_ailleurs(tete) {
+            // Le code que l'outil d'où vient le film a donné au projet : chaque outil le reprend tel quel.
+            nom_de_l_origine(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), format!("Aucune planche ne porte ce code. Pour le lui donner : reference planche \"<titre>\" --origine {tete}")))?
+        } else {
             return Ok(None);
-        }
-        let nom = nom_du_code(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), "« reference liste --json » donne le code de chaque référence."))?;
+        };
         Ok(Some(suite.map_or(nom.clone(), |suite| format!("{nom}/{suite}"))))
     };
     let mut arguments = arguments.clone();

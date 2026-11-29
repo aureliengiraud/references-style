@@ -2,7 +2,7 @@
 
 use crate::categories::suivre_miniatures;
 use crate::images::{est_collection, est_un_plan, noms_dans};
-use crate::{Fiche, Lieux, Rendu, Souci, ecrire_fiche, ecrire_json, lire_json, slug};
+use crate::{Fiche, Lieux, Rendu, Souci, ecrire_fiche, ecrire_json, lire_json, references, slug};
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
@@ -64,6 +64,29 @@ fn suivre_groupes(depot: &Path, ancien: &str, nouveau: &str) -> Rendu<()> {
         }
     }
     Ok(())
+}
+
+/// Les planches qui reproduisent le style d'une référence suivent son nouveau nom. Une planche qui ne la cite pas n'est pas réécrite.
+fn suivre_styles(depot: &Path, ancien: &str, nouveau: &str) -> Rendu<()> {
+    for mut planche in references(depot)? {
+        let Some(styles) = planche.champs.get_mut("styles").and_then(Value::as_array_mut) else { continue };
+        let Some(cite) = styles.iter_mut().find(|style| *style == ancien) else { continue };
+        *cite = nouveau.into();
+        ecrire_fiche(depot, &planche)?;
+    }
+    Ok(())
+}
+
+/// La fiche de style d'une référence, si elle est écrite. Celle que l'ajout pose n'est que le modèle, à son titre près : elle ne dit rien.
+pub(crate) fn style_ecrit(depot: &Path, nom: &str) -> String {
+    let references = depot.join("references");
+    let Ok(style) = fs::read_to_string(references.join(nom).join("style.md")) else { return String::new() };
+    // Sans la première ligne (le titre), ni les fins de ligne de Windows.
+    let corps = |texte: &str| texte.replace('\r', "").split_once('\n').map_or(String::new(), |(_, suite)| suite.trim().to_string());
+    match fs::read_to_string(references.join("_modele").join("style.md")) {
+        Ok(modele) if corps(&modele) == corps(&style) => String::new(),
+        _ => style,
+    }
 }
 
 /// Les images gardées d'une vidéo deviennent exactement celles-ci, copiées depuis les images découpées du PC.
@@ -133,6 +156,7 @@ fn regler_avec(lieux: &Lieux, mut fiche: Fiche, changement: Changement, deplacer
             fiche.nom = nouveau;
             suivre_groupes(&lieux.depot, &ancien, &fiche.nom)?;
             suivre_miniatures(&lieux.depot, &ancien, &fiche.nom)?;
+            suivre_styles(&lieux.depot, &ancien, &fiche.nom)?;
         }
         let origine = ["titre_origine", "titre"].iter().find_map(|c| fiche.champs.get(*c).filter(|v| !v.is_null()).cloned()).unwrap_or(ancien.into());
         fiche.champs.insert("titre".into(), titre.into());

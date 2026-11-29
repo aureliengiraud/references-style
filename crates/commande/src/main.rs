@@ -68,9 +68,12 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       Prend les nouvelles images des tableaux liés (gallery-dl lit le tableau) ; une ligne par référence. Sans nom : tous les tableaux liés.
       Une épingle prise ne revient pas, même si son image est retirée. Si Pinterest refuse, on n'insiste pas : on revient plus tard.
   reference planche \"<titre>\" [--elements \"Le phare=phare des Sablons,Les barques\"] [--retirer \"Élément\"] [--element \"Les barques\" --images coque.jpg,jetee.jpg]
+        [--styles un-trait-epais,RS-P07] [--origine SC-P03]
       Crée ou complète une planche : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos.
       « Élément=mots » donne les mots cherchés de l'élément. --element et --images rangent des images de la planche dans un élément.
       Un élément retiré laisse ses images dans la planche. « fiche <planche> » montre ses éléments.
+      --styles : les références dont la planche reproduit le style ; « fiche <planche> --json » les rend avec leurs mots et leurs images.
+      --origine : le code du projet chez l'outil d'où il vient ; la planche se trouve ensuite par lui (reference fiche SC-P03).
   reference commons <planche> --element \"Le phare\" [--mots \"lanterne rouge\"]
       Cherche des photos libres sur Wikimedia Commons ; une ligne par photo : numéro, titre, auteur, licence, taille. Rien n'est téléchargé.
   reference prendre <planche> --element \"Le phare\" --photos 123,456
@@ -261,7 +264,9 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
                     (c, d) => format!("Rangée dans {c}/{d}"),
                 },
                 comptes.join(" · "),
+                format!("Dossier des images : {}", texte(&r["dossier_images"])),
                 format!("Texte : {}", if r["texte"] == true { texte(&r["transcript"]) } else { "pas encore".into() }),
+                format!("Fiche de style : {}", if texte(&r["style"]).is_empty() { "pas encore écrite".into() } else { format!("references/{}/style.md", texte(&r["nom"])) }),
             ];
             if !collection {
                 lignes.push(format!("Vidéo sur ce PC : {}", if r["video"] == true { "oui" } else { "non" }));
@@ -272,6 +277,12 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             if let Some(elements) = r["elements"].as_array() {
                 let dits: Vec<String> = elements.iter().map(|e| format!("{} ({})", texte(&e["nom"]), pluriel(liste(&e["images"]).len() as u64, "image"))).collect();
                 lignes.push(format!("Éléments : {}", if dits.is_empty() { "aucun pour le moment".into() } else { dits.join(", ") }));
+            }
+            if !liste(&r["styles"]).is_empty() {
+                lignes.push(format!("Styles à reproduire : {}", liste(&r["styles"]).iter().map(|s| texte(&s["titre"])).collect::<Vec<_>>().join(", ")));
+            }
+            if !texte(&r["origine"]).is_empty() {
+                lignes.push(format!("Projet d'origine : {}", texte(&r["origine"])));
             }
             if !texte(&r["pourquoi"]).is_empty() {
                 lignes.push(format!("Pourquoi : {}", texte(&r["pourquoi"])));
@@ -350,7 +361,15 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
         }
         "planche" => {
             let noms: Vec<String> = liste(&r["elements"]).iter().map(|e| texte(&e["nom"])).collect();
-            vec![format!("{} : {}{}", texte(&r["nom"]), pluriel(noms.len() as u64, "élément"), if noms.is_empty() { String::new() } else { format!(" ({})", noms.join(", ")) })]
+            let styles: Vec<String> = liste(&r["styles"]).iter().map(texte).collect();
+            let mut dit = format!("{} : {}{}", texte(&r["nom"]), pluriel(noms.len() as u64, "élément"), if noms.is_empty() { String::new() } else { format!(" ({})", noms.join(", ")) });
+            if !styles.is_empty() {
+                dit += &format!(" · {} ({})", pluriel(styles.len() as u64, "style"), styles.join(", "));
+            }
+            if !texte(&r["origine"]).is_empty() {
+                dit += &format!(" · projet d'origine {}", texte(&r["origine"]));
+            }
+            vec![dit]
         }
         "commons" => {
             let lignes: Vec<String> = liste(&r["photos"]).iter().map(|p| {

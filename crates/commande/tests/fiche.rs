@@ -38,7 +38,13 @@ fn fiche_dit_ce_qu_il_faut_pour_montrer_la_fiche_d_une_video() {
         "duree": 492, "serie": "", "categorie": "video", "dossier": "canal", "pourquoi": "Le rythme des plans.",
         // Les images gardées d'une vidéo portent le nom de leur seconde ; le reste, ce sont des photos ajoutées, chacune avec sa provenance.
         "images": ["000m04s.jpg", "002m14s.jpg"],
+        // Où elles sont sur ce PC : un autre outil les trouve sans connaître ce dépôt.
+        "dossier_images": b.depot.join("references").join("une-balade").join("images").to_str().unwrap(),
         "photos": [{ "fichier": "pont.jpg", "source": "pinterest" }],
+        // Sa fiche de style, écrite en mots ; rien tant qu'elle n'est pas écrite.
+        "style": "",
+        // Le code que lui donne un autre outil de la suite, et les styles qu'elle reproduit : pour une planche.
+        "origine": "", "styles": [],
         // Les images découpées qui attendent sur le PC, celles gardées comprises.
         "plans": ["000m04s.jpg", "001m00s.jpg", "002m14s.jpg"],
         // Le texte ne voyage pas dans la réponse : elle dit où le lire.
@@ -56,14 +62,49 @@ fn fiche_se_lit_en_quelques_lignes() {
     let r = b.commande(&["fiche", "une-balade"]);
 
     assert!(r.reussie, "{}", r.erreur);
-    assert_eq!(r.sortie, "Une balade (une-balade)\n\
+    assert_eq!(r.sortie, format!("Une balade (une-balade)\n\
         Lina Arroyo · youtube · 8 min 12 s · https://www.youtube.com/watch?v=c\n\
         Rangée dans video/canal\n\
         Images gardées : 2 · photos ajoutées : 1 · images découpées sur ce PC : 3\n\
+        Dossier des images : {}\n\
         Texte : references/une-balade/transcript.md\n\
+        Fiche de style : pas encore écrite\n\
         Vidéo sur ce PC : oui\n\
         Tableau Pinterest : https://www.pinterest.com/lina/canal/ (épingles prises : 2)\n\
-        Pourquoi : Le rythme des plans.\n");
+        Pourquoi : Le rythme des plans.\n", b.depot.join("references").join("une-balade").join("images").display()));
+}
+
+#[test]
+fn fiche_rend_le_style_ecrit_et_pas_le_modele_encore_vide() {
+    let b = balade();
+    let modele = "# Style : Titre de la vidéo\n\n## Palette\nTrois à cinq couleurs dominantes.\n\n## Ce que je garde pour mes vidéos\nDeux ou trois idées à reprendre.\n";
+    b.ecrire("references/_modele/style.md", modele);
+    let style = |b: &Banc| json_de(b, &["fiche", "une-balade", "--json"])["style"].clone();
+
+    // La fiche de style posée à l'ajout n'est encore que le modèle, à son titre près : elle ne dit rien du style.
+    b.ecrire("references/une-balade/style.md", &modele.replace("Titre de la vidéo", "Une balade"));
+    assert_eq!(style(&b), "");
+    // Sur Windows, les fins de ligne ne sont pas toujours les mêmes que celles du modèle.
+    b.ecrire("references/une-balade/style.md", &modele.replace("Titre de la vidéo", "Une balade").replace('\n', "\r\n"));
+    assert_eq!(style(&b), "");
+    assert!(b.commande(&["fiche", "une-balade"]).sortie.contains("\nFiche de style : pas encore écrite\n"));
+
+    // Écrite, elle est rendue telle quelle : c'est le style en mots.
+    let ecrite = "# Style : Une balade\n\n## Palette\nOcre #c98a3b pour les murs, bleu nuit #1b2a41 pour les ombres.\n";
+    b.ecrire("references/une-balade/style.md", ecrite);
+    assert_eq!(style(&b), ecrite);
+    assert!(b.commande(&["fiche", "une-balade"]).sortie.contains("\nFiche de style : references/une-balade/style.md\n"));
+
+    // Le dossier des images est donné en entier, même si le dépôt a été désigné de travers.
+    let de_travers = std::process::Command::new(env!("CARGO_BIN_EXE_reference")).args(["fiche", "une-balade", "--json"])
+        .env("REFERENCES_DEPOT", b.depot.join(".")).env("REFERENCES_VIDEOS", &b.videos).output().unwrap();
+    let fiche: Value = serde_json::from_slice(&de_travers.stdout).unwrap();
+    assert_eq!(fiche["dossier_images"], b.depot.join("references").join("une-balade").join("images").to_str().unwrap());
+
+    // Sans modèle dans le dépôt, une fiche de style qui a du texte est rendue.
+    std::fs::remove_file(b.depot.join("references/_modele/style.md")).unwrap();
+    b.ecrire("references/une-balade/style.md", modele);
+    assert_eq!(style(&b), modele);
 }
 
 #[test]
@@ -82,7 +123,8 @@ fn fiche_d_une_collection_montre_toutes_ses_images() {
     assert_eq!(f["images"], json!(["000m04s.jpg", "ciel.jpg"]));
     assert_eq!((f["photos"].clone(), f["plans"].clone()), (json!([]), json!([])), "une collection n'a ni photo ajoutée ni image découpée");
     assert_eq!((f["transcript"].clone(), f["texte"].clone(), f["video"].clone(), f["pinterest"].clone()), (json!(""), json!(false), json!(false), Value::Null));
-    assert_eq!(b.commande(&["fiche", "peintres"]).sortie, "Peintres (peintres)\ncollection d'images\nÀ ranger\nImages gardées : 2\nTexte : pas encore\n");
+    assert_eq!(b.commande(&["fiche", "peintres"]).sortie, format!("Peintres (peintres)\ncollection d'images\nÀ ranger\nImages gardées : 2\nDossier des images : {}\nTexte : pas encore\nFiche de style : pas encore écrite\n",
+        b.depot.join("references").join("peintres").join("images").display()));
 }
 
 #[test]

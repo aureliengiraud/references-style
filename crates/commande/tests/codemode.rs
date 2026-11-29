@@ -655,3 +655,20 @@ fn une_ia_qui_lit_le_tableau_de_bord_est_notee_sans_compter_comme_des_elements_p
     let r = tableau(&b, &[]);
     assert_eq!((r["chiffres"]["appels"].as_u64(), r["chiffres"]["pris"].as_u64()), (Some(10), Some(16)));
 }
+
+#[test]
+fn les_styles_et_l_origine_d_une_planche_sont_le_choix_de_la_personne_ou_d_un_pilote() {
+    let b = trois_references();
+    assert!(b.commande(&["planche", "Port de Brume"]).reussie);
+
+    for (option, valeur) in [("--styles", "une-balade"), ("--origine", "SC-P03")] {
+        let r = b.commande(&["--role", "assistant", "planche", "Port de Brume", option, valeur]);
+        assert!(!r.reussie && r.erreur.starts_with(&format!("« planche {option} » est fermé au rôle « assistant ».")), "{}", r.erreur);
+    }
+    assert_eq!(b.json("references/port-de-brume/reference.json").get("styles"), None);
+    assert!(b.commande(&["--role", "pilote", "planche", "Port de Brume", "--styles", "une-balade", "--origine", "SC-P03"]).reussie);
+
+    // Un appel qui désigne la planche par le code de son projet d'origine la vise : le journal note son code d'ici.
+    assert!(b.commande(&["--ia", "codex", "fiche", "SC-P03"]).reussie);
+    assert_eq!(b.appels().last().unwrap()["projet"], "RS-P04");
+}

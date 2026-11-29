@@ -1,6 +1,6 @@
 ---
 name: reference-style
-description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés) ou les vidéos d'une chaîne YouTube par lots (textes seuls ou vidéos), range des images dans une collection (un artiste, Pinterest, Midjourney, une image envoyée), tient une planche de référence (les éléments d'une vidéo et leurs photos, Wikimedia Commons), écrit le texte d'une image, crée des groupes et des thèmes, cherche dans la bibliothèque. À utiliser quand Aurelien donne le lien d'une vidéo ou une image dont il aime le style, nomme un artiste, veut des photos d'un lieu ou d'un objet pour une vidéo, ou demande de s'inspirer d'une référence.
+description: Ajoute une vidéo YouTube ou Instagram à la bibliothèque de références de style (fiche, transcript, images clés) ou les vidéos d'une chaîne YouTube par lots (textes seuls ou vidéos), range des images dans une collection (un artiste, Pinterest, Midjourney, une image envoyée), garde un extrait animé d'une vidéo comme modèle (ses poses, sa cadence, les demandes pour Studio Image et Studio Motion), tient une planche de référence (les éléments d'une vidéo et leurs photos, Wikimedia Commons), écrit le texte d'une image, crée des groupes et des thèmes, cherche dans la bibliothèque. À utiliser quand Aurelien donne le lien d'une vidéo ou une image dont il aime le style, nomme un artiste, veut des photos d'un lieu ou d'un objet pour une vidéo, ou demande de s'inspirer d'une référence.
 ---
 
 # Références de style
@@ -64,6 +64,24 @@ Avec le nom d'une vidéo (`--nom <nom de la vidéo>`), les images entrent dans s
 `retirer` ôte l'image du dépôt, de ses textes et des groupes (l'original reste sur le PC). `renommer` change le titre
 et le nom du dossier, les groupes suivent : ne jamais renommer un dossier à la main, les liens des groupes casseraient.
 Le titre est le choix d'Aurelien : proposer, ne renommer que s'il le demande.
+
+## Les extraits animés : un mouvement gardé comme modèle
+
+Quand Aurelien veut garder ce qui bouge dans une vidéo de référence (un personnage en quelques dessins, une roue qui
+tourne, de la fumée ajoutée) pour le refaire avec ses dessins :
+
+    node outil/reference.mjs extraire <nom> "<élément>" --debut 134 --fin 136.5 [--cadre x,y,largeur,hauteur] [--genre boucle|rotation|deplacement|effet]
+    node outil/reference.mjs regler <nom> <extrait> [--poses 01,03] [--cadence 4] [--sens allerRetour|rond] [--note "…"]
+    node outil/reference.mjs extraits <nom> [extrait]
+
+- `extraire` rend une ligne (le nombre de poses, la cadence, la durée) et le dossier de l'extrait, sur le PC, à côté
+  de la vidéo : `clip.mkv`, `poses/01.png…`, `extrait.json`. La vidéo doit être sur le PC ; 20 secondes au plus.
+- `rotation` et `deplacement` ne gardent qu'un dessin. `--remplacer` refait un extrait du même nom ;
+  `extraire <nom> --retirer <extrait>` le retire.
+- `extraits <nom> <extrait>` rend les demandes prêtes pour Studio Image, Studio Motion et la rotoscopie : les donner
+  telles quelles à Aurelien, c'est lui qui les colle dans ses outils. La rotoscopie ne sert que s'il veut détourer le modèle.
+- Le cadre et le passage se choisissent mieux à l'œil : dans la page, la fiche de la vidéo mène à « Extraits animés ».
+- Un extrait est un modèle : les images de la vidéo d'origine ne vont jamais dans son film.
 
 ## La planche de référence : les éléments d'une vidéo
 

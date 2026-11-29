@@ -63,6 +63,30 @@ déjà écrit :
 Une plateforme n'autorise pas forcément qu'on télécharge ses vidéos : c'est à toi de décider ce que tu prends. L'usage
 reste privé, on s'inspire, on ne republie rien.
 
+## Les extraits animés : garder ce qui bouge comme modèle
+
+Dans une vidéo de référence, un personnage en trois dessins, une roue qui tourne, de la fumée posée par-dessus : un
+extrait animé garde ce passage comme modèle, pour refaire le mouvement avec tes propres dessins. Dans la page, la fiche
+d'une vidéo mène à **Extraits animés** :
+
+1. **Choisir le passage et le cadrer** : un début, une fin (20 secondes au plus), un cadre dessiné à la souris autour
+   de ce qui bouge, un nom, un genre (boucle de poses, rotation, déplacement, effet ajouté).
+2. **Garder les bonnes poses** : l'outil lit le passage et ne garde que les images où le dessin change ; une pose qui
+   revient n'est comptée qu'une fois. Tu décoches, tu règles la cadence et le sens de la boucle, tu notes.
+3. **La liste des extraits**, avec pour chacun une demande prête à coller dans Studio Image (dessiner ton personnage
+   dans les mêmes poses), Studio Motion (poser tes dessins et les faire bouger) et la rotoscopie (seulement si besoin).
+
+En commande :
+
+    node outil/reference.mjs extraire <nom> "Le meunier et son sac" --debut 134 --fin 136.5 --cadre 730,150,460,780
+    node outil/reference.mjs regler <nom> le-meunier-et-son-sac --poses 01,03 --cadence 4 --sens rond
+    node outil/reference.mjs extraits <nom> [le-meunier-et-son-sac]
+
+Un extrait est un dossier à côté de la vidéo, sur le PC : `extraits/<nom de l'extrait>/` avec `clip.mkv` (le passage
+découpé et recadré), `poses/01.png…` (un dessin par pose trouvée) et `extrait.json` (le genre, les poses gardées, la
+cadence, le sens, le cadre, le moment). Rien ne va dans le dépôt. C'est un modèle : les images de la vidéo d'origine ne
+vont pas dans ton film.
+
 ## La bibliothèque : images, textes, groupes
 
 Dans la page : **Bibliothèque** (chercher, filtrer, choisir des images, les regrouper), **Groupes** (rangés par

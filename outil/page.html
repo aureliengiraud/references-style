@@ -37,7 +37,7 @@
   .cartes span { color: var(--doux); font-size: .85rem; }
 
   .deux { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; margin-top: 12px; }
-  .deux > div { display: grid; gap: 12px; align-content: start; }
+  .deux > div, .deux > form { display: grid; gap: 12px; align-content: start; }
   video { width: 100%; max-height: 60vh; background: #000; border-radius: 8px; }
   #transcript { max-height: 70vh; overflow: auto; padding: 0 12px; border: 1px solid var(--bord); border-radius: 8px; }
   #transcript p { margin: 12px 0; }
@@ -56,7 +56,7 @@
   nav { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-weight: 600; }
   nav a[aria-current] { color: inherit; text-decoration: none; border-bottom: 2px solid var(--accent); }
   select { font: inherit; padding: 8px 10px; border: 1px solid var(--bord); border-radius: 8px; background: Canvas; color: inherit; width: 100%; }
-  input[type=checkbox] { width: auto; }
+  input[type=checkbox], input[type=radio] { width: auto; }
   fieldset { border: 1px solid var(--bord); border-radius: 8px; margin: 0; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
   legend { font-size: .9rem; color: var(--doux); padding: 0 4px; }
   label.ligne { display: flex; align-items: center; gap: 8px; color: inherit; cursor: pointer; }
@@ -92,6 +92,42 @@
   dialog::backdrop { background: rgb(0 0 0 / .45); }
   dialog h2 { margin: 0; }
   dialog .plans small { color: var(--doux); }
+  /* Les extraits animés */
+  a.bouton { display: inline-block; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; }
+  .scene { position: relative; background: #000; border-radius: 8px; overflow: hidden; }
+  .scene video { display: block; width: 100%; max-height: none; border-radius: 0; }
+  #cadre-zone { position: absolute; inset: 0; cursor: crosshair; touch-action: none; user-select: none; }
+  #cadre { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px rgb(0 0 0 / .45); }
+  #cadre span { position: absolute; left: -2px; bottom: 100%; padding: 0 8px; background: var(--accent); color: #fff; font-size: .8rem; white-space: nowrap; }
+  #cadre i { position: absolute; width: 16px; height: 16px; margin: -9px; border: 2px solid var(--accent); border-radius: 50%; background: #fff; }
+  #cadre i[data-coin=hg] { left: 0; top: 0; cursor: nwse-resize; }
+  #cadre i[data-coin=hd] { left: 100%; top: 0; cursor: nesw-resize; }
+  #cadre i[data-coin=bg] { left: 0; top: 100%; cursor: nesw-resize; }
+  #cadre i[data-coin=bd] { left: 100%; top: 100%; cursor: nwse-resize; }
+  #extrait-genres { display: grid; gap: 8px; }
+  #extrait-genres label { align-items: start; }
+  #extrait-genres input { margin-top: 5px; }
+  #position { padding: 0; border: 0; }
+  #extrait-genres small, #poses small { display: block; color: var(--doux); }
+  #decouper-extrait, #fiche-extrait, #apercu, #passer, #dossier-extrait { padding: 16px; border: 1px solid var(--bord); border-radius: 12px; }
+  #decouper-extrait h3, #fiche-extrait h3, #apercu h3, #passer h3, #dossier-extrait h3 { margin: 0; }
+  #decouper-extrait .rangee label, #fiche-extrait .rangee label { flex: 1 1 120px; }
+  #poses img, #apercu-pile img, #extrait-clip { aspect-ratio: auto; object-fit: contain; max-height: 240px; background: var(--fond2); }
+  #apercu-pile img, #extrait-clip { display: block; max-width: 100%; border-radius: 8px; }
+  #sens { margin-top: 8px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+  dt { color: var(--doux); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  #liste-extraits { list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+  #liste-extraits li { display: grid; gap: 6px; align-content: start; padding: 12px; border: 2px solid var(--bord); border-radius: 12px; }
+  #liste-extraits li[aria-current] { border-color: var(--accent); }
+  #liste-extraits img { width: 100%; height: 160px; object-fit: contain; background: var(--fond2); border-radius: 8px; }
+  #liste-extraits h3, #liste-extraits p { margin: 0; }
+  #passer, #dossier-extrait { margin-top: 20px; display: grid; gap: 12px; }
+  #passer h4 { margin: 0; }
+  #passer pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 12px; border-radius: 8px; background: var(--fond2); font: .85rem/1.5 ui-monospace, Consolas, monospace; user-select: all; }
+  #passer article { display: grid; gap: 6px; justify-items: start; }
+  #passer article pre { justify-self: stretch; }
   @media (max-width: 800px) { #ajout, #collection, .deux, .filtres { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -129,7 +165,7 @@
       <label>Titre de la fiche <input id="nouveau-titre" required maxlength="200"></label>
       <button>Renommer</button>
     </form>
-    <p><a id="vers-images">Décrire et regrouper ses images</a></p>
+    <p><a id="vers-images">Décrire et regrouper ses images</a> · <a id="vers-extraits">Extraits animés</a></p>
     <div class="deux">
       <div>
         <video controls preload="metadata"></video>
@@ -168,6 +204,115 @@
       <span id="message-pinterest" role="status"></span>
     </form>
     <ul id="photos" class="cartes"></ul>
+  </section>
+
+  <section id="extraits" hidden>
+    <a id="extraits-retour">La fiche de la vidéo</a>
+    <h2>Extraits animés</h2>
+    <p id="extraits-meta" class="doux"></p>
+    <div class="rangee">
+      <a id="nouvel-extrait" class="bouton">Nouvel extrait animé</a>
+      <button id="dossier-extraits">Ouvrir le dossier des extraits</button>
+      <span id="message-extraits" role="status"></span>
+    </div>
+    <p id="extraits-sans-video" hidden>La vidéo n'est pas sur ce PC : fais-la venir pour en garder des extraits.</p>
+    <p id="aucun-extrait" hidden>Aucun extrait pour cette vidéo.</p>
+    <ul id="liste-extraits"></ul>
+    <section id="passer" aria-labelledby="passer-titre" hidden>
+      <h3 id="passer-titre"></h3>
+      <p class="doux">L'outil écrit chaque demande à partir de la fiche de l'extrait. Tu la copies, puis tu la colles dans l'outil.</p>
+      <article><h4>1 · Studio Image</h4><p class="doux">Pour dessiner ton personnage dans les mêmes poses.</p><pre id="demande-image"></pre><button data-demande="image">Copier la demande pour Studio Image</button></article>
+      <article><h4>2 · Studio Motion</h4><p class="doux">Pour poser tes dessins sur ton fond et les faire bouger.</p><pre id="demande-motion"></pre><button data-demande="motion">Copier la demande pour Studio Motion</button></article>
+      <article><h4>Rotoscopie · seulement si besoin</h4><p class="doux">Pour détourer la silhouette du modèle et t'en servir de guide.</p><pre id="demande-rotoscopie"></pre><button data-demande="rotoscopie">Copier la demande pour la rotoscopie</button></article>
+    </section>
+    <section id="dossier-extrait" aria-labelledby="dossier-extrait-titre">
+      <h3 id="dossier-extrait-titre">Le dossier d'un extrait</h3>
+      <p class="doux">Chaque extrait a son dossier, à côté de la vidéo. C'est ce dossier que tu donnes à tes autres outils : « Copier le chemin » te le met dans le presse-papiers.</p>
+      <dl>
+        <dt>clip.mkv</dt><dd>Le passage découpé et recadré, pour le revoir en boucle.</dd>
+        <dt>poses › 01.png, 02.png, 03.png</dt><dd>Un dessin par pose trouvée, dans l'ordre.</dd>
+        <dt>extrait.json</dt><dd>Le genre, les poses gardées, la cadence, le sens de la boucle, le cadre et le moment dans la vidéo. C'est la petite fiche que lisent tes autres outils.</dd>
+      </dl>
+      <p>Un extrait est un modèle à refaire avec tes propres dessins. Les images de la vidéo d'origine ne vont pas dans ton film.</p>
+    </section>
+  </section>
+
+  <section id="extrait-cadrer" hidden>
+    <a id="cadrer-retour">Les extraits de la vidéo</a>
+    <h2>Nouvel extrait animé</h2>
+    <p id="cadrer-meta" class="doux"></p>
+    <div class="deux">
+      <div>
+        <div class="scene">
+          <video id="extrait-video" preload="auto" playsinline></video>
+          <div id="cadre-zone" role="application" aria-label="Cadre de l'extrait">
+            <div id="cadre" hidden><span>Cadre de l'extrait</span><i data-coin="hg"></i><i data-coin="hd"></i><i data-coin="bg"></i><i data-coin="bd"></i></div>
+          </div>
+        </div>
+        <p class="doux">Dessine le cadre à la souris autour de ce qui bouge. Tire un coin pour l'ajuster.</p>
+        <label>Position dans la vidéo <input id="position" type="range" min="0" max="0" step="any" value="0"></label>
+        <p><span id="image-a"></span> · <strong id="passage" role="status"></strong></p>
+        <div class="rangee">
+          <button id="image-precedente">Image précédente</button> <button id="lire-video">Lire</button> <button id="image-suivante">Image suivante</button>
+          <button id="marquer-debut">Marquer le début ici</button> <button id="marquer-fin">Marquer la fin ici</button> <button id="lire-passage">Lire le passage en boucle</button>
+        </div>
+      </div>
+      <form id="decouper-extrait" aria-labelledby="decouper-titre">
+        <h3 id="decouper-titre">L'extrait</h3>
+        <label>Nom de l'élément <input id="extrait-nom" required maxlength="80" placeholder="un personnage, une roue, de la fumée"></label>
+        <fieldset id="extrait-genres"><legend>Genre d'animation</legend></fieldset>
+        <div class="rangee">
+          <label>Début <input id="extrait-debut" required placeholder="02:14,5"></label>
+          <label>Fin <input id="extrait-fin" required placeholder="02:17,0"></label>
+        </div>
+        <p><span id="cadre-texte"></span> <button type="button" id="toute-image">Prendre toute l'image</button></p>
+        <div><button class="fort">Découper l'extrait</button></div>
+        <p id="message-cadrer" role="status"></p>
+        <p class="doux">Tout se fait sur ton PC. La vidéo d'origine n'est pas modifiée : l'extrait est une copie du passage.</p>
+      </form>
+    </div>
+  </section>
+
+  <section id="extrait-poses" hidden>
+    <a id="poses-retour">Recadrer le passage</a>
+    <h2 id="poses-titre"></h2>
+    <p id="poses-meta" class="doux"></p>
+    <div class="deux">
+      <div>
+        <section aria-labelledby="poses-trouvees">
+          <h3 id="poses-trouvees">Les poses trouvées</h3>
+          <p><strong id="poses-compte" role="status"></strong></p>
+          <p id="poses-aide" class="doux"></p>
+          <ul id="poses" class="plans"></ul>
+        </section>
+        <section id="apercu" aria-labelledby="apercu-titre">
+          <h3 id="apercu-titre">Aperçu en boucle</h3>
+          <video id="extrait-clip" loop muted playsinline controls hidden></video>
+          <div id="reglages-boucle">
+            <div id="apercu-pile"></div>
+            <p id="apercu-courant" role="status"></p>
+            <div class="rangee"><button id="lire-boucle">Lire la boucle</button></div>
+            <div class="rangee"><span>Cadence</span> <button id="ralentir">Ralentir</button> <strong id="cadence-texte" role="status"></strong> <button id="accelerer">Accélérer</button></div>
+            <p id="cadence-mesuree" class="doux"></p>
+            <fieldset id="sens"><legend>Sens de la boucle</legend>
+              <label class="ligne"><input type="radio" name="sens" value="allerRetour"> Aller et retour</label>
+              <label class="ligne"><input type="radio" name="sens" value="rond"> En rond</label>
+            </fieldset>
+            <p id="ordre-texte"></p>
+          </div>
+        </section>
+      </div>
+      <form id="fiche-extrait" aria-labelledby="fiche-extrait-titre">
+        <h3 id="fiche-extrait-titre">La fiche de l'extrait</h3>
+        <label>Nom de l'élément <input id="fiche-nom" required maxlength="80"></label>
+        <label>Genre d'animation <select id="fiche-genre"></select></label>
+        <label>Ta note <textarea id="fiche-note" rows="5"></textarea></label>
+        <dl><dt>Moment</dt><dd id="fiche-moment"></dd><dt>Cadre</dt><dd id="fiche-cadre"></dd><dt>Poses</dt><dd id="fiche-poses"></dd></dl>
+        <div class="rangee"><button class="fort">Enregistrer l'extrait</button> <a id="abandonner">Abandonner</a> <button type="button" id="retirer-extrait">Retirer l'extrait</button></div>
+        <p id="message-poses" role="status"></p>
+        <p class="doux">L'extrait garde le passage découpé, un dessin par pose trouvée et une petite fiche que tes autres outils savent lire.</p>
+      </form>
+    </div>
   </section>
 
   <section id="bibliotheque" hidden>
@@ -365,6 +510,7 @@ function montrer(nouvelle) {
   direPinterest('');
   $('#pourquoi').value = fiche.pourquoi ?? '';
   $('#vers-images').href = `#/bibliotheque?ref=${fiche.nom}`;
+  $('#vers-extraits').href = `#/extraits/${fiche.nom}`;
   video.hidden = $('#capturer').hidden = $('#ouvrir-dossier').hidden = !fiche.video;
   $('#sans-video').hidden = fiche.video;
   if (fiche.video && !video.src.endsWith(`/video/${fiche.nom}`)) video.src = `/video/${fiche.nom}`;
@@ -830,19 +976,269 @@ $('#commons-ajouter').onclick = async () => {
   } catch (e) { compterGrille(e.message); }
 };
 
+// ---- Les extraits animés : un passage cadré, gardé comme modèle (étape 1 : le cadrer ; étape 2 : garder les poses ; puis la liste) ----
+const GENRES = {
+  boucle: ['Boucle de poses', 'Quelques dessins qui se suivent et recommencent : un ouvrier, les pattes d\'un cheval.'],
+  rotation: ['Rotation', 'Un seul dessin qui tourne : une roue, les ailes d\'un moulin.'],
+  deplacement: ['Déplacement', 'Un seul dessin qui glisse : un chariot, un nuage.'],
+  effet: ['Effet ajouté', 'Des dessins posés par-dessus, une seule fois : de la fumée, des gravats.'],
+};
+const UN_DESSIN = ['rotation', 'deplacement'];
+const virgule = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
+/** 134,5 secondes s'écrivent 02:14,5, et se relisent. */
+const temps = (t) => { const d = Math.round(t * 10); return `${String(Math.floor(d / 600)).padStart(2, '0')}:${String(Math.floor(d % 600 / 10)).padStart(2, '0')},${d % 10}`; };
+const lireTemps = (texte) => { const [s, m = 0] = texte.trim().replace(',', '.').split(':').reverse().map(Number); return texte.trim() ? m * 60 + s : NaN; };
+const copier = async (texte, fait, sinon) => (await navigator.clipboard.writeText(texte).then(() => true, () => false) ? fait : sinon);
+const direExtraits = (texte) => { $('#message-extraits').textContent = texte; };
+const direCadrer = (texte) => { $('#message-cadrer').textContent = texte; };
+const direPoses = (texte) => { $('#message-poses').textContent = texte; };
+let deVideo; // la vidéo dont on regarde les extraits : { nom, titre, ips, extraits }
+const lireExtraits = async (nom) => (deVideo = { nom, ...await api('GET', `/api/extraits/${encodeURIComponent(nom)}`) });
+
+/** La liste des extraits d'une vidéo, et les demandes de l'un d'eux pour les autres outils. */
+async function voirExtraits(nom, choisi) {
+  const { titre, ips, extraits } = await lireExtraits(nom);
+  $('#extraits-retour').href = `#${nom}`;
+  $('#extraits-meta').textContent = `Vidéo « ${titre} » · ${pluriel(extraits.length, 'extrait')}`;
+  $('#nouvel-extrait').href = `#/extrait/${nom}`;
+  $('#nouvel-extrait').hidden = ips === null;
+  $('#extraits-sans-video').hidden = ips !== null;
+  $('#aucun-extrait').hidden = ips === null || extraits.length > 0;
+  $('#dossier-extraits').hidden = !extraits.length;
+  const passer = (e) => {
+    $('#passer').hidden = !e;
+    if (!e) return;
+    $('#passer-titre').textContent = `Passer « ${e.element} » à tes autres outils`;
+    for (const outil of ['image', 'motion', 'rotoscopie']) $(`#demande-${outil}`).textContent = e.demandes[outil];
+    for (const li of $('#liste-extraits').children) li.toggleAttribute('aria-current', li.dataset.nom === e.nom);
+  };
+  $('#liste-extraits').replaceChildren(...extraits.map((e) => el('li', {},
+    el('img', { src: `/extrait/${nom}/${e.nom}/${(e.poses.find((p) => p.gardee) ?? e.poses[0]).fichier}`, alt: '', loading: 'lazy' }),
+    el('h3', {}, e.element),
+    el('p', { className: 'doux' }, `${GENRES[e.genre][0]} · ${e.detail}`),
+    el('p', { className: 'doux' }, `À ${temps(e.debut).slice(0, 5)} dans la vidéo`),
+    el('div', { className: 'rangee' },
+      el('a', { href: `#/extrait/${nom}/${e.nom}` }, 'Revoir les poses'),
+      el('button', { onclick: () => essayer(direExtraits, async () => { const r = await api('POST', '/api/dossier', { nom, extrait: e.nom }); return `${r.ouvert ? 'Dossier ouvert' : 'Le dossier est ici'} : ${r.dossier}`; }) }, 'Ouvrir le dossier'),
+      el('button', { onclick: () => essayer(direExtraits, () => copier(e.dossier, `Chemin copié : ${e.dossier}`, `Le dossier est ici : ${e.dossier}`)) }, 'Copier le chemin'),
+      el('button', { onclick: () => passer(e) }, 'Voir ses demandes')))));
+  for (const [i, li] of [...$('#liste-extraits').children].entries()) li.dataset.nom = extraits[i].nom;
+  passer(extraits.find((e) => e.nom === choisi) ?? extraits[0]);
+}
+$('#dossier-extraits').onclick = () => essayer(direExtraits, async () => { const r = await api('POST', '/api/dossier', { nom: deVideo.nom, extrait: true }); return `${r.ouvert ? 'Dossier ouvert' : 'Le dossier est ici'} : ${r.dossier}`; });
+for (const b of document.querySelectorAll('[data-demande]')) b.onclick = () => essayer(direExtraits, () => copier($(`#demande-${b.dataset.demande}`).textContent, "Demande copiée : colle-la dans l'outil.", 'Voici la demande, à copier.'));
+
+// Étape 1 : choisir le passage (un début, une fin) et le cadrer à la souris.
+const film = $('#extrait-video'), zone = $('#cadre-zone');
+let passage = { debut: NaN, fin: NaN }, cadre = null, repris = null, enBoucle = false;
+// Une image dure 1/ips seconde. Le fichier arrondit ses instants à la milliseconde : on vise un peu après le début de l'image, jamais pile dessus.
+const imageA = (t) => Math.floor(t * deVideo.ips + 0.01);
+const allerImage = (n) => { film.pause(); film.currentTime = Math.min(Math.max(n / deVideo.ips + 0.001, 0), film.duration || 0); };
+const boucler = (oui) => { enBoucle = oui; $('#lire-passage').textContent = oui ? 'Arrêter la boucle' : 'Lire le passage en boucle'; };
+
+function direPassage() {
+  const { debut, fin } = passage, duree = fin - debut;
+  $('#passage').textContent = !Number.isFinite(debut) || !Number.isFinite(fin) ? 'Marque un début et une fin.' : !(duree > 0) ? 'La fin doit venir après le début.'
+    : duree > 20 ? `Un extrait dure 20 secondes au plus : ce passage en fait ${virgule(duree)}.` : `Passage choisi : ${virgule(duree)} s, soit ${pluriel(Math.round(duree * deVideo.ips), 'image')}`;
+}
+function ecrirePassage() {
+  $('#extrait-debut').value = Number.isFinite(passage.debut) ? temps(passage.debut) : '';
+  $('#extrait-fin').value = Number.isFinite(passage.fin) ? temps(passage.fin) : '';
+  direPassage();
+}
+function dessinerCadre() {
+  const { videoWidth: l, videoHeight: h } = film;
+  $('#cadre').hidden = !cadre;
+  if (cadre) Object.assign($('#cadre').style, { left: `${cadre.x / l * 100}%`, top: `${cadre.y / h * 100}%`, width: `${cadre.l / l * 100}%`, height: `${cadre.h / h * 100}%` });
+  $('#cadre-texte').textContent = cadre ? `Cadre : ${cadre.l} × ${cadre.h} px, dans une image de ${l} × ${h}.` : `Cadre : toute l'image (${l} × ${h}).`;
+}
+function suivreFilm() {
+  $('#position').value = film.currentTime;
+  $('#image-a').textContent = `Image de la vidéo à ${temps(film.currentTime)}`;
+  if (enBoucle && !(film.currentTime < passage.fin)) film.currentTime = passage.debut;
+}
+film.onloadedmetadata = () => {
+  // La scène prend la forme de la vidéo, 70 % de la hauteur de la fenêtre au plus : le cadre se dessine alors pile sur l'image.
+  film.parentElement.style.maxWidth = `calc(70vh * ${film.videoWidth / film.videoHeight})`;
+  $('#position').max = film.duration;
+  dessinerCadre();
+  if (Number.isFinite(passage.debut)) film.currentTime = passage.debut + 0.001;
+  suivreFilm();
+};
+film.ontimeupdate = film.onseeked = suivreFilm;
+film.onplay = film.onpause = () => { $('#lire-video').textContent = film.paused ? 'Lire' : 'Mettre en pause'; if (film.paused) boucler(false); };
+$('#position').oninput = () => { film.currentTime = $('#position').value; };
+$('#image-precedente').onclick = () => allerImage(imageA(film.currentTime) - 1);
+$('#image-suivante').onclick = () => allerImage(imageA(film.currentTime) + 1);
+$('#lire-video').onclick = () => (film.paused ? film.play() : film.pause());
+// Le début part un peu avant l'image montrée, la fin s'arrête un peu après : le passage contient les deux images, ni plus ni moins.
+$('#marquer-debut').onclick = () => { passage.debut = Math.max((imageA(film.currentTime) - 0.4) / deVideo.ips, 0); ecrirePassage(); };
+$('#marquer-fin').onclick = () => { passage.fin = (imageA(film.currentTime) + 0.6) / deVideo.ips; ecrirePassage(); };
+$('#extrait-debut').onchange = () => { passage.debut = lireTemps($('#extrait-debut').value); direPassage(); };
+$('#extrait-fin').onchange = () => { passage.fin = lireTemps($('#extrait-fin').value); direPassage(); };
+$('#lire-passage').onclick = () => {
+  if (enBoucle) return void film.pause();
+  if (!(passage.fin > passage.debut)) return void direPassage();
+  film.currentTime = passage.debut;
+  film.play();
+  boucler(true);
+};
+$('#toute-image').onclick = () => { cadre = null; dessinerCadre(); };
+zone.onpointerdown = (e) => {
+  if (!film.videoWidth) return;
+  const r = zone.getBoundingClientRect(), avant = cadre, borne = (v, max) => Math.min(Math.max(Math.round(v), 0), max);
+  const point = (ev) => ({ x: borne((ev.clientX - r.left) * film.videoWidth / r.width, film.videoWidth), y: borne((ev.clientY - r.top) * film.videoHeight / r.height, film.videoHeight) });
+  // Un coin tiré garde le coin d'en face ; ailleurs, un nouveau cadre part du point cliqué.
+  const coin = e.target.dataset.coin;
+  const ancre = coin && cadre ? { x: cadre.x + (coin[1] === 'g' ? cadre.l : 0), y: cadre.y + (coin[0] === 'h' ? cadre.h : 0) } : point(e);
+  zone.setPointerCapture(e.pointerId);
+  zone.onpointermove = (ev) => {
+    const p = point(ev), l = Math.abs(p.x - ancre.x), h = Math.abs(p.y - ancre.y);
+    cadre = { x: Math.min(p.x, ancre.x), y: Math.min(p.y, ancre.y), l: l - l % 2, h: h - h % 2 }; // largeur et hauteur paires, comme les garde l'outil
+    dessinerCadre();
+  };
+  zone.onpointerup = zone.onpointercancel = () => {
+    zone.onpointermove = null;
+    if (cadre && (cadre.l < 16 || cadre.h < 16)) cadre = avant; // un clic sans tirer ne change rien
+    dessinerCadre();
+  };
+};
+$('#extrait-genres').append(...Object.entries(GENRES).map(([value, [nom, aide]]) => el('label', { className: 'ligne' }, el('input', { type: 'radio', name: 'genre', value }), el('span', {}, nom, el('small', {}, aide)))));
+const genreChoisi = () => document.querySelector('#extrait-genres :checked').value;
+
+async function voirCadrer(nom, requete) {
+  const { titre, ips, extraits } = await lireExtraits(nom);
+  if (ips === null) return void (location.hash = `/extraits/${nom}`); // pas de vidéo sur ce PC : rien à cadrer
+  // « Recadrer le passage » : l'étape 1 revient remplie, et découper remplacera l'extrait.
+  repris = extraits.find((e) => e.nom === new URLSearchParams(requete).get('reprendre')) ?? null;
+  $('#cadrer-retour').href = `#/extraits/${nom}`;
+  $('#cadrer-meta').textContent = `Vidéo « ${titre} » · Étape 1 sur 2 : choisir le passage et le cadrer`;
+  $('#extrait-nom').value = repris?.element ?? '';
+  document.querySelector(`#extrait-genres [value=${repris?.genre ?? 'boucle'}]`).checked = true;
+  passage = { debut: repris?.debut ?? NaN, fin: repris?.fin ?? NaN };
+  cadre = repris?.cadre ?? null;
+  ecrirePassage();
+  direCadrer('');
+  if (film.getAttribute('src') !== `/video/${nom}`) film.src = `/video/${nom}`;
+  else film.onloadedmetadata();
+}
+$('#decouper-extrait').onsubmit = (evenement) => {
+  evenement.preventDefault();
+  const bouton = $('#decouper-extrait button.fort'), { nom } = deVideo;
+  if (!(passage.fin > passage.debut)) return void direCadrer('Marque un début et une fin, la fin après le début.');
+  bouton.disabled = true;
+  direCadrer('Je découpe le passage et je cherche les poses…');
+  return essayer(direCadrer, async () => {
+    const e = await api('POST', `/api/extraits/${nom}`, { element: $('#extrait-nom').value, genre: genreChoisi(), ...passage, cadre: cadre ?? undefined, remplacer: !!repris });
+    location.hash = `/extrait/${nom}/${e.nom}`;
+  }).finally(() => { bouton.disabled = false; });
+};
+
+// Étape 2 : garder les bonnes poses, régler la boucle, écrire la fiche.
+let extrait, rang = 0, minuterie = null;
+const ordreDesPoses = () => { const g = extrait.poses.flatMap((p, i) => (p.gardee ? [i + 1] : [])); return extrait.sens === 'allerRetour' ? [...g, ...g.slice(1, -1).reverse()] : g; };
+function montrerPose() {
+  const ordre = ordreDesPoses();
+  rang = ordre.length ? rang % ordre.length : 0;
+  for (const [i, image] of [...$('#apercu-pile').children].entries()) image.hidden = i !== ordre[rang] - 1;
+  $('#apercu-courant').textContent = ordre.length ? `Pose ${ordre[rang]} à l'écran` : 'Aucune pose gardée.';
+}
+function lireBoucle(oui) {
+  clearInterval(minuterie);
+  minuterie = oui ? setInterval(() => { rang++; montrerPose(); }, 1000 / extrait.cadence) : null;
+  $('#lire-boucle').textContent = oui ? 'Mettre en pause' : 'Lire la boucle';
+}
+function direReglages() {
+  const n = extrait.poses.filter((p) => p.gardee).length, ordre = ordreDesPoses();
+  $('#poses-compte').textContent = $('#fiche-poses').textContent = `${n} pose${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur ${extrait.poses.length}`;
+  $('#cadence-texte').textContent = `${pluriel(extrait.cadence, 'dessin')} par seconde`;
+  $('#ordre-texte').textContent = ordre.length ? `Ordre des poses : ${ordre.join(', ')}, puis on recommence.` : '';
+  montrerPose();
+}
+/** Une rotation ou un déplacement n'a qu'un dessin : l'aperçu est le passage lui-même, sans réglage de boucle. */
+function direGenre() {
+  const seul = !extrait.cadence || UN_DESSIN.includes($('#fiche-genre').value), duree = extrait.fin - extrait.debut;
+  $('#reglages-boucle').hidden = seul;
+  $('#extrait-clip').hidden = !seul;
+  if (seul) { lireBoucle(false); $('#extrait-clip').src = `/extrait/${deVideo.nom}/${extrait.nom}/clip.mkv`; $('#extrait-clip').play().catch(() => {}); } else $('#extrait-clip').removeAttribute('src');
+  $('#poses-aide').textContent = seul ? "Une rotation ou un déplacement n'a qu'un dessin : le premier du passage."
+    : `L'outil a lu les ${Math.round(duree * extrait.images_par_seconde)} images et n'a gardé que celles où le dessin change. Décoche celles que tu ne veux pas.`;
+}
+async function voirPoses(nom, cle) {
+  const { titre, extraits } = await lireExtraits(nom);
+  extrait = extraits.find((e) => e.nom === cle);
+  if (!extrait) return void (location.hash = `/extraits/${nom}`);
+  const duree = extrait.fin - extrait.debut, mesuree = Math.max(1, Math.round(extrait.suite.length / duree));
+  rang = 0;
+  $('#poses-retour').href = `#/extrait/${nom}?reprendre=${cle}`;
+  $('#abandonner').href = `#/extraits/${nom}`;
+  $('#poses-titre').textContent = extrait.element;
+  $('#poses-meta').textContent = `Vidéo « ${titre} » · Étape 2 sur 2 : garder les bonnes poses · Extrait de ${virgule(duree)} s, ${pluriel(Math.round(duree * extrait.images_par_seconde), 'image')}`;
+  $('#poses').replaceChildren(...extrait.poses.map((p, i) => {
+    const coche = el('input', { type: 'checkbox', checked: p.gardee, onchange: () => { p.gardee = coche.checked; direReglages(); } });
+    return el('li', {}, el('img', { src: `/extrait/${nom}/${cle}/${p.fichier}`, alt: '' }),
+      el('label', {}, coche, el('span', {}, `Pose ${i + 1}`, el('small', {}, `Tenue ${pluriel(p.tenue, 'image')}`), ...(extrait.poses.length > 1 && p.tenue <= 1 ? [el('small', {}, 'Très courte : sans doute une image de passage.')] : []))));
+  }));
+  $('#apercu-pile').replaceChildren(...extrait.poses.map((p, i) => el('img', { src: `/extrait/${nom}/${cle}/${p.fichier}`, alt: i ? '' : 'Aperçu de la boucle', hidden: true })));
+  $('#cadence-mesuree').textContent = `Mesuré dans la vidéo : un nouveau dessin toutes les ${pluriel(Math.round(extrait.images_par_seconde / mesuree), 'image')}, soit ${mesuree} par seconde.`;
+  document.querySelector(`#sens [value=${extrait.sens}]`).checked = true;
+  $('#fiche-nom').value = extrait.element;
+  $('#fiche-genre').value = extrait.genre;
+  $('#fiche-note').value = extrait.note;
+  $('#fiche-moment').textContent = `de ${temps(extrait.debut)} à ${temps(extrait.fin)}`;
+  $('#fiche-cadre').textContent = extrait.cadre ? `${extrait.cadre.l} × ${extrait.cadre.h} px` : "toute l'image";
+  direPoses('');
+  lireBoucle(false);
+  direReglages();
+  direGenre();
+}
+options($('#fiche-genre'), Object.fromEntries(Object.entries(GENRES).map(([cle, [nom]]) => [cle, nom])));
+$('#fiche-genre').onchange = direGenre;
+$('#lire-boucle').onclick = () => lireBoucle(!minuterie);
+const cadencer = (pas) => { extrait.cadence = Math.min(Math.max(extrait.cadence + pas, 1), 30); if (minuterie) lireBoucle(true); direReglages(); };
+$('#ralentir').onclick = () => cadencer(-1);
+$('#accelerer').onclick = () => cadencer(1);
+for (const r of document.querySelectorAll('#sens input')) r.onchange = () => { extrait.sens = r.value; direReglages(); };
+$('#fiche-extrait').onsubmit = (evenement) => {
+  evenement.preventDefault();
+  const { nom } = deVideo;
+  essayer(direPoses, async () => {
+    await api('PUT', `/api/extraits/${nom}/${extrait.nom}`, { gardees: extrait.poses.filter((p) => p.gardee).map((p) => p.fichier), cadence: extrait.cadence || undefined, sens: extrait.sens,
+      genre: $('#fiche-genre').value, note: $('#fiche-note').value, element: $('#fiche-nom').value });
+    location.hash = `/extraits/${nom}?e=${extrait.nom}`;
+  });
+};
+$('#retirer-extrait').onclick = () => essayer(direPoses, async () => {
+  $('#extrait-clip').removeAttribute('src'); // le lecteur lâche le clip : sous Windows, un fichier ouvert empêche de retirer son dossier
+  $('#extrait-clip').load();
+  await api('DELETE', `/api/extraits/${deVideo.nom}/${extrait.nom}`);
+  location.hash = `/extraits/${deVideo.nom}`;
+});
+
 async function afficher() {
   const brut = location.hash.slice(1);
   const [chemin, requete = ''] = brut.split('?');
   const vue = !brut ? 'accueil' : chemin === '/bibliotheque' ? 'bibliotheque' : chemin === '/groupes' ? 'groupes' : chemin === '/planches' ? 'planches'
-    : chemin.startsWith('/planche/') ? 'planche' : chemin.startsWith('/image/') ? 'image' : 'detail';
+    : chemin.startsWith('/planche/') ? 'planche' : chemin.startsWith('/image/') ? 'image' : chemin.startsWith('/extraits/') ? 'extraits'
+    : chemin.startsWith('/extrait/') ? (chemin.split('/').length > 3 ? 'extrait-poses' : 'extrait-cadrer') : 'detail';
   if ($('#commons').open) $('#commons').close();
-  for (const v of ['accueil', 'detail', 'bibliotheque', 'groupes', 'planches', 'planche', 'image']) $(`#${v}`).hidden = v !== vue;
-  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === (vue === 'accueil' || vue === 'detail' ? '#' : vue === 'image' ? '#/bibliotheque' : vue === 'planche' ? '#/planches' : `#/${vue}`));
+  for (const v of ['accueil', 'detail', 'bibliotheque', 'groupes', 'planches', 'planche', 'image', 'extraits', 'extrait-cadrer', 'extrait-poses']) $(`#${v}`).hidden = v !== vue;
+  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === (vue === 'accueil' || vue === 'detail' || vue.startsWith('extrait') ? '#' : vue === 'image' ? '#/bibliotheque' : vue === 'planche' ? '#/planches' : `#/${vue}`));
   dire('');
   direBib('');
   direPhotos('');
   direPlanche('');
   if (vue !== 'detail') video.pause();
+  direExtraits('');
+  // Hors de leur écran, les lecteurs des extraits lâchent leurs fichiers : sous Windows, un fichier ouvert empêche de renommer ou de retirer son dossier.
+  if (vue !== 'extrait-cadrer' && film.hasAttribute('src')) { film.removeAttribute('src'); film.load(); }
+  if (vue !== 'extrait-poses') { clearInterval(minuterie); minuterie = null; if ($('#extrait-clip').hasAttribute('src')) { $('#extrait-clip').removeAttribute('src'); $('#extrait-clip').load(); } }
+  if (vue.startsWith('extrait')) {
+    const [nom, cle] = chemin.split('/').slice(2).map(decodeURIComponent);
+    try {
+      return await (vue === 'extraits' ? voirExtraits(nom, new URLSearchParams(requete).get('e')) : vue === 'extrait-cadrer' ? voirCadrer(nom, requete) : voirPoses(nom, cle));
+    } catch (e) { return void (location.hash = ''); }
+  }
   if (vue === 'accueil') return accueil();
   if (vue === 'bibliotheque') return voirBibliotheque(requete);
   if (vue === 'groupes') return voirGroupes();

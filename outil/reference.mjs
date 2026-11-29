@@ -890,6 +890,201 @@ export function credits(nom, { depot = DEPOT } = {}) {
 /** La recherche Google Images d'un élément : une adresse à ouvrir, rien de plus. C'est lui qui choisit et prend les images. */
 const adresseGoogle = (mots) => `https://www.google.com/search?udm=2&q=${encodeURIComponent(mots)}`;
 
+// Les extraits animés : un passage d'une vidéo, cadré, gardé comme modèle (un ouvrier en trois dessins, une roue qui tourne).
+// Tout reste sur le PC, à côté de la vidéo : extraits/<nom>/{clip.mkv, poses/01.png…, extrait.json}.
+// ponytail: rien ne va dans le dépôt Git ; y copier la fiche (extrait.json) le jour où un extrait doit survivre au PC.
+export const GENRES = ['boucle', 'rotation', 'deplacement', 'effet'];
+const UN_DESSIN = ['rotation', 'deplacement']; // un seul dessin qui tourne ou qui glisse : pas de poses à chercher
+const SENS = ['allerRetour', 'rond'];
+const MAX_EXTRAIT = 20, MAX_POSES = 24, GRILLE = 32;
+
+const virgule = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
+const enListe = (mots) => (mots.length > 1 ? `${mots.slice(0, -1).join(', ')} et ${mots.at(-1)}` : mots[0] ?? '');
+
+/** Le dossier d'un extrait sur le PC ; un nom inconnu ou tordu est refusé. */
+function dossierExtrait(nom, extrait, { depot, videos }) {
+  dossier(depot, nom);
+  extrait = String(extrait);
+  const dir = join(videos, nom, 'extraits', extrait);
+  if (slug(extrait) !== extrait || !existsSync(join(dir, 'extrait.json'))) throw new Souci(`Extrait inconnu : ${extrait}`, "Les extraits d'une vidéo sont listés par la commande « extraits ».", 404);
+  return dir;
+}
+
+/** L'ordre dans lequel défilent les poses gardées : en rond (1, 2, 3), ou en aller et retour (1, 2, 3, 2). */
+function ordreDe(poses, sens) {
+  const gardees = poses.flatMap((p, i) => (p.gardee ? [i + 1] : []));
+  return sens === 'allerRetour' ? [...gardees, ...gardees.slice(1, -1).reverse()] : gardees;
+}
+
+/** Les demandes prêtes à coller dans les autres outils (image, motion, rotoscopie), écrites depuis la fiche : un gabarit, pas une IA. */
+function demandes(e, dir) {
+  const gardees = e.poses.flatMap((p) => (p.gardee ? [p.fichier.slice(0, 2)] : []));
+  const n = gardees.length, duree = e.fin - e.debut, secondes = `${virgule(duree)} seconde${duree >= 2 ? 's' : ''}`;
+  const dessins = `${n} dessin${n > 1 ? 's' : ''}`, cadence = `${e.cadence} dessin${e.cadence > 1 ? 's' : ''} par seconde`;
+  const seul = !e.cadence || UN_DESSIN.includes(e.genre);
+  const image = seul
+    ? `Dessine ma version de « ${e.element} » en une seule image, sur fond uni. Suis le modèle 01. Garde mon style, pas celui du modèle.`
+    : `Dessine ma version de « ${e.element} » en ${n} image${n > 1 ? 's' : ''}, une par pose, sur fond uni. Même taille et même cadrage dans chaque image. `
+      + `Suis les poses des modèles ${enListe(gardees)}. Garde mon style, pas celui des modèles.`;
+  const motion = seul
+    ? `Pose mon dessin de « ${e.element} » sur mon fond et fais-le ${e.genre === 'rotation' ? 'tourner' : 'glisser'} comme dans le modèle clip.mkv (${secondes}).`
+    : e.genre === 'effet'
+      ? `Pose mes ${dessins} de « ${e.element} » par-dessus mon image, dans l'ordre, ${cadence}, une seule fois.`
+      : `Pose mes ${dessins} de « ${e.element} » au même endroit sur mon fond. Fais-les défiler ${e.sens === 'allerRetour' ? 'en aller et retour' : 'en rond'} `
+        + `(ordre ${e.ordre.join(', ')}), ${cadence}, pendant ${secondes}, puis recommence.`;
+  const rotoscopie = `Détoure « ${e.element} » dans clip.mkv et rends une image par pose, sur fond transparent.`;
+  const pied = `\nDossier du modèle : ${dir}`;
+  return { image: image + pied, motion: motion + pied, rotoscopie: rotoscopie + pied };
+}
+
+/** Un extrait tel qu'on le lit : sa fiche, son dossier, son résumé en une ligne et ses demandes. */
+function lireExtrait(dir) {
+  const e = lireJson(join(dir, 'extrait.json'));
+  const n = e.poses.filter((p) => p.gardee).length, duree = `${virgule(e.fin - e.debut)} s`;
+  const detail = !e.cadence || UN_DESSIN.includes(e.genre) ? `1 dessin · ${duree}`
+    : `${n} pose${n > 1 ? 's' : ''} · ${e.cadence} dessin${e.cadence > 1 ? 's' : ''} par seconde · ${duree}`;
+  return { nom: basename(dir), ...e, dossier: dir, detail, demandes: demandes(e, dir) };
+}
+
+const IPS = /, (\d+(?:\.\d+)?) fps/;
+/** Le nombre d'images par seconde d'une vidéo, lu par ffmpeg ; null si elle n'est pas sur ce PC. */
+async function imagesParSeconde(video, outils = {}) {
+  if (!existsSync(video)) return null;
+  return Number((await lancer(outils.ffmpeg ?? FFMPEG, ['-hide_banner', '-i', video], { quoi: 'ffmpeg' })).sortie.match(IPS)?.[1]) || 25;
+}
+
+/** Les extraits d'une vidéo, dans l'ordre du film. */
+export function extraits(nom, { depot = DEPOT, videos = VIDEOS } = {}) {
+  dossier(depot, nom);
+  const dir = join(videos, nom, 'extraits');
+  return (existsSync(dir) ? readdirSync(dir) : []).filter((d) => slug(d) === d && existsSync(join(dir, d, 'extrait.json')))
+    .map((d) => lireExtrait(join(dir, d))).sort((a, b) => a.debut - b.debut);
+}
+
+/**
+ * Découpe un passage de la vidéo (de « debut » à « fin », en secondes) dans un cadre, et le garde comme modèle :
+ * clip.mkv, un dessin par pose (les images où le dessin change, les mêmes poses reconnues d'un tour à l'autre) et la fiche.
+ * La cadence et le sens de la boucle sont mesurés. Une rotation ou un déplacement ne garde qu'un dessin, le premier.
+ * « seuil » : l'écart (0 à 255) au-delà duquel deux images sont deux poses ; plus bas, plus de poses.
+ */
+export async function extraire(nom, { element, genre = 'boucle', debut, fin, cadre, remplacer = false } = {}, { depot = DEPOT, videos = VIDEOS, outils = {}, seuil = 14 } = {}) {
+  const ref = dossier(depot, nom);
+  element = String(element ?? '').trim().slice(0, 80);
+  if (!element) throw new Souci("Il manque le nom de l'élément.", "Donne un nom court, par exemple « L'ouvrier à la pioche ».");
+  parmi(genre, GENRES, 'Genre inconnu');
+  debut = Number(debut);
+  fin = Number(fin);
+  if (!(debut >= 0) || !(fin > debut)) throw new Souci(`Passage refusé : de ${debut} à ${fin}.`, 'Donne un début et une fin en secondes, la fin après le début.');
+  const duree = fin - debut;
+  if (duree > MAX_EXTRAIT) throw new Souci(`Un extrait dure ${MAX_EXTRAIT} secondes au plus ; celui-ci en ferait ${virgule(duree)}.`, 'Rapproche le début et la fin.');
+  if (!(seuil >= 0 && seuil <= 255)) throw new Souci(`Seuil refusé : ${seuil}`, 'Donne un nombre de 0 à 255 : plus bas, plus de poses.');
+  if (cadre) {
+    // Des nombres entiers, rien d'autre : ils entrent dans un filtre de ffmpeg. Largeur et hauteur paires, pour l'encodeur.
+    cadre = { x: Number(cadre.x), y: Number(cadre.y), l: Number(cadre.l) - (Number(cadre.l) % 2), h: Number(cadre.h) - (Number(cadre.h) % 2) };
+    if (!Object.values(cadre).every(Number.isInteger) || cadre.x < 0 || cadre.y < 0 || cadre.l < 16 || cadre.h < 16)
+      throw new Souci('Cadre refusé.', 'Dessine un cadre de 16 pixels de côté au moins, dans l\'image.');
+  }
+  const video = join(videos, nom, 'video.mkv');
+  if (!existsSync(video)) throw new Souci(`La vidéo de ${nom} n'est pas sur ce PC.`, `Fais-la venir : ajouter ${lireJson(join(ref, 'reference.json')).url}`);
+  const cle = slug(element), dir = join(videos, nom, 'extraits', cle);
+  if (existsSync(dir) && !remplacer) throw new Souci(`Un extrait porte déjà ce nom : ${cle}`, 'Donne un autre nom, ou remplace-le.');
+
+  // Tout se fabrique dans un dossier provisoire : un échec ne laisse rien, un remplacement ne casse pas l'ancien avant d'avoir le nouveau.
+  const travail = mkdtempSync(join(videos, nom, '.extrait-'));
+  try {
+    mkdirSync(join(travail, 'poses'));
+    const tri = UN_DESSIN.includes(genre) ? "select='eq(n,0)'" : 'mpdecimate'; // ponytail: réglages par défaut de mpdecimate ; les exposer si une vidéo très compressée donne trop de poses
+    const graphe = `[0:v]${cadre ? `crop=${cadre.l}:${cadre.h}:${cadre.x}:${cadre.y},` : ''}split[c][d];[d]${tri},showinfo,split[p][q];[q]scale=${GRILLE}:${GRILLE},format=gray[s]`;
+    const { code, sortie } = await lancer(outils.ffmpeg ?? FFMPEG, ['-hide_banner', '-nostats', '-ss', String(debut), '-t', String(duree), '-i', video, '-filter_complex', graphe,
+      '-map', '[c]', '-an', '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', join(travail, 'clip.mkv'),
+      '-map', '[p]', '-fps_mode', 'vfr', join(travail, 'poses', 'brut-%03d.png'),
+      '-map', '[s]', '-fps_mode', 'vfr', '-f', 'rawvideo', join(travail, 'signes.bin')], { quoi: 'ffmpeg' });
+    // ffmpeg recale sans rien dire un cadre qui dépasse : on le refuse, pour ne pas garder autre chose que ce qui a été dessiné.
+    const [, largeur, hauteur] = sortie.match(/Stream #0:\d+.*Video:.*?(\d{2,5})x(\d{2,5})/) ?? [];
+    if (cadre && largeur && (cadre.x + cadre.l > largeur || cadre.y + cadre.h > hauteur)) throw new Souci(`Le cadre sort de l'image (${largeur} × ${hauteur}).`, 'Redessine-le dans l\'image.');
+    const temps = tempsDesPlans(sortie);
+    if (code !== 0 || !temps.length) throw new Souci(`ffmpeg n'a pas pu découper l'extrait : ${sortie.trim().split('\n').at(-1)}`, 'Vérifie que le passage est bien dans la vidéo et le cadre dans l\'image.');
+
+    // Deux images qui se ressemblent sur une grille de 32 × 32 sont la même pose : un ouvrier qui revient à sa première position n'en fait pas une quatrième.
+    const signes = readFileSync(join(travail, 'signes.bin')), taille = GRILLE * GRILLE;
+    const ecart = (a, b) => a.reduce((max, v, i) => Math.max(max, Math.abs(v - b[i])), 0);
+    const ips = Number(sortie.match(IPS)?.[1]) || 25;
+    let modeles = [], suite = [];
+    temps.slice(0, Math.floor(signes.length / taille)).forEach((t, i) => {
+      const signe = signes.subarray(i * taille, (i + 1) * taille), tenue = ((temps[i + 1] ?? duree) - t) * ips;
+      let k = modeles.findIndex((m) => ecart(m.signe, signe) <= seuil);
+      if (k < 0) k = modeles.push({ signe, brut: i + 1, tenues: [] }) - 1;
+      // La même pose qui continue (une image presque pareille, le grain de la vidéo) n'est pas un nouveau dessin : sa tenue s'allonge.
+      if (suite.at(-1) === k + 1) modeles[k].tenues[modeles[k].tenues.length - 1] += tenue;
+      else { modeles[k].tenues.push(tenue); suite.push(k + 1); }
+    });
+    // ponytail: au-delà de 24 poses (un effet long, un mouvement continu), on en garde 24 réparties et l'ordre mesuré est perdu.
+    if (modeles.length > MAX_POSES) { modeles = repartir(modeles, MAX_POSES); suite = modeles.map((_, k) => k + 1); }
+    // Un aller et retour pris en plein élan (milieu, droite, milieu, gauche) : les poses sont numérotées d'un bout à l'autre du geste,
+    // pour que « 1, 2, 3, 2 » soit bien le mouvement de la vidéo. Le premier bout : une pose entourée deux fois de la même.
+    // ponytail: un geste plus tordu (un huit, deux boucles mêlées) garde l'ordre de première apparition ; son ordre se corrige dans extrait.json.
+    const bout = suite.findIndex((p, i) => i > 0 && suite[i - 1] === suite[i + 1] && p !== suite[i - 1]);
+    if (bout > 0 && new Set(suite.slice(0, bout + 1)).size < modeles.length) {
+      const suivant = suite.findIndex((p, i) => i > bout && (i === suite.length - 1 || suite[i - 1] === suite[i + 1]));
+      const rangs = [...new Set([...suite.slice(bout, suivant + 1), ...suite])];
+      modeles = rangs.map((n) => modeles[n - 1]);
+      suite = suite.map((n) => rangs.indexOf(n) + 1);
+    }
+    const poses = modeles.map((m, k) => {
+      const fichier = `${String(k + 1).padStart(2, '0')}.png`;
+      renameSync(join(travail, 'poses', `brut-${String(m.brut).padStart(3, '0')}.png`), join(travail, 'poses', fichier));
+      return { fichier, tenue: Math.max(1, Math.round(m.tenues.reduce((a, b) => a + b, 0) / m.tenues.length)), gardee: true };
+    });
+    for (const f of readdirSync(join(travail, 'poses'))) if (f.startsWith('brut-')) rmSync(join(travail, 'poses', f));
+    rmSync(join(travail, 'signes.bin'));
+
+    // Aller et retour : la boucle repasse par une pose qu'elle vient de quitter (1, 2, 3, 2).
+    const sens = modeles.length >= 3 && suite.some((p, i) => p === suite[i + 2] && p !== suite[i + 1]) ? 'allerRetour' : 'rond';
+    const cadence = UN_DESSIN.includes(genre) ? 0 : Math.max(1, Math.round(suite.length / duree));
+    ecrireJson(join(travail, 'extrait.json'), { element, genre, debut, fin, cadre: cadre ?? null, images_par_seconde: ips, poses, suite, cadence, sens,
+      ordre: ordreDe(poses, sens), note: '', cree_le: new Date().toLocaleDateString('sv') });
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(join(videos, nom, 'extraits'), { recursive: true });
+    await renommer(travail, dir);
+  } catch (e) {
+    rmSync(travail, { recursive: true, force: true });
+    throw e;
+  }
+  return lireExtrait(dir);
+}
+
+/** Règle un extrait : les poses gardées, la cadence, le sens de la boucle, le genre, la note. L'ordre des poses suit. */
+export function reglerExtrait(nom, extrait, champs = {}, { depot = DEPOT, videos = VIDEOS } = {}) {
+  const dir = dossierExtrait(nom, extrait, { depot, videos }), e = lireJson(join(dir, 'extrait.json'));
+  if (champs.gardees !== undefined) {
+    const gardees = [champs.gardees].flat().map(String);
+    const inconnue = gardees.find((f) => !e.poses.some((p) => p.fichier === f));
+    if (inconnue !== undefined) throw new Souci(`Pose inconnue : ${inconnue}`, 'Choisis parmi les poses de cet extrait.');
+    if (!gardees.length) throw new Souci('Garde au moins une pose.', 'Coche celle que tu veux garder.');
+    for (const p of e.poses) p.gardee = gardees.includes(p.fichier);
+  }
+  if (champs.cadence !== undefined) {
+    if (!Number.isInteger(Number(champs.cadence)) || champs.cadence < 1 || champs.cadence > 30) throw new Souci(`Cadence refusée : ${champs.cadence}`, 'Donne un nombre de dessins par seconde, de 1 à 30.');
+    e.cadence = Number(champs.cadence);
+  }
+  if (champs.sens !== undefined) e.sens = parmi(champs.sens, SENS, 'Sens inconnu')[0] ?? e.sens;
+  if (champs.genre !== undefined) e.genre = parmi(champs.genre, GENRES, 'Genre inconnu')[0] ?? e.genre;
+  if (champs.note !== undefined) e.note = court(champs.note);
+  if (champs.element !== undefined) {
+    // Le dossier garde son premier nom : les chemins déjà donnés aux autres outils tiennent.
+    e.element = String(champs.element).trim().slice(0, 80);
+    if (!e.element) throw new Souci("Il manque le nom de l'élément.", "Donne un nom court, par exemple « L'ouvrier à la pioche ».");
+  }
+  e.ordre = ordreDe(e.poses, e.sens);
+  ecrireJson(join(dir, 'extrait.json'), e);
+  return lireExtrait(dir);
+}
+
+/** Retire un extrait : son dossier part, la vidéo reste. */
+export function retirerExtrait(nom, extrait, { depot = DEPOT, videos = VIDEOS } = {}) {
+  rmSync(dossierExtrait(nom, extrait, { depot, videos }), { recursive: true });
+}
+
 /** Envoie un fichier, en entier ou par morceau (Range) : le lecteur vidéo en a besoin pour se déplacer dans la vidéo. */
 function envoyer(req, res, chemin, type) {
   const taille = statSync(chemin, { throwIfNoEntry: false })?.size;
@@ -952,6 +1147,17 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
         const plan = join(videos, b, 'plans', nom);
         return envoyer(req, res, existsSync(plan) ? plan : join(ref, 'images', nom), 'image/jpeg');
       }
+      // Les fichiers d'un extrait : son clip et ses poses, rien d'autre.
+      if (a === 'extrait' && action) {
+        const dir = dossierExtrait(b, nom, ou);
+        if (action === 'clip.mkv') return envoyer(req, res, join(dir, 'clip.mkv'), 'video/webm');
+        if (!/^\d\d\.png$/.test(action)) throw new Souci(`Fichier inconnu : ${action}`, '', 404);
+        return envoyer(req, res, join(dir, 'poses', action), 'image/png');
+      }
+      if (a === 'api' && b === 'extraits' && nom && !action) {
+        const ref = dossier(depot, nom);
+        return json({ titre: lireJson(join(ref, 'reference.json')).titre ?? nom, ips: await imagesParSeconde(join(videos, nom, 'video.mkv'), outils), extraits: extraits(nom, ou) });
+      }
       if (a === 'api' && b === 'etat' && !nom) return json(await etat(ou));
       if (a === 'api' && b === 'bibliotheque' && !nom) return json(bibliotheque(Object.fromEntries(adresse.searchParams), ou));
       if (groupe && !nom) return json(groupes(depot));
@@ -963,6 +1169,11 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
       if (api && action === 'commons') return json(await chercherCommons(nom, adresse.searchParams.get('element') ?? '', { ...ou, mots: adresse.searchParams.get('mots') ?? undefined }));
       if (api && action === 'credits') return json(credits(nom, ou));
       if (api && !action) return json(fiche(nom));
+    } else if (a === 'api' && b === 'extraits' && nom) {
+      // Un extrait animé : le découper (POST), le régler (PUT), le retirer (DELETE). Seuls des noms et des nombres viennent du navigateur.
+      if (req.method === 'POST' && !action) return json(await extraire(nom, await corps(req), ou));
+      if (req.method === 'PUT' && action) return json(reglerExtrait(nom, action, await corps(req), ou));
+      if (req.method === 'DELETE' && action) return json(retirerExtrait(nom, action, ou) ?? {});
     } else if (a === 'api' && b === 'planches' && req.method === 'POST' && !nom) {
       const { titre, elements } = await corps(req);
       return json(planche(titre, Array.isArray(elements) ? elements : [], ou));
@@ -1046,8 +1257,10 @@ export function serveur({ depot = DEPOT, videos = VIDEOS, outils = {}, ouvrir = 
     } else if (a === 'api' && b === 'dossier' && req.method === 'POST' && !nom) {
       // Le dossier s'ouvre sur le PC. Son chemin se déduit d'un nom de référence vérifié, ou c'est le dossier à trier : aucun chemin ne vient du navigateur.
       // « depot » : le dossier de la référence dans le dépôt (sa fiche, ses textes, ses images légères), ou celui de toutes les références.
-      const { nom: voulu, depot: fiches } = await corps(req);
-      const dir = fiches ? (voulu == null ? join(depot, 'references') : dossier(depot, voulu)) : join(videos, voulu == null ? '_a-trier' : basename(dossier(depot, voulu)));
+      // « extrait » : le dossier d'un extrait animé de la référence, ou (true) celui de tous ses extraits.
+      const { nom: voulu, depot: fiches, extrait } = await corps(req);
+      const dir = extrait === true ? join(videos, basename(dossier(depot, voulu)), 'extraits') : extrait !== undefined ? dossierExtrait(voulu, extrait, ou)
+        : fiches ? (voulu == null ? join(depot, 'references') : dossier(depot, voulu)) : join(videos, voulu == null ? '_a-trier' : basename(dossier(depot, voulu)));
       if (!fiches && voulu == null) mkdirSync(dir, { recursive: true });
       else if (!existsSync(dir)) throw new Souci(`Ce dossier n'est pas sur ce PC : ${dir}`, '', 404);
       return json({ dossier: dir, ouvert: !!ouvrir(dir) });
@@ -1129,6 +1342,14 @@ const MODE_D_EMPLOI = `Références de style : un lien YouTube ou Instagram devi
       refait les images ; un seuil plus bas donne plus d'images, plus haut en donne moins
   node outil/reference.mjs transcrire <nom>
       refait le transcript (sous-titres de la vidéo, sinon Whisper)
+  node outil/reference.mjs extraire <nom> "<élément>" --debut 134 --fin 136.5 [--cadre x,y,largeur,hauteur] [--genre boucle|rotation|deplacement|effet] [--seuil 14] [--remplacer]
+      garde un passage animé de la vidéo comme modèle (20 secondes au plus) : clip.mkv, un dessin par pose, la cadence et le sens mesurés
+      rotation, deplacement : un seul dessin ; --seuil (0 à 255) : plus bas donne plus de poses, plus haut en donne moins
+      --retirer <extrait> à la place de l'élément : retire l'extrait
+  node outil/reference.mjs regler <nom> <extrait> [--poses 01,03] [--cadence 4] [--sens allerRetour|rond] [--genre …] [--note "…"]
+      règle un extrait : les poses gardées, le nombre de dessins par seconde, le sens de la boucle
+  node outil/reference.mjs extraits <nom> [extrait]
+      une ligne par extrait ; avec un extrait : les demandes prêtes à coller dans Studio Image, Studio Motion et la rotoscopie
   node outil/reference.mjs importer [fichiers, dossiers ou adresses https://…] --nom "Jamie Jones" [--source pinterest|midjourney|web|fichier] [--auteur "…"]
       range des images dans une collection (un artiste, un thème) ; sans chemin, prend celles du dossier _a-trier
       une adresse d'image est téléchargée et devient le lien d'origine de l'image
@@ -1173,7 +1394,7 @@ async function main() {
     allowPositionals: true,
     options: { nom: texte, pourquoi: texte, seuil: texte, port: texte, source: texte, auteur: texte, sujet: texte, composition: texte, style: texte, art: texte,
       categorie: texte, pour: texte, texte, lien: texte, relu: oui, remplacer: oui, element: texte, prendre: texte, retirer: texte,
-      textes: oui, serie: texte, mots: texte, max: texte, pause: texte },
+      textes: oui, serie: texte, mots: texte, max: texte, pause: texte, debut: texte, fin: texte, cadre: texte, genre: texte, poses: texte, cadence: texte, sens: texte, note: texte },
   });
   const [cible, ...autres] = cibles;
   const dire = (l) => console.log(l);
@@ -1189,6 +1410,28 @@ async function main() {
     dire(`${r.trouvees} vidéo${s(r.trouvees)} trouvée${s(r.trouvees)}, ${r.ajoutees.length} ajoutée${s(r.ajoutees.length)}, ${r.deja} déjà là, `
       + `${r.restent} reste${r.restent > 1 ? 'nt' : ''} à prendre${r.restent ? ' : relance la même commande.' : '.'}`);
     if (r.arret) { dire(`Arrêt : ${r.arret}`); process.exitCode = 1; }
+  } else if (commande === 'extraire') {
+    if (values.retirer !== undefined) {
+      retirerExtrait(cible, values.retirer);
+      dire(`Extrait retiré : ${values.retirer}`);
+    } else {
+      const [x, y, l, h] = liste(values.cadre)?.map(Number) ?? [];
+      const e = await extraire(cible, { element: autres.join(' '), genre: values.genre, debut: values.debut, fin: values.fin, cadre: values.cadre === undefined ? undefined : { x, y, l, h }, remplacer: values.remplacer },
+        { seuil: values.seuil === undefined ? undefined : Number(values.seuil) });
+      dire(`Extrait prêt : ${e.nom} (${e.detail})\n  dossier : ${e.dossier}`);
+    }
+  } else if (commande === 'regler') {
+    // « --poses 1,03 » : les poses gardées, par leur numéro.
+    const e = reglerExtrait(cible, autres[0], { gardees: liste(values.poses)?.map((n) => `${n.replace(/\.png$/, '').padStart(2, '0')}.png`),
+      cadence: values.cadence, sens: values.sens, genre: values.genre, note: values.note });
+    dire(`${e.nom} : ${e.detail}, ordre ${e.ordre.join(', ')}`);
+  } else if (commande === 'extraits') {
+    const tous = extraits(cible);
+    if (autres.length) {
+      const e = tous.find((x) => x.nom === autres[0]);
+      if (!e) throw new Souci(`Extrait inconnu : ${autres[0]}`, "Les extraits d'une vidéo sont listés par la commande « extraits ».");
+      dire(`Studio Image :\n${e.demandes.image}\n\nStudio Motion :\n${e.demandes.motion}\n\nRotoscopie, seulement si besoin :\n${e.demandes.rotoscopie}`);
+    } else dire(tous.map((e) => [e.nom, e.genre, e.detail, e.dossier].join('\t')).join('\n') || 'Aucun extrait.');
   } else if (commande === 'decouper') {
     await decoupe(cible, { seuil: values.seuil === undefined ? undefined : Number(values.seuil), dire });
   } else if (commande === 'transcrire') {

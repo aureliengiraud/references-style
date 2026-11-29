@@ -172,19 +172,19 @@ fn etat_dit_la_meme_chose_que_l_outil_node() {
 }
 
 #[test]
-fn etat_est_decrit_par_schema_et_reste_hors_du_mcp() {
+fn etat_est_decrit_par_schema_et_se_lit_par_le_mcp() {
     let b = Banc::nouveau();
 
     let schema: Value = serde_json::from_str(&b.commande(&["schema", "etat"]).sortie).unwrap();
     assert_eq!(schema["commandes"][0]["nom"], "etat");
     assert_eq!(schema["commandes"][0]["sortie"]["required"], json!(["pret", "lignes"]));
 
-    // Regarder ce qui est installé lance des programmes sur son PC : le MCP ne l'annonce pas et ne le fait pas.
+    // Regarder ce qui est installé ne change rien : c'est une lecture, ouverte par le MCP même sans rôle.
     let appel = |id: u32, outil: &str, arguments: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": outil, "arguments": arguments } });
-    let r = b.mcp(&[appel(1, "chercher", json!({ "mots": "installé" })), appel(2, "appeler", json!({ "appels": [{ "commande": "etat", "arguments": {} }] }))]);
-    assert_eq!(r[0]["result"]["structuredContent"]["commandes"], json!([]));
-    assert_eq!(r[1]["result"]["isError"], true);
-    assert_eq!(r[1]["result"]["structuredContent"]["erreur"]["message"], "« etat » reste un geste de la personne : il ne passe pas par le MCP.");
+    let r = b.mcp_regle(&[("YT_DLP", "/nulle/part/yt-dlp")], &[appel(1, "chercher", json!({ "mots": "installé" })).to_string(), appel(2, "appeler", json!({ "appels": [{ "commande": "etat", "arguments": {} }] })).to_string()]);
+    assert_eq!(r[0]["result"]["structuredContent"]["commandes"][0]["nom"], "etat");
+    assert_eq!(r[1]["result"]["isError"], false, "{}", r[1]);
+    assert_eq!(r[1]["result"]["structuredContent"]["resultats"][0]["reponse"]["pret"], false);
 
     let mode_d_emploi = b.commande(&[]).sortie;
     assert!(mode_d_emploi.contains("\n  reference etat\n      Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer.\n"), "{mode_d_emploi}");

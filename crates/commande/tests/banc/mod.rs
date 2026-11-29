@@ -14,6 +14,8 @@ pub struct Banc {
     pub videos: PathBuf,
     /// Le dossier de la page construite (ce que « npm run build » range dans web/dist).
     pub page: PathBuf,
+    /// Là où vont le journal des appels et les codes des projets (sur le PC, c'est le dossier des vidéos).
+    pub journal: PathBuf,
 }
 
 /// La page de la commande, lancée pour de vrai sur un port libre. Elle s'arrête avec le test.
@@ -106,7 +108,7 @@ impl Banc {
     pub fn vide() -> Banc {
         let racine = std::env::temp_dir().join(format!("reference-banc-{}-{}", std::process::id(), NUMERO.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&racine);
-        let b = Banc { depot: racine.join("depot"), videos: racine.join("videos"), page: racine.join("page") };
+        let b = Banc { depot: racine.join("depot"), videos: racine.join("videos"), page: racine.join("page"), journal: racine.join("journal") };
         fs::create_dir_all(&b.depot).unwrap();
         fs::create_dir_all(&b.videos).unwrap();
         b
@@ -148,6 +150,11 @@ impl Banc {
         serde_json::from_str(&self.lire(chemin)).unwrap()
     }
 
+    /// Le journal des appels : une ligne JSON par appel, dans l'ordre.
+    pub fn appels(&self) -> Vec<serde_json::Value> {
+        fs::read_to_string(self.journal.join("appels.jsonl")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e} : {l}"))).collect()
+    }
+
     /// La commande Rust, sur ce dépôt.
     pub fn commande(&self, args: &[&str]) -> Rendu {
         self.lancer(Command::new(env!("CARGO_BIN_EXE_reference")).args(args))
@@ -186,8 +193,24 @@ impl Banc {
         self.mcp_brut(&lignes)
     }
 
+    /// Le serveur MCP, branché avec ce rôle : c'est la personne qui le choisit, par SUITE_ROLE.
+    pub fn mcp_role(&self, role: &str, messages: &[serde_json::Value]) -> Vec<serde_json::Value> {
+        let lignes: Vec<String> = messages.iter().map(|m| m.to_string()).collect();
+        self.mcp_regle(&[("SUITE_ROLE", role)], &lignes)
+    }
+
     pub fn mcp_brut(&self, lignes: &[String]) -> Vec<serde_json::Value> {
-        let mut serveur = self.avec_les_lieux(Command::new(env!("CARGO_BIN_EXE_reference")).arg("mcp"))
+        self.mcp_regle(&[], lignes)
+    }
+
+    /// Le serveur MCP, avec des réglages de plus dans son environnement.
+    pub fn mcp_regle(&self, reglages: &[(&str, &str)], lignes: &[String]) -> Vec<serde_json::Value> {
+        self.mcp_lance(&[], reglages, lignes)
+    }
+
+    /// Le serveur MCP, lancé avec des options sur sa ligne (« reference mcp --role parallaxe ») et des réglages dans son environnement.
+    pub fn mcp_lance(&self, options: &[&str], reglages: &[(&str, &str)], lignes: &[String]) -> Vec<serde_json::Value> {
+        let mut serveur = self.avec_les_lieux(Command::new(env!("CARGO_BIN_EXE_reference")).arg("mcp").args(options).envs(reglages.iter().copied()))
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let mut entree = serveur.stdin.take().unwrap();
         for ligne in lignes {
@@ -200,6 +223,15 @@ impl Banc {
     }
 
     fn avec_les_lieux<'a>(&self, commande: &'a mut Command) -> &'a mut Command {
+        // Le banc ne se présente que si l'essai le demande : ce que la machine d'essai dit d'elle ne compte pas.
+        for variable in ["SUITE_IA", "SUITE_POUR", "SUITE_ROLE", "SUITE_RAISON"] {
+            if !commande.get_envs().any(|(cle, _)| cle == variable) {
+                commande.env_remove(variable);
+            }
+        }
+        if !commande.get_envs().any(|(cle, _)| cle == "REFERENCES_JOURNAL") {
+            commande.env("REFERENCES_JOURNAL", &self.journal);
+        }
         commande.env("REFERENCES_DEPOT", &self.depot).env("REFERENCES_VIDEOS", &self.videos).env("REFERENCES_PAGE", &self.page)
     }
 

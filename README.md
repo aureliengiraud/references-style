@@ -215,7 +215,52 @@ Les catégories rangent les références sans rien déplacer : la fiche d'une r�
 
 Pour une IA qui écrit un petit programme au lieu d'appeler les commandes une par une (le « code mode ») : `--json` sur chaque commande rend la réponse en JSON, toujours de la même forme, et `schema [commande]` décrit ce que chacune attend et ce qu'elle rend. Les réponses restent courtes : des noms, des nombres, jamais une image.
 
-Pour une appli sans terminal (Claude Desktop, Codex, Studio Vidéo), `reference mcp` est un serveur MCP. Il parle par l'entrée et la sortie du programme, donc il n'ouvre aucune porte réseau. Deux outils seulement : `chercher` (quelles commandes existent, ce qu'elles attendent et rendent) et `appeler` (une ou plusieurs commandes en un seul envoi, arrêt à la première panne). Il lit, il range, et il écrit le texte d'une image tant que ce texte n'est pas relu. Il ne supprime rien, ne change pas une fiche ni les mots d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne retire pas un élément d'une planche, ne règle et ne retire pas un extrait animé (il les lit), ne télécharge rien, n'appelle jamais Internet (ni `commons`, ni `prendre`), ne prend aucun fichier du PC et n'y lance aucun programme : ces gestes restent faits à la main, par la commande ou dans la page.
+Pour une appli sans terminal (Claude Desktop, Codex, Studio Vidéo), `reference mcp` est un serveur MCP. Il parle par l'entrée et la sortie du programme, donc il n'ouvre aucune porte réseau. Deux outils seulement : `chercher` (quelles commandes ton rôle ouvre, ce qu'elles attendent et rendent) et `appeler` (une ou plusieurs commandes en un seul envoi, arrêt à la première panne). Tout se commande par lui comme par la commande : c'est le rôle donné à l'outil en le branchant qui ouvre ou ferme.
+
+### Le « Code mode » : qui appelle, par quel rôle, et le journal
+
+C'est la convention de la suite Studio (version 0.2), la même dans tous les outils. Le code de cet outil est `RS`.
+
+Une IA ou un autre outil se présente en quatre mots, par des options ou par des variables (l'option gagne) :
+
+| Option | Variable | Ce qu'elle dit | Exemple |
+|---|---|---|---|
+| `--ia` | `SUITE_IA` | quelle IA appelle | `claude-code` |
+| `--pour` | `SUITE_POUR` | pour quel outil, par son code | `SM` |
+| `--role` | `SUITE_ROLE` | le rôle demandé | `parallaxe` |
+| `--raison` | `SUITE_RAISON` | pourquoi, en une phrase | `Choisir un style` |
+
+    reference --ia claude-code --pour SM --role parallaxe --raison "Choisir un style" liste
+    reference mcp --role parallaxe --pour SM --raison "Choisir un style"
+
+Les options se donnent avant le nom de la commande. Après aussi, sauf `--pour` dans `decrire`, `grouper` et `chercher`, où il dit déjà l'usage. Avec le MCP, l'IA est le nom que l'appli branchée donne d'elle, si `--ia` ne l'a pas dit.
+
+Chaque commande a une catégorie, et chaque rôle ouvre des catégories :
+
+| Catégorie | Commandes |
+|---|---|
+| `lire` | `liste`, `categories`, `images`, `fiche`, `groupes`, `chercher`, `credits`, `extraits`, `etat` |
+| `proposer` | `decrire`, `grouper`, `planche`, `commons` |
+| `deposer` | `ajouter`, `importer`, `lot`, `synchroniser`, `prendre` |
+| `monter` | `ranger`, `categorie`, `provenance`, `decouper`, `capturer`, `transcrire`, `retirer`, `lier`, `extraire`, `regler` |
+
+| Rôle | Ce qu'il ouvre |
+|---|---|
+| `lecture`, `parallaxe`, `animation`, `carte`, `images` | `lire` |
+| `assistant` | `lire`, `proposer`, `deposer` |
+| `pilote` | tout |
+
+- Sans rôle dit, l'appelant est un `assistant`.
+- Une commande qui lit ou propose passe dans `monter` dès qu'on lui donne de quoi effacer ou réécrire : `fiche --titre`, `fiche --pourquoi`, `fiche --images`, `grouper --texte`, `grouper --remplacer`, `planche --retirer`, `extraits --retirer`, `categorie --retirer`.
+- Dire qu'un texte est relu (`decrire --relu`) reste le geste de la personne : aucun rôle ne l'ouvre.
+- Qui ne dit rien de lui, par la commande, est la personne dans son terminal : rien ne lui est fermé et rien n'est noté. Par le MCP, ce n'est jamais elle.
+- `schema` et `chercher` ne montrent que les commandes que le rôle ouvre.
+
+Chaque appel d'une IA ou d'un autre outil laisse une ligne dans `appels.jsonl`, réussi, refusé ou en panne. Le fichier est dans le dossier des vidéos du PC (`Parallaxes\references`, ou le dossier de `REFERENCES_JOURNAL`) : il ne va jamais dans Git et rien n'en sort. Le numéro (`RS-000124`) se prend sous un verrou (`appels.verrou`), parce qu'avec une commande chaque appel est un programme à part.
+
+    {"id":"RS-000124","quand":"2026-11-29T22:10:04Z","outil":"RS","projet":null,"ia":"claude-code","pour":"SM","role":"parallaxe","raison":"Choisir un style","commande":"liste","categorie":"lire","resultat":"ok","pris":"36 références","nombre":36,"ms":12,"t":1795990204}
+
+Rien de privé n'y entre : ni titre, ni texte, ni nom de dossier, ni chemin. Seulement des comptes et des noms de commandes. Ce que l'appelant dit de lui est mis sur une ligne, 200 caractères au plus. Les gestes faits dans la page ne sont pas notés.
 
 `fiche` dit tout ce qu'il faut pour montrer une référence : ses images gardées, ses photos ajoutées avec leur provenance, les images découpées qui attendent sur le PC, où lire son texte (le texte lui-même ne voyage pas dans la réponse), le tableau Pinterest lié. `--titre` la renomme comme le faisait `renommer` : son dossier prend le nom tiré du titre, dans le dépôt et sur le PC, les groupes et les miniatures qui citent ses images suivent, et le tout premier titre reste noté (`titre_origine`). `--pourquoi` note ce que tu aimes dans ce style. `--images` choisit les images gardées d'une vidéo : elles deviennent exactement celles données (dix au plus), copiées depuis les images découpées du PC ; une image écartée quitte le dépôt et reste sur le PC, une photo ajoutée n'est jamais touchée. Par le MCP, une IA lit la fiche ; elle ne la change pas.
 

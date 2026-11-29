@@ -6,6 +6,7 @@ mod ajout;
 mod api;
 mod bibliotheque;
 mod categories;
+mod codemode;
 mod decoupe;
 mod etat;
 mod extraits;
@@ -17,8 +18,9 @@ mod pinterest;
 mod planches;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
-pub use api::{Commande, TOUTE, appeler, catalogue, commande, verifier_appel};
+pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
 pub use bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, Trouvailles, chercher, decrire, groupes, grouper, retirer};
+pub use codemode::{Appelant, OUTIL, Porte, ROLES, appeler_note, commandes_ouvertes, compte, noter_l_aide, noter_la_panne, verifier_note};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use etat::etat;
 pub use extraits::{Extraction, GENRES, Retouche, extraire, extraits, regler_extrait, retirer_extrait};
@@ -52,6 +54,11 @@ impl Souci {
     pub fn inconnu(message: impl Into<String>, geste: impl Into<String>) -> Souci {
         Souci { statut: 404, ..Souci::new(message, geste) }
     }
+
+    /// La commande est fermée à cet appelant : son rôle ne l'ouvre pas.
+    pub fn ferme(message: impl Into<String>, geste: impl Into<String>) -> Souci {
+        Souci { statut: 403, ..Souci::new(message, geste) }
+    }
 }
 
 impl fmt::Display for Souci {
@@ -69,16 +76,20 @@ pub type Rendu<T> = Result<T, Souci>;
 pub struct Lieux {
     pub depot: PathBuf,
     pub videos: PathBuf,
+    /// Là où vont le journal des appels et les codes des projets : sur le PC seulement, jamais dans Git.
+    pub journal: PathBuf,
 }
 
 impl Lieux {
     /// REFERENCES_DEPOT et REFERENCES_VIDEOS, sinon le dossier courant et Parallaxes\references de l'utilisateur.
+    /// Le journal va dans le dossier des vidéos, sauf si REFERENCES_JOURNAL dit un autre dossier.
     pub fn de_l_environnement() -> Lieux {
         // ponytail: le dépôt par défaut est le dossier courant ; le chercher à partir du programme quand il sera installé sur le PC (C247).
         let depot = env::var_os("REFERENCES_DEPOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
         let videos = env::var_os("REFERENCES_VIDEOS").map(PathBuf::from)
             .unwrap_or_else(|| env::home_dir().unwrap_or_default().join("Parallaxes").join("references"));
-        Lieux { depot, videos }
+        let journal = env::var_os("REFERENCES_JOURNAL").map(PathBuf::from).unwrap_or_else(|| videos.clone());
+        Lieux { depot, videos, journal }
     }
 }
 

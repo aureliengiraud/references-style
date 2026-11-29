@@ -1,0 +1,389 @@
+//! C266 à C268 : le « Code mode » de la suite (convention 0.2 du 29 novembre 2026). Chaque appel d'une IA ou d'un autre outil se
+//! présente (--ia --pour --role --raison, ou SUITE_IA, SUITE_POUR, SUITE_ROLE, SUITE_RAISON), passe par son rôle, et laisse une
+//! ligne dans appels.jsonl. Sans rôle dit, c'est un assistant. Qui ne dit rien de lui par la commande est la personne dans son
+//! terminal : rien ne lui est fermé, rien n'est noté. Le journal reste sur le PC et rien de privé n'y entre : des comptes et des noms de commandes.
+mod banc;
+use banc::Banc;
+use serde_json::{Value, json};
+
+const CHAMPS: [&str; 15] = ["id", "quand", "outil", "projet", "ia", "pour", "role", "raison", "commande", "categorie", "resultat", "pris", "nombre", "ms", "t"];
+
+fn deux_videos() -> Banc {
+    let b = Banc::nouveau();
+    b.fiche("une-balade", r#"{ "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "titre": "Une balade" }"#);
+    b.fiche("un-port", r#"{ "url": "https://www.youtube.com/watch?v=p", "plateforme": "youtube", "titre": "Un port" }"#);
+    b
+}
+
+/// Une ligne du journal sans ce qui change d'un essai à l'autre (l'heure, la durée).
+fn stable(ligne: &Value) -> Value {
+    let mut l = ligne.clone();
+    for cle in ["quand", "ms", "t"] {
+        l.as_object_mut().unwrap().remove(cle);
+    }
+    l
+}
+
+#[test]
+fn un_appel_qui_se_presente_laisse_une_ligne_numerotee_avec_ce_qu_il_dit_de_lui() {
+    let b = deux_videos();
+
+    // Par les variables.
+    let r = b.commande_reglee(&[("SUITE_IA", "claude-code"), ("SUITE_POUR", "SM"), ("SUITE_ROLE", "parallaxe"), ("SUITE_RAISON", "Choisir un style pour les parallaxes")], &["liste"]);
+    assert!(r.reussie, "{}", r.erreur);
+    assert_eq!(r.sortie.lines().count(), 2, "la réponse ne change pas : {}", r.sortie);
+    // Par les options de la ligne, avant le nom de la commande ou après. L'option gagne sur la variable ; une variable vide ne dit rien.
+    // Ce qui manque se note « inconnu » : l'appel passe quand même.
+    assert!(b.commande_reglee(&[("SUITE_IA", "codex"), ("SUITE_RAISON", "  ")], &["--pour", "SV", "categories", "--json", "--ia=claude-code"]).reussie);
+    // Sans rien dire de soi, c'est la personne dans son terminal : son appel n'est pas noté.
+    assert_eq!(b.commande(&["liste"]).sortie.lines().count(), 2);
+
+    let lignes = b.appels();
+    assert_eq!(lignes.len(), 2);
+    let maintenant = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    for l in &lignes {
+        assert_eq!(l.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(), CHAMPS, "les champs de la convention, dans son ordre");
+        let quand = l["quand"].as_str().unwrap();
+        assert_eq!(quand.len(), 20, "{quand}");
+        assert!(quand.bytes().enumerate().all(|(i, c)| match i { 4 | 7 => c == b'-', 10 => c == b'T', 13 | 16 => c == b':', 19 => c == b'Z', _ => c.is_ascii_digit() }), "l'heure UTC, en ISO : {quand}");
+        // « t » dit la même heure, en secondes depuis 1970.
+        let t = l["t"].as_u64().unwrap();
+        assert!(maintenant.abs_diff(t) < 60, "{t}");
+        assert_eq!(&quand[11..19], format!("{:02}:{:02}:{:02}", t % 86_400 / 3_600, t % 3_600 / 60, t % 60));
+        assert!(l["ms"].is_u64());
+    }
+    assert_eq!(stable(&lignes[0]), json!({
+        "id": "RS-000001", "outil": "RS", "projet": null, "ia": "claude-code", "pour": "SM", "role": "parallaxe", "raison": "Choisir un style pour les parallaxes",
+        "commande": "liste", "categorie": "lire", "resultat": "ok", "pris": "2 références", "nombre": 2,
+    }));
+    assert_eq!(stable(&lignes[1]), json!({
+        "id": "RS-000002", "outil": "RS", "projet": null, "ia": "claude-code", "pour": "SV", "role": "inconnu", "raison": "inconnu",
+        "commande": "categories", "categorie": "lire", "resultat": "ok", "pris": "0 catégorie", "nombre": 0,
+    }));
+}
+
+#[test]
+fn les_options_de_l_appelant_ne_se_melangent_pas_avec_celles_de_la_commande() {
+    let b = deux_videos();
+    b.ecrire("references/une-balade/images/000m04s.jpg", "image");
+
+    // decrire, grouper et chercher ont leur propre --pour (l'usage). Après leur nom, c'est le leur ; avant, c'est l'outil pour lequel on appelle.
+    let r = b.commande(&["--ia", "codex", "--role", "assistant", "--pour", "SM", "decrire", "une-balade/000m04s.jpg", "--sujet", "Un pont", "--pour", "parallaxe"]);
+    assert!(r.reussie, "{}", r.erreur);
+    assert_eq!(b.json("references/une-balade/textes.json")["000m04s.jpg"]["pour"], json!(["parallaxe"]));
+    let r = b.commande(&["chercher", "--pour", "parallaxe", "--ia", "codex", "--raison", "Trouver un style"]);
+    assert_eq!(r.sortie, "image\tune-balade/000m04s.jpg\tUn pont\n", "{}", r.erreur);
+    // Ailleurs, les quatre options se donnent aussi après le nom, comme dans les autres outils de la suite.
+    assert!(b.commande(&["liste", "--ia", "codex", "--pour", "SM", "--role", "parallaxe", "--raison", "Choisir un style"]).reussie);
+    // Une option sans sa valeur est dite, et rien n'est lancé.
+    let r = b.commande(&["liste", "--role"]);
+    assert!(!r.reussie);
+    assert_eq!((r.sortie.as_str(), r.erreur.as_str()), ("", "Il manque la valeur de --role.\n"));
+
+    let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["ia"], l["pour"], l["role"], l["raison"], l["commande"]])).collect();
+    assert_eq!(dit, [
+        json!(["codex", "SM", "assistant", "inconnu", "decrire"]),
+        json!(["codex", "inconnu", "inconnu", "Trouver un style", "chercher"]),
+        json!(["codex", "SM", "parallaxe", "Choisir un style", "liste"]),
+    ]);
+}
+
+#[test]
+fn une_panne_et_l_aide_sont_notees_et_rien_de_prive_n_entre_dans_le_journal() {
+    let b = deux_videos();
+    b.ecrire("references/une-balade/images/000m04s.jpg", "image");
+    let pilote = |args: &[&str]| b.commande_reglee(&[("SUITE_IA", "claude-code"), ("SUITE_ROLE", "pilote")], args);
+
+    assert!(pilote(&["decrire", "une-balade/000m04s.jpg", "--sujet", "Un pont dans la brume secrète"]).reussie);
+    let panne = pilote(&["fiche", "inconnue"]);
+    assert!(!panne.reussie);
+    assert!(panne.erreur.starts_with("Référence inconnue : inconnue"), "la panne est dite comme avant : {}", panne.erreur);
+    assert!(pilote(&["schema"]).reussie);
+    assert!(pilote(&["schema", "liste"]).reussie);
+    // Sans commande, ou avec un mot qui n'en est pas une : le mode d'emploi. C'est une visite, elle compte.
+    assert!(pilote(&[]).sortie.starts_with("Références de style"));
+    assert!(pilote(&["grouper", "Brume", "--images", "une-balade/000m04s.jpg"]).reussie);
+    // Écrire les mots d'un groupe, c'est changer ce qui est là : la même commande passe dans « monter ».
+    assert!(pilote(&["grouper", "Brume", "--texte", "La brume du matin"]).reussie);
+
+    let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["id"], l["commande"], l["categorie"], l["resultat"], l["pris"], l["nombre"]])).collect();
+    assert_eq!(dit, [
+        json!(["RS-000001", "decrire", "proposer", "ok", "1 proposition", 1]),
+        json!(["RS-000002", "fiche", "lire", "erreur", "rien", 0]),
+        json!(["RS-000003", "schema", "lire", "ok", "28 commandes", 28]),
+        json!(["RS-000004", "schema", "lire", "ok", "1 commande", 1]),
+        json!(["RS-000005", "aide", "lire", "ok", "1 mode d'emploi", 1]),
+        json!(["RS-000006", "grouper", "proposer", "ok", "1 proposition", 1]),
+        json!(["RS-000007", "grouper", "monter", "ok", "1 changement", 1]),
+    ]);
+    // Ni titre, ni texte, ni nom de dossier, ni chemin : seulement des comptes et des noms de commandes.
+    let journal = std::fs::read_to_string(b.journal.join("appels.jsonl")).unwrap();
+    for prive in ["brume", "Brume", "balade", "inconnue", "000m04s", b.depot.to_str().unwrap(), b.videos.to_str().unwrap()] {
+        assert!(!journal.contains(prive), "« {prive} » est dans le journal : {journal}");
+    }
+}
+
+#[test]
+fn le_journal_va_dans_le_dossier_des_videos_et_le_numero_se_prend_sous_un_verrou() {
+    let b = deux_videos();
+    let commande = || {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_reference"));
+        c.args(["liste", "--ia", "codex"]).env("REFERENCES_DEPOT", &b.depot).env("REFERENCES_VIDEOS", &b.videos).env_remove("REFERENCES_JOURNAL").stdout(std::process::Stdio::null());
+        c
+    };
+    let numeros = || -> Vec<String> {
+        let journal = std::fs::read_to_string(b.videos.join("appels.jsonl")).unwrap();
+        journal.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["id"].as_str().unwrap().to_string()).collect()
+    };
+
+    let lances: Vec<_> = (0..12).map(|_| commande().spawn().unwrap()).collect();
+    for mut lance in lances {
+        assert!(lance.wait().unwrap().success());
+    }
+    assert!(!b.journal.exists(), "sans REFERENCES_JOURNAL, rien ne s'écrit ailleurs");
+    assert_eq!(numeros(), (1..=12).map(|n| format!("RS-{n:06}")).collect::<Vec<_>>(), "douze appels au même instant, douze numéros qui se suivent");
+
+    // Avec une commande, chaque appel est un programme à part : tant qu'un autre tient le verrou, celui-ci attend son numéro.
+    let verrou = std::fs::File::options().write(true).open(b.videos.join("appels.verrou")).unwrap();
+    verrou.lock().unwrap();
+    let mut lance = commande().spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(lance.try_wait().unwrap().is_none(), "l'appel attend le verrou");
+    assert_eq!(numeros().len(), 12);
+    verrou.unlock().unwrap();
+    assert!(lance.wait().unwrap().success());
+    assert_eq!(numeros().last().unwrap(), "RS-000013");
+}
+
+// C267 : les rôles. Chaque commande a sa catégorie, un rôle n'ouvre que les siennes.
+
+fn avec_le_role(b: &Banc, role: &str, args: &[&str]) -> banc::Rendu {
+    b.commande_reglee(&[("SUITE_IA", "codex"), ("SUITE_ROLE", role)], args)
+}
+
+#[test]
+fn chaque_commande_a_une_categorie_de_la_convention() {
+    let b = Banc::nouveau();
+    let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
+
+    let par_categorie = |categorie: &str| -> Vec<String> {
+        schema["commandes"].as_array().unwrap().iter().filter(|c| c["categorie"] == categorie).map(|c| c["nom"].as_str().unwrap().to_string()).collect()
+    };
+    // Lire, c'est lire ce qui est sur ce PC : chercher sur Wikimedia Commons sort du PC, c'est préparer une planche.
+    assert_eq!(par_categorie("lire"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat"]);
+    assert_eq!(par_categorie("proposer"), ["decrire", "grouper", "planche", "commons"]);
+    assert_eq!(par_categorie("deposer"), ["ajouter", "importer", "lot", "synchroniser", "prendre"]);
+    assert_eq!(par_categorie("monter"), ["ranger", "categorie", "provenance", "decouper", "capturer", "transcrire", "retirer", "lier", "extraire", "regler"]);
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 28, "aucune commande sans catégorie");
+}
+
+#[test]
+fn un_role_n_ouvre_que_ses_categories_et_ne_change_rien_quand_il_est_refuse() {
+    let b = deux_videos();
+    b.ecrire("references/une-balade/images/000m04s.jpg", "image");
+    let avant = b.lire("references/une-balade/reference.json");
+
+    // Les studios qui viennent chercher un style lisent, et rien d'autre.
+    for role in ["lecture", "parallaxe", "animation", "carte", "images"] {
+        assert!(avec_le_role(&b, role, &["liste"]).reussie, "{role} lit");
+        let r = avec_le_role(&b, role, &["ranger", "une-balade", "--dans", "Vidéo"]);
+        assert!(!r.reussie);
+        assert_eq!(r.erreur, format!("« ranger » est fermé au rôle « {role} ».\nCe rôle ouvre : lire. « ranger » est dans « monter » : il faut le rôle pilote. La personne choisit le rôle en branchant l'outil.\n"));
+        let r = avec_le_role(&b, role, &["decrire", "une-balade/000m04s.jpg", "--sujet", "Un pont"]);
+        assert_eq!(r.erreur, format!("« decrire » est fermé au rôle « {role} ».\nCe rôle ouvre : lire. « decrire » est dans « proposer » : il faut le rôle assistant ou pilote. La personne choisit le rôle en branchant l'outil.\n"));
+    }
+    assert_eq!(b.lire("references/une-balade/reference.json"), avant, "un refus ne change rien");
+    assert!(!b.depot.join("references/une-balade/textes.json").exists(), "un refus n'écrit rien");
+
+    // L'assistant propose ; il ne change pas ce qui est là.
+    assert!(avec_le_role(&b, "assistant", &["decrire", "une-balade/000m04s.jpg", "--sujet", "Un pont"]).reussie);
+    let r = avec_le_role(&b, "assistant", &["ranger", "une-balade", "--dans", "Vidéo"]);
+    assert_eq!(r.erreur, "« ranger » est fermé au rôle « assistant ».\nCe rôle ouvre : lire, proposer, deposer. « ranger » est dans « monter » : il faut le rôle pilote. La personne choisit le rôle en branchant l'outil.\n");
+    // Une commande qui lit devient un changement dès qu'on lui donne de quoi réécrire : le titre, le « pourquoi », les images gardées.
+    assert!(avec_le_role(&b, "assistant", &["fiche", "une-balade"]).reussie);
+    let r = avec_le_role(&b, "assistant", &["fiche", "une-balade", "--pourquoi", "Les couleurs"]);
+    assert!(r.erreur.starts_with("« fiche --pourquoi » est fermé au rôle « assistant ».\nCe rôle ouvre : lire, proposer, deposer. « fiche --pourquoi » est dans « monter »"), "{}", r.erreur);
+    assert_eq!(b.lire("references/une-balade/reference.json"), avant);
+
+    // Qui se présente sans dire son rôle est un assistant, lui aussi.
+    let r = b.commande(&["ranger", "une-balade", "--dans", "Vidéo", "--ia", "codex"]);
+    assert_eq!(r.erreur, "« ranger » est fermé au rôle « assistant », celui d'un appelant qui ne dit pas son rôle.\nCe rôle ouvre : lire, proposer, deposer. « ranger » est dans « monter » : il faut le rôle pilote. La personne choisit le rôle en branchant l'outil.\n");
+    assert!(b.commande(&["decrire", "une-balade/000m04s.jpg", "--art", "Photo", "--ia", "codex"]).reussie);
+    assert_eq!(b.lire("references/une-balade/reference.json"), avant);
+
+    // Le pilote fait tout…
+    assert!(avec_le_role(&b, "pilote", &["fiche", "une-balade", "--pourquoi", "Les couleurs"]).reussie);
+    assert!(avec_le_role(&b, "pilote", &["ranger", "une-balade", "--dans", "Vidéo"]).reussie);
+    // … sauf dire qu'un texte est relu : c'est la marque de la personne, fermée à tous les rôles.
+    for role in ["assistant", "pilote"] {
+        let r = avec_le_role(&b, role, &["decrire", "une-balade/000m04s.jpg", "--relu"]);
+        assert_eq!(r.erreur, "« decrire --relu » reste le geste de la personne : aucun rôle ne l'ouvre.\nElle le fait elle-même, dans la page ou par la commande.\n");
+    }
+    assert_eq!(b.json("references/une-balade/textes.json")["000m04s.jpg"]["relu"], false);
+
+    // Un rôle qui n'est pas de la convention est refusé : on ne devine pas ce qu'il voulait.
+    let r = avec_le_role(&b, "lecteur", &["liste"]);
+    assert_eq!(r.erreur, "Rôle inconnu : lecteur\nRôles : lecture, parallaxe, animation, carte, images, assistant, pilote.\n");
+
+    // Sans rien dire de soi, par la commande, tout passe comme avant : c'est la personne dans son terminal.
+    assert!(b.commande(&["decrire", "une-balade/000m04s.jpg", "--relu"]).reussie);
+    assert_eq!(b.json("references/une-balade/textes.json")["000m04s.jpg"]["relu"], true);
+}
+
+#[test]
+fn un_refus_est_note_dans_le_journal_et_le_schema_ne_montre_que_ce_que_le_role_ouvre() {
+    let b = deux_videos();
+
+    avec_le_role(&b, "lecture", &["ranger", "une-balade", "--dans", "Vidéo"]);
+    avec_le_role(&b, "assistant", &["fiche", "une-balade", "--titre", "Autre"]);
+    avec_le_role(&b, "pilote", &["decrire", "une-balade/000m04s.jpg", "--relu"]);
+    avec_le_role(&b, "lecteur", &["liste"]);
+    b.commande(&["ranger", "une-balade", "--dans", "Vidéo", "--raison", "Ranger"]);
+    let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["role"], l["commande"], l["categorie"], l["resultat"], l["pris"]])).collect();
+    assert_eq!(dit, [
+        json!(["lecture", "ranger", "monter", "refuse", "rien : fermé au rôle lecture"]),
+        json!(["assistant", "fiche", "monter", "refuse", "rien : fermé au rôle assistant"]),
+        json!(["pilote", "decrire", "proposer", "refuse", "rien : geste de la personne"]),
+        json!(["lecteur", "liste", "lire", "refuse", "rien : rôle inconnu"]),
+        json!(["inconnu", "ranger", "monter", "refuse", "rien : fermé au rôle assistant"]),
+    ]);
+    assert!(b.appels().iter().all(|l| l["nombre"] == 0), "un refus ne prend rien");
+
+    let noms = |role: &str| -> Vec<String> {
+        let schema: Value = serde_json::from_str(&avec_le_role(&b, role, &["schema"]).sortie).unwrap();
+        schema["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(noms("parallaxe"), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat"]);
+    assert_eq!(noms("assistant").len(), 18);
+    assert_eq!(noms("pilote").len(), 28);
+    assert_eq!(b.appels().last().unwrap()["pris"], "28 commandes");
+    // Sans rôle dit, on montre ce qu'ouvre l'assistant ; à la personne dans son terminal, tout, et sa visite n'est pas notée.
+    let schema: Value = serde_json::from_str(&b.commande(&["schema", "--ia", "codex"]).sortie).unwrap();
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 18);
+    let notes = b.appels().len();
+    let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 28);
+    assert_eq!(b.appels().len(), notes);
+}
+
+// Le MCP : la même règle, et le même journal.
+
+fn appel(id: u32, outil: &str, arguments: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": outil, "arguments": arguments } })
+}
+
+fn bonjour(appli: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": appli, "version": "1" } } })
+}
+
+#[test]
+fn par_le_mcp_chaque_appel_est_note_avec_le_nom_de_l_appli_branchee() {
+    let b = deux_videos();
+    let lignes = |messages: &[Value]| -> Vec<String> { messages.iter().map(Value::to_string).collect() };
+
+    // L'outil se branche avec son rôle sur sa ligne : « reference mcp --role parallaxe --pour SM --raison "…" ».
+    b.mcp_lance(&["--role", "parallaxe", "--pour", "SM", "--raison", "Choisir un style"], &[("SUITE_ROLE", "pilote")], &lignes(&[
+        bonjour("claude-desktop"),
+        appel(2, "chercher", json!({})),
+        appel(3, "appeler", json!({ "appels": [{ "commande": "liste" }, { "commande": "fiche", "arguments": { "nom": "une-balade" } }] })),
+        // Un envoi dont un appel est fermé au rôle : rien n'est lancé, seul le refus est noté.
+        appel(4, "appeler", json!({ "appels": [{ "commande": "liste" }, { "commande": "ranger", "arguments": { "noms": ["une-balade"], "dans": "Vidéo" } }] })),
+        // Un appel mal écrit : noté comme une panne.
+        appel(5, "appeler", json!({ "appels": [{ "commande": "liste", "arguments": { "dan": "x" } }] })),
+    ]));
+
+    let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["id"], l["ia"], l["pour"], l["role"], l["raison"], l["commande"], l["categorie"], l["resultat"], l["pris"]])).collect();
+    assert_eq!(dit, [
+        json!(["RS-000001", "claude-desktop", "SM", "parallaxe", "Choisir un style", "schema", "lire", "ok", "9 commandes"]),
+        json!(["RS-000002", "claude-desktop", "SM", "parallaxe", "Choisir un style", "liste", "lire", "ok", "2 références"]),
+        json!(["RS-000003", "claude-desktop", "SM", "parallaxe", "Choisir un style", "fiche", "lire", "ok", "1 fiche"]),
+        json!(["RS-000004", "claude-desktop", "SM", "parallaxe", "Choisir un style", "ranger", "monter", "refuse", "rien : fermé au rôle parallaxe"]),
+        json!(["RS-000005", "claude-desktop", "SM", "parallaxe", "Choisir un style", "liste", "lire", "erreur", "rien"]),
+    ]);
+    assert_eq!(b.json("references/une-balade/reference.json").get("categorie"), None);
+
+    // SUITE_IA passe avant le nom que l'appli donne d'elle ; sans l'un ni l'autre, « inconnu ».
+    b.mcp_regle(&[("SUITE_IA", "codex")], &lignes(&[bonjour("claude-desktop"), appel(2, "appeler", json!({ "appels": [{ "commande": "liste" }] }))]));
+    // Par le MCP, ce n'est jamais la personne dans son terminal : même sans rien dire, l'outil branché est un assistant et ses appels sont notés.
+    b.mcp(&[appel(1, "appeler", json!({ "appels": [{ "commande": "ranger", "arguments": { "noms": ["une-balade"], "dans": "Vidéo" } }] })), appel(2, "chercher", json!({}))]);
+    let dit: Vec<Value> = b.appels()[5..].iter().map(|l| json!([l["ia"], l["role"], l["commande"], l["resultat"], l["pris"]])).collect();
+    assert_eq!(dit, [
+        json!(["codex", "inconnu", "liste", "ok", "2 références"]),
+        json!(["inconnu", "inconnu", "ranger", "refuse", "rien : fermé au rôle assistant"]),
+        json!(["inconnu", "inconnu", "schema", "ok", "18 commandes"]),
+    ]);
+}
+
+#[test]
+fn le_mode_d_emploi_dit_comment_se_presenter_et_ce_que_chaque_role_ouvre() {
+    let b = Banc::nouveau();
+
+    let mode_d_emploi = b.commande(&[]).sortie;
+
+    for phrase in [
+        "\n  reference [--ia claude-code] [--pour SM] [--role parallaxe] [--raison \"…\"] <commande> …\n",
+        "ou par les variables SUITE_IA, SUITE_POUR, SUITE_ROLE, SUITE_RAISON ; l'option gagne sur la variable.",
+        "après aussi, sauf --pour dans decrire, grouper et chercher, où il dit l'usage",
+        "Sans rôle dit, c'est assistant. Sans rien dire de soi, c'est toi dans ton terminal : rien n'est fermé, rien n'est noté.",
+        "\n  reference mcp [--ia …] [--pour SM] [--role parallaxe] [--raison \"…\"]\n",
+        "Rôles : lecture, parallaxe, animation, carte, images (lisent) ; assistant (lit, propose, dépose) ; pilote (tout).",
+        "Dire qu'un texte est relu (--relu) reste ton geste : aucun rôle ne l'ouvre.",
+        "Chaque appel d'une IA ou d'un autre outil est noté dans appels.jsonl",
+        "Tout se commande par lui comme par la commande : c'est le rôle donné à l'outil qui ouvre ou ferme.",
+    ] {
+        assert!(mode_d_emploi.contains(phrase), "il manque « {phrase} » dans : {mode_d_emploi}");
+    }
+    for ancienne in ["ne supprime rien", "il ne fait que lire", "la commande laisse tout passer"] {
+        assert!(!mode_d_emploi.contains(ancienne), "une ancienne règle est encore dite : {ancienne}");
+    }
+}
+
+#[test]
+fn ce_que_l_appelant_dit_tient_sur_une_ligne_et_une_ligne_de_commande_mal_ecrite_est_notee() {
+    let b = deux_videos();
+    let longue = format!("Choisir\nun style {}", "très ".repeat(80));
+
+    assert!(b.commande_reglee(&[("SUITE_RAISON", &longue), ("SUITE_IA", "  claude-code\t")], &["liste"]).reussie);
+    let r = b.commande(&["liste", "--dan", "Vidéo", "--ia", "claude-code"]);
+    assert!(!r.reussie);
+    assert!(r.erreur.starts_with("Option inconnue pour « liste » : --dan"), "{}", r.erreur);
+
+    let journal = std::fs::read_to_string(b.journal.join("appels.jsonl")).unwrap();
+    assert_eq!(journal.lines().count(), 2, "une ligne par appel, quoi que dise l'appelant : {journal}");
+    let lignes = b.appels();
+    let raison = lignes[0]["raison"].as_str().unwrap();
+    assert!(raison.starts_with("Choisir un style très très "), "{raison}");
+    assert_eq!(raison.chars().count(), 200);
+    assert_eq!(lignes[0]["ia"], "claude-code");
+    assert_eq!(json!([lignes[1]["id"], lignes[1]["commande"], lignes[1]["categorie"], lignes[1]["resultat"], lignes[1]["pris"]]), json!(["RS-000002", "liste", "lire", "erreur", "rien"]));
+}
+
+#[test]
+fn un_journal_qui_ne_peut_pas_s_ecrire_n_empeche_pas_l_appel() {
+    let b = deux_videos();
+    let bouche = b.videos.parent().unwrap().join("pas-un-dossier");
+    std::fs::write(&bouche, "un fichier là où le journal voudrait son dossier").unwrap();
+
+    let r = b.commande_reglee(&[("REFERENCES_JOURNAL", bouche.to_str().unwrap()), ("SUITE_IA", "codex")], &["liste"]);
+
+    assert!(r.reussie, "{}", r.erreur);
+    assert_eq!(r.sortie.lines().count(), 2);
+    assert_eq!(r.erreur, "");
+    assert!(b.appels().is_empty(), "le journal de l'essai n'a rien reçu : c'est bien l'autre qui était visé");
+}
+
+#[test]
+fn un_drapeau_a_faux_ne_demande_rien() {
+    let b = deux_videos();
+    b.ecrire("references/une-balade/images/000m04s.jpg", "image");
+
+    // Un programme écrit souvent toutes les clés : « remplacer » ou « relu » à faux, c'est ne pas le demander.
+    let r = b.mcp_role("assistant", &[appel(1, "appeler", json!({ "appels": [
+        { "commande": "grouper", "arguments": { "titre": "Brume", "images": ["une-balade/000m04s.jpg"], "remplacer": false } },
+        { "commande": "decrire", "arguments": { "image": "une-balade/000m04s.jpg", "sujet": "Un pont", "relu": false } },
+    ] }))]);
+
+    assert_eq!(r[0]["result"]["isError"], false, "{}", r[0]);
+    let dit: Vec<Value> = b.appels().iter().map(|l| json!([l["commande"], l["categorie"], l["resultat"]])).collect();
+    assert_eq!(dit, [json!(["grouper", "proposer", "ok"]), json!(["decrire", "proposer", "ok"])]);
+}

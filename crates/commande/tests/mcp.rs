@@ -1,6 +1,8 @@
 //! C244 : le MCP, pour les applis sans terminal. Deux outils seulement, pensés pour le code mode :
 //! « chercher » dit quelles commandes existent, « appeler » en lance une ou plusieurs d'un coup.
-//! Il passe par le terminal (stdio) : aucune porte réseau. Il ne supprime rien.
+//! Il passe par le terminal (stdio) : aucune porte réseau.
+//! C267 : tout se commande par le MCP comme par la commande ; c'est le rôle donné par la personne qui ouvre ou ferme.
+//! Sans rôle dit, l'outil branché est un assistant : il lit, propose et dépose.
 mod banc;
 use banc::Banc;
 use serde_json::{Value, json};
@@ -57,14 +59,17 @@ fn une_version_inconnue_recoit_celle_du_serveur() {
 }
 
 #[test]
-fn chercher_donne_la_table_des_commandes_puis_le_detail_d_une() {
+fn chercher_donne_la_table_des_commandes_que_le_role_ouvre_puis_le_detail_d_une() {
     let b = Banc::nouveau();
+    let demandes = [appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))];
+    let noms = |reponse: &Value| -> Vec<String> { reponse["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap().to_string()).collect() };
 
-    let r = b.mcp(&[appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))]);
+    let r = b.mcp_role("pilote", &demandes);
 
     let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
-    assert_eq!(table.len(), 14);
-    assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume"]); // la table reste courte : pas de schéma
+    assert_eq!(table.len(), 28, "le pilote voit toutes les commandes : tout se commande par le MCP");
+    assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume", "categorie"]); // la table reste courte : pas de schéma
+    assert_eq!(table[1]["categorie"], "monter");
     // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.
     let detail = r[1]["result"]["structuredContent"]["commandes"].as_array().unwrap();
     assert_eq!(detail.len(), 1);
@@ -72,18 +77,27 @@ fn chercher_donne_la_table_des_commandes_puis_le_detail_d_une() {
     assert_eq!(detail[0]["entree"]["required"], json!(["dans"]));
     assert!(detail[0]["sortie"]["properties"]["nombre"].is_object());
     // Des mots : les commandes qui en parlent.
-    let trouvees: Vec<&str> = r[2]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(trouvees, ["images"]);
+    assert_eq!(noms(&r[2]), ["images"]);
     // Le texte dit la même chose que la réponse typée.
     assert_eq!(serde_json::from_str::<Value>(r[1]["result"]["content"][0]["text"].as_str().unwrap()).unwrap(), r[1]["result"]["structuredContent"]);
     assert_eq!(r[1]["result"]["isError"], false);
+
+    // Un rôle de lecture ne voit que ce qui se lit : on ne lui annonce que cela, et il ne perd pas un appel à essayer le reste.
+    let r = b.mcp_role("lecture", &demandes);
+    assert_eq!(noms(&r[0]), ["liste", "categories", "images", "fiche", "groupes", "chercher", "credits", "extraits", "etat"]);
+    assert_eq!(noms(&r[1]), ["liste", "categories"], "« ranger » n'est pas annoncée : il reste les commandes qui en parlent");
+    // Un assistant voit aussi ce qu'il peut proposer et déposer ; sans rôle dit, l'outil branché est un assistant.
+    for r in [b.mcp_role("assistant", &demandes), b.mcp(&demandes)] {
+        assert_eq!(noms(&r[0]).len(), 18);
+        assert!(!noms(&r[0]).contains(&"ranger".to_string()));
+    }
 }
 
 #[test]
 fn appeler_range_vingt_videos_et_relit_les_categories_en_un_seul_appel() {
     let b = vingt();
 
-    let r = b.mcp(&[appel(1, "appeler", json!({ "appels": [
+    let r = b.mcp_role("pilote", &[appel(1, "appeler", json!({ "appels": [
         { "commande": "ranger", "arguments": { "serie": "Cartes", "dans": "Maps" } },
         { "commande": "categories" },
     ] }))]);
@@ -102,7 +116,7 @@ fn appeler_range_vingt_videos_et_relit_les_categories_en_un_seul_appel() {
 fn appeler_s_arrete_a_la_premiere_panne_et_dit_laquelle() {
     let b = vingt();
 
-    let r = b.mcp(&[appel(1, "appeler", json!({ "appels": [
+    let r = b.mcp_role("pilote", &[appel(1, "appeler", json!({ "appels": [
         { "commande": "ranger", "arguments": { "noms": ["une-balade"], "dans": "Vidéo" } },
         { "commande": "ranger", "arguments": { "noms": ["inconnue"], "dans": "Vidéo" } },
         { "commande": "categorie", "arguments": { "chemin": "Jamais créée" } },
@@ -120,7 +134,7 @@ fn appeler_s_arrete_a_la_premiere_panne_et_dit_laquelle() {
 fn appeler_refuse_avant_de_rien_lancer_ce_qui_est_mal_ecrit() {
     let b = vingt();
     let appeler = |appels: Value| {
-        let r = b.mcp(&[appel(1, "appeler", appels)]);
+        let r = b.mcp_role("pilote", &[appel(1, "appeler", appels)]);
         assert_eq!(r[0]["result"]["isError"], true, "{}", r[0]);
         assert_eq!(r[0]["result"]["structuredContent"]["resultats"], json!([]));
         r[0]["result"]["structuredContent"]["erreur"].clone()
@@ -137,181 +151,180 @@ fn appeler_refuse_avant_de_rien_lancer_ce_qui_est_mal_ecrit() {
     assert_eq!(b.json("references/une-balade/reference.json").get("categorie"), None);
 }
 
+/// Un seul appel dans l'envoi.
+fn un(commande: &str, arguments: Value) -> Value {
+    appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }))
+}
+
+fn message(reponse: &Value) -> String {
+    reponse["result"]["structuredContent"]["erreur"]["message"].as_str().unwrap_or("").to_string()
+}
+
 #[test]
-fn le_mcp_ne_supprime_rien() {
+fn le_role_lecture_ne_fait_que_lire_par_le_mcp() {
     let b = vingt();
     b.commande(&["categorie", "Brouillon"]);
-
-    let r = b.mcp(&[appel(1, "appeler", json!({ "appels": [{ "commande": "categorie", "arguments": { "chemin": "Brouillon", "retirer": true } }] }))]);
-
-    assert_eq!(r[0]["result"]["isError"], true);
-    assert_eq!(r[0]["result"]["structuredContent"]["erreur"], json!({
-        "appel": 1, "commande": "categorie",
-        "message": "« retirer » reste un geste de la personne : il ne passe pas par le MCP.",
-        "geste": "Elle le fait elle-même, par la commande ou dans la page.",
-    }));
-    assert_eq!(b.json("categories.json"), json!([{ "nom": "brouillon", "titre": "Brouillon" }]));
-}
-
-#[test]
-fn le_mcp_lit_une_fiche_sans_reecrire_ses_mots() {
-    let b = vingt();
     b.fiche("une-balade", r#"{ "plateforme": "youtube", "titre": "Une balade", "pourquoi": "Le rythme des plans." }"#);
-    let fiche = |arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": "fiche", "arguments": arguments }] }));
-
-    let r = b.mcp(&[fiche(json!({ "nom": "une-balade" })), fiche(json!({ "nom": "une-balade", "pourquoi": "" })), fiche(json!({ "nom": "une-balade", "titre": "Autre" }))]);
-
-    assert_eq!(r[0]["result"]["structuredContent"]["resultats"][0]["reponse"]["pourquoi"], "Le rythme des plans.");
-    // Ce qu'il aime dans un style, ce sont ses mots : une IA branchée par le MCP les lit, elle ne les efface ni ne les remplace.
-    assert_eq!(r[1]["result"]["isError"], true);
-    assert_eq!(r[1]["result"]["structuredContent"]["erreur"]["message"], "« pourquoi » reste un geste de la personne : il ne passe pas par le MCP.");
-    assert_eq!(b.json("references/une-balade/reference.json")["pourquoi"], "Le rythme des plans.");
-    // Renommer déplace ses dossiers : c'est aussi son geste à lui.
-    assert_eq!(r[2]["result"]["structuredContent"]["erreur"]["message"], "« titre » reste un geste de la personne : il ne passe pas par le MCP.");
-    assert_eq!(b.json("references/une-balade/reference.json")["titre"], "Une balade");
-    // Choisir ses images en écarte d'autres du dépôt : le MCP ne supprime rien.
     b.ecrire("references/une-balade/images/000m04s.jpg", "image");
-    let r = b.mcp(&[fiche(json!({ "nom": "une-balade", "images": [] }))]);
-    assert_eq!(r[0]["result"]["structuredContent"]["erreur"]["message"], "« images » reste un geste de la personne : il ne passe pas par le MCP.");
-    assert!(b.depot.join("references/une-balade/images/000m04s.jpg").is_file());
-}
 
-#[test]
-fn le_mcp_ne_lance_aucun_programme_sur_le_pc() {
-    let b = vingt();
-    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
-
-    let r = b.mcp(&[
-        appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "decouper" })), appel(3, "chercher", json!({ "mots": "ffmpeg" })),
-        appeler("decouper", json!({ "nom": "une-balade" })), appeler("capturer", json!({ "nom": "une-balade", "seconde": 2 })),
-        appeler("transcrire", json!({ "nom": "une-balade" })), appel(6, "chercher", json!({ "mots": "whisper" })),
-        appeler("ajouter", json!({ "lien": "https://www.youtube.com/watch?v=abc" })), appel(8, "chercher", json!({ "mots": "yt-dlp" })),
-        appeler("importer", json!({ "nom": "Essai" })), appel(10, "chercher", json!({ "mots": "importer" })),
-        appeler("lot", json!({ "lien": "https://www.youtube.com/@carto" })), appel(12, "chercher", json!({ "mots": "chaîne" })),
-        appeler("lier", json!({ "nom": "une-balade", "tableau": "https://www.pinterest.com/ana-lune/affiches/" })), appeler("synchroniser", json!({})),
-        appel(15, "chercher", json!({ "mots": "gallery-dl" })),
+    let r = b.mcp_role("lecture", &[
+        un("fiche", json!({ "nom": "une-balade" })),
+        un("fiche", json!({ "nom": "une-balade", "pourquoi": "" })),
+        un("fiche", json!({ "nom": "une-balade", "titre": "Autre" })),
+        un("fiche", json!({ "nom": "une-balade", "images": [] })),
+        un("ranger", json!({ "noms": ["une-balade"], "dans": "Vidéo" })),
+        un("categorie", json!({ "chemin": "Brouillon", "retirer": true })),
+        un("decrire", json!({ "image": "une-balade/000m04s.jpg", "sujet": "Un pont" })),
+        un("ajouter", json!({ "lien": "https://www.youtube.com/watch?v=abc" })),
+        un("commons", json!({ "planche": "port", "element": "Le phare" })),
+        un("lier", json!({ "nom": "une-balade", "tableau": "https://www.pinterest.com/ana-lune/affiches/" })),
     ]);
 
-    // Découper ou capturer lance ffmpeg sur son PC et remplace ses images gardées : ces commandes ne sont ni annoncées ni lancées par le MCP.
-    let table: Vec<&str> = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(table, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decrire", "grouper", "groupes", "chercher", "planche", "credits", "extraits"]);
-    assert_eq!(r[1]["result"]["structuredContent"]["commandes"], json!([]));
-    assert_eq!(r[2]["result"]["structuredContent"]["commandes"], json!([]));
-    assert_eq!(r[6]["result"]["structuredContent"]["commandes"], json!([]));
-    // Télécharger une vidéo se décide lien par lien : c'est lui qui le fait.
-    assert_eq!(r[8]["result"]["structuredContent"]["commandes"], json!([]));
-    // Faire entrer des fichiers de son PC dans la bibliothèque aussi.
-    assert_eq!(r[10]["result"]["structuredContent"]["commandes"], json!([]));
-    // Les vidéos d'une chaîne : un passage à la fois, et c'est lui qui le lance.
-    assert_eq!(r[12]["result"]["structuredContent"]["commandes"], json!([]));
-    // Lier un tableau Pinterest remplace celui qu'il avait choisi ; y prendre des épingles lance gallery-dl et télécharge.
-    assert_eq!(r[15]["result"]["structuredContent"]["commandes"], json!([]));
-    for (reponse, commande) in [(&r[3], "decouper"), (&r[4], "capturer"), (&r[5], "transcrire"), (&r[7], "ajouter"), (&r[9], "importer"), (&r[11], "lot"), (&r[13], "lier"), (&r[14], "synchroniser")] {
-        assert_eq!(reponse["result"]["isError"], true);
-        assert_eq!(reponse["result"]["structuredContent"]["erreur"]["message"], format!("« {commande} » reste un geste de la personne : il ne passe pas par le MCP."));
+    assert_eq!(r[0]["result"]["structuredContent"]["resultats"][0]["reponse"]["pourquoi"], "Le rythme des plans.");
+    // Ce qu'il aime dans un style, ce sont ses mots : un outil branché pour lire les lit, il ne les efface ni ne les remplace.
+    assert_eq!(r[1]["result"]["isError"], true);
+    assert_eq!(r[1]["result"]["structuredContent"]["erreur"], json!({
+        "appel": 1, "commande": "fiche",
+        "message": "« fiche --pourquoi » est fermé au rôle « lecture ».",
+        "geste": "Ce rôle ouvre : lire. « fiche --pourquoi » est dans « monter » : il faut le rôle pilote. La personne choisit le rôle en branchant l'outil.",
+    }));
+    for (reponse, quoi) in [(&r[2], "fiche --titre"), (&r[3], "fiche --images"), (&r[4], "ranger"), (&r[5], "categorie --retirer"), (&r[6], "decrire"), (&r[7], "ajouter"), (&r[8], "commons"), (&r[9], "lier")] {
+        assert_eq!(message(reponse), format!("« {quoi} » est fermé au rôle « lecture »."));
     }
+    assert_eq!(r[6]["result"]["structuredContent"]["erreur"]["geste"], "Ce rôle ouvre : lire. « decrire » est dans « proposer » : il faut le rôle assistant ou pilote. La personne choisit le rôle en branchant l'outil.");
+    // Rien n'a bougé.
+    assert_eq!(b.json("references/une-balade/reference.json"), json!({ "plateforme": "youtube", "titre": "Une balade", "pourquoi": "Le rythme des plans." }));
+    assert_eq!(b.json("categories.json"), json!([{ "nom": "brouillon", "titre": "Brouillon" }]));
+    assert!(b.depot.join("references/une-balade/images/000m04s.jpg").is_file());
+    assert!(!b.depot.join("references/une-balade/textes.json").exists());
     assert!(!b.depot.join("references/une-balade/pinterest.json").exists());
 }
 
 #[test]
-fn par_le_mcp_une_ia_ecrit_le_texte_d_une_image_et_range_dans_un_groupe_sans_rien_effacer_ni_toucher_a_ce_qui_est_relu() {
+fn sans_role_dit_l_outil_branche_est_un_assistant() {
+    let b = vingt();
+    b.ecrire("references/une-balade/images/000m04s.jpg", "image");
+
+    let r = b.mcp(&[
+        un("decrire", json!({ "image": "une-balade/000m04s.jpg", "sujet": "Un pont" })),
+        un("ranger", json!({ "noms": ["une-balade"], "dans": "Vidéo" })),
+    ]);
+
+    assert_eq!(r[0]["result"]["isError"], false, "il propose : {}", r[0]);
+    assert_eq!(b.json("references/une-balade/textes.json")["000m04s.jpg"]["sujet"], "Un pont");
+    assert_eq!(r[1]["result"]["structuredContent"]["erreur"], json!({
+        "appel": 1, "commande": "ranger",
+        "message": "« ranger » est fermé au rôle « assistant », celui d'un appelant qui ne dit pas son rôle.",
+        "geste": "Ce rôle ouvre : lire, proposer, deposer. « ranger » est dans « monter » : il faut le rôle pilote. La personne choisit le rôle en branchant l'outil.",
+    }));
+    assert_eq!(b.json("references/une-balade/reference.json").get("categorie"), None, "il ne range pas");
+}
+
+#[test]
+fn un_assistant_propose_par_le_mcp_sans_rien_effacer_ni_toucher_a_ce_qui_est_relu() {
     let b = Banc::nouveau();
     b.fiche("essai", r#"{ "plateforme": "images", "titre": "Essai" }"#);
     b.ecrire("references/essai/images/digue.jpg", "image");
     b.ecrire("references/essai/images/canal.jpg", "image");
     b.ecrire("references/essai/textes.json", r#"{ "canal.jpg": { "sujet": "Un canal", "relu": true } }"#);
-    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
 
-    let r = b.mcp(&[
-        appeler("decrire", json!({ "image": "essai/digue.jpg", "sujet": "Un cycliste" })),
-        appeler("decrire", json!({ "image": "essai/digue.jpg", "relu": true })),
-        appeler("decrire", json!({ "image": "essai/canal.jpg", "sujet": "Autre chose" })),
-        appeler("grouper", json!({ "titre": "Brume", "images": ["essai/digue.jpg"], "categorie": "style" })),
-        appeler("grouper", json!({ "titre": "Brume", "texte": "Des mots à lui" })),
-        appeler("grouper", json!({ "titre": "Brume", "images": [], "remplacer": true })),
-        appeler("retirer", json!({ "image": "essai/digue.jpg" })),
+    let r = b.mcp_role("assistant", &[
+        un("decrire", json!({ "image": "essai/digue.jpg", "sujet": "Un cycliste" })),
+        un("decrire", json!({ "image": "essai/digue.jpg", "relu": true })),
+        un("decrire", json!({ "image": "essai/canal.jpg", "sujet": "Autre chose" })),
+        un("grouper", json!({ "titre": "Brume", "images": ["essai/digue.jpg"], "categorie": "style" })),
+        un("grouper", json!({ "titre": "Brume", "texte": "Des mots à lui" })),
+        un("grouper", json!({ "titre": "Brume", "images": [], "remplacer": true })),
+        un("retirer", json!({ "image": "essai/digue.jpg" })),
         appel(8, "chercher", json!({ "mots": "retirer" })),
-        appeler("chercher", json!({ "mots": ["cycliste"] })),
+        un("chercher", json!({ "mots": ["cycliste"] })),
+        un("planche", json!({ "titre": "Port de Brume", "elements": ["Le phare=phare des Sablons", "Les barques"] })),
+        un("planche", json!({ "titre": "Port de Brume", "retirer": "Les barques" })),
+        un("credits", json!({ "planche": "port-de-brume" })),
     ]);
-    let erreur = |i: usize| r[i]["result"]["structuredContent"]["erreur"]["message"].as_str().unwrap_or("").to_string();
-    let reserve = |quoi: &str| format!("« {quoi} » reste un geste de la personne : il ne passe pas par le MCP.");
+    let ferme = |quoi: &str| format!("« {quoi} » est fermé au rôle « assistant ».");
 
     // Une IA écrit un texte, qui reste « pas relu » ; elle ne peut ni le dire relu ni changer un texte qu'il a relu.
     assert_eq!(r[0]["result"]["structuredContent"]["resultats"][0]["reponse"]["relu"], false, "{}", r[0]);
-    assert_eq!(erreur(1), reserve("relu"));
-    assert_eq!(erreur(2), "Le texte de essai/canal.jpg est relu : il ne se change pas par mégarde.");
+    assert_eq!(message(&r[1]), "« decrire --relu » reste le geste de la personne : aucun rôle ne l'ouvre.");
+    assert_eq!(message(&r[2]), "Le texte de essai/canal.jpg est relu : il ne se change pas par mégarde.");
     assert_eq!(b.json("references/essai/textes.json")["canal.jpg"]["sujet"], "Un canal");
-    // Elle range des images dans un groupe ; les mots du groupe, sortir des images d'un groupe et retirer restent ses gestes à lui.
+    // Elle range des images dans un groupe ; réécrire les mots du groupe, sortir des images d'un groupe et retirer changent ce qui est là.
     assert_eq!(r[3]["result"]["isError"], false, "{}", r[3]);
-    assert_eq!(erreur(4), reserve("texte"));
-    assert_eq!(erreur(5), reserve("remplacer"));
-    assert_eq!(erreur(6), reserve("retirer"));
+    assert_eq!(message(&r[4]), ferme("grouper --texte"));
+    assert_eq!(message(&r[5]), ferme("grouper --remplacer"));
+    assert_eq!(message(&r[6]), ferme("retirer"));
     assert_eq!(r[7]["result"]["structuredContent"]["commandes"], json!([]));
     assert_eq!(b.json("groupes/brume.json"), json!({ "titre": "Brume", "categorie": "style", "pour": [], "texte": "", "images": ["essai/digue.jpg"] }));
     assert!(b.depot.join("references/essai/images/digue.jpg").is_file());
     // Elle cherche dans la bibliothèque.
     assert_eq!(r[8]["result"]["structuredContent"]["resultats"][0]["reponse"]["images"][0]["id"], "essai/digue.jpg", "{}", r[8]);
-}
-
-#[test]
-fn par_le_mcp_une_ia_prepare_une_planche_sans_retirer_d_element_et_sans_jamais_appeler_internet() {
-    let b = Banc::nouveau();
-    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
-
-    let r = b.mcp(&[
-        appeler("planche", json!({ "titre": "Port de Brume", "elements": ["Le phare=phare des Sablons", "Les barques"] })),
-        appeler("planche", json!({ "titre": "Port de Brume", "retirer": "Les barques" })),
-        appeler("commons", json!({ "planche": "port-de-brume", "element": "Le phare" })),
-        appeler("prendre", json!({ "planche": "port-de-brume", "element": "Le phare", "photos": ["11"] })),
-        appeler("credits", json!({ "planche": "port-de-brume" })),
-        appel(6, "chercher", json!({ "mots": "prendre" })), appel(7, "chercher", json!({ "mots": "commons" })),
-    ]);
-    let erreur = |i: usize| r[i]["result"]["structuredContent"]["erreur"]["message"].as_str().unwrap_or("").to_string();
-    let reserve = |quoi: &str| format!("« {quoi} » reste un geste de la personne : il ne passe pas par le MCP.");
-
-    // Elle crée la planche et ses éléments ; retirer un élément reste son geste à lui.
-    assert_eq!(r[0]["result"]["isError"], false, "{}", r[0]);
-    assert_eq!(erreur(1), reserve("retirer"));
+    // Elle prépare une planche et ses éléments ; retirer un élément change ce qui est là.
+    assert_eq!(r[9]["result"]["isError"], false, "{}", r[9]);
+    assert_eq!(message(&r[10]), ferme("planche --retirer"));
     assert_eq!(b.json("references/port-de-brume/reference.json")["elements"], json!([
         { "nom": "Le phare", "mots": "phare des Sablons", "images": [] }, { "nom": "Les barques", "mots": "Les barques", "images": [] },
     ]));
-    // Chercher sur Wikimedia Commons et y prendre des photos, c'est aller sur Internet : ni annoncé, ni lancé.
-    assert_eq!(erreur(2), reserve("commons"));
-    assert_eq!(erreur(3), reserve("prendre"));
-    assert_eq!(r[5]["result"]["structuredContent"]["commandes"], json!([]));
-    let trouvees: Vec<&str> = r[6]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(trouvees, ["credits"], "seuls les crédits, qui se lisent sur ce PC, parlent de Commons");
-    assert_eq!(r[4]["result"]["structuredContent"]["resultats"][0]["reponse"], json!({ "photos": 0, "texte": "" }), "{}", r[4]);
+    assert_eq!(r[11]["result"]["structuredContent"]["resultats"][0]["reponse"], json!({ "photos": 0, "texte": "" }), "{}", r[11]);
 }
 
 #[test]
-fn par_le_mcp_une_ia_lit_les_extraits_animes_sans_en_decouper_en_regler_ni_en_retirer() {
+fn un_pilote_fait_tout_par_le_mcp_sauf_dire_qu_un_texte_est_relu() {
+    let b = Banc::nouveau();
+    b.fiche("essai", r#"{ "plateforme": "images", "titre": "Essai" }"#);
+    b.ecrire("references/essai/images/digue.jpg", "image");
+    b.fiche("une-balade", r#"{ "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "titre": "Une balade" }"#);
+
+    let r = b.mcp_role("pilote", &[
+        un("fiche", json!({ "nom": "essai", "pourquoi": "Les couleurs" })),
+        un("grouper", json!({ "titre": "Brume", "images": ["essai/digue.jpg"], "texte": "La brume du matin" })),
+        un("decrire", json!({ "image": "essai/digue.jpg", "sujet": "Un cycliste" })),
+        un("decrire", json!({ "image": "essai/digue.jpg", "relu": true })),
+        un("decouper", json!({ "nom": "une-balade" })),
+        un("retirer", json!({ "image": "essai/digue.jpg" })),
+    ]);
+
+    assert_eq!(r[0]["result"]["isError"], false, "{}", r[0]);
+    assert_eq!(b.json("references/essai/reference.json")["pourquoi"], "Les couleurs");
+    assert_eq!(r[1]["result"]["isError"], false, "{}", r[1]);
+    assert_eq!(b.json("groupes/brume.json")["texte"], "La brume du matin");
+    // Dire qu'un texte est relu reste sa marque à lui, quel que soit le rôle.
+    assert_eq!(message(&r[3]), "« decrire --relu » reste le geste de la personne : aucun rôle ne l'ouvre.");
+    assert_eq!(r[2]["result"]["structuredContent"]["resultats"][0]["reponse"]["relu"], false, "{}", r[2]);
+    // Une commande qui lance un programme sur le PC est lancée : ici elle dit ce qui manque, elle n'est pas refusée.
+    assert_eq!(message(&r[4]), "La vidéo de une-balade n'est pas sur ce PC.");
+    // Retirer passe aussi : l'image quitte la référence et le groupe.
+    assert_eq!(r[5]["result"]["isError"], false, "{}", r[5]);
+    assert!(!b.depot.join("references/essai/images/digue.jpg").exists());
+    assert_eq!(b.json("groupes/brume.json")["images"], json!([]));
+}
+
+#[test]
+fn un_role_de_lecture_lit_les_extraits_animes_sans_en_decouper_en_regler_ni_en_retirer() {
     let b = Banc::nouveau();
     b.fiche("une-balade", r#"{ "url": "https://www.youtube.com/watch?v=b", "plateforme": "youtube", "titre": "Une balade" }"#);
     let dossier = b.videos.join("une-balade/extraits/le-meunier");
     std::fs::create_dir_all(&dossier).unwrap();
     let fiche = r#"{ "element": "Le meunier", "genre": "boucle", "debut": 0, "fin": 2.6, "cadre": null, "images_par_seconde": 12, "poses": [{ "fichier": "01.png", "tenue": 4, "gardee": true }, { "fichier": "02.png", "tenue": 4, "gardee": true }], "suite": [1, 2], "cadence": 3, "sens": "rond", "ordre": [1, 2], "note": "", "cree_le": "2026-11-29" }"#;
     std::fs::write(dossier.join("extrait.json"), fiche).unwrap();
-    let appeler = |commande: &str, arguments: Value| appel(1, "appeler", json!({ "appels": [{ "commande": commande, "arguments": arguments }] }));
 
-    let r = b.mcp(&[
-        appeler("extraits", json!({ "nom": "une-balade" })),
-        appeler("extraits", json!({ "nom": "une-balade", "retirer": "le-meunier" })),
-        appeler("regler", json!({ "nom": "une-balade", "extrait": "le-meunier", "cadence": 6 })),
-        appeler("extraire", json!({ "nom": "une-balade", "element": "Le meunier", "debut": 0, "fin": 1 })),
+    let r = b.mcp_role("lecture", &[
+        un("extraits", json!({ "nom": "une-balade" })),
+        un("extraits", json!({ "nom": "une-balade", "retirer": "le-meunier" })),
+        un("regler", json!({ "nom": "une-balade", "extrait": "le-meunier", "cadence": 6 })),
+        un("extraire", json!({ "nom": "une-balade", "element": "Le meunier", "debut": 0, "fin": 1 })),
         appel(5, "chercher", json!({ "mots": "extrait" })),
     ]);
-    let erreur = |i: usize| r[i]["result"]["structuredContent"]["erreur"]["message"].as_str().unwrap_or("").to_string();
-    let reserve = |quoi: &str| format!("« {quoi} » reste un geste de la personne : il ne passe pas par le MCP.");
+    let ferme = |quoi: &str| format!("« {quoi} » est fermé au rôle « lecture ».");
 
     // Elle lit les extraits, avec les demandes prêtes pour les autres outils.
     let lu = &r[0]["result"]["structuredContent"]["resultats"][0]["reponse"]["extraits"][0];
     assert_eq!((&lu["nom"], &lu["detail"]), (&json!("le-meunier"), &json!("2 poses · 3 dessins par seconde · 2,6 s")), "{}", r[0]);
     assert!(lu["demandes"]["motion"].as_str().unwrap().starts_with("Pose mes 2 dessins de « Le meunier »"), "{lu}");
-    // Retirer un extrait, le régler (ses poses gardées, sa cadence) et en découper un (ffmpeg) restent ses gestes à lui.
-    assert_eq!(erreur(1), reserve("retirer"));
-    assert_eq!(erreur(2), reserve("regler"));
-    assert_eq!(erreur(3), reserve("extraire"));
+    // Retirer un extrait, le régler (ses poses gardées, sa cadence) et en découper un (ffmpeg) changent ce qui est là.
+    assert_eq!(message(&r[1]), ferme("extraits --retirer"));
+    assert_eq!(message(&r[2]), ferme("regler"));
+    assert_eq!(message(&r[3]), ferme("extraire"));
     let trouvees: Vec<&str> = r[4]["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap()).collect();
     assert_eq!(trouvees, ["extraits"]);
     assert_eq!(std::fs::read_to_string(dossier.join("extrait.json")).unwrap(), fiche);

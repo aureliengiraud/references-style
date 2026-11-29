@@ -3,7 +3,7 @@
 // n'a été ajouté, retiré ou changé, ni dans la copie ni dans le dossier des vidéos. Elle s'éteindra avec l'ancien outil.
 //   node preuve.mjs [--programme <chemin de reference ou reference.exe>]
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,11 +18,6 @@ const programme = resolve(parseArgs({ options: { programme: { type: 'string' } }
   ?? [join(ICI, EXE), join(ICI, 'target', 'release', EXE)].find((p) => existsSync(p)) ?? join(ICI, 'target', 'release', EXE));
 if (!existsSync(programme)) {
   console.error(`Le programme Rust est introuvable : ${programme}\nFabrique-le (cargo build --release -p commande), ou donne son chemin : node preuve.mjs --programme <chemin>.`);
-  process.exit(1);
-}
-const essai = spawnSync(programme, ['schema'], { encoding: 'utf8' });
-if (essai.error) {
-  console.error(`Le programme Rust ne se lance pas : ${programme}\n${essai.error.message}`);
   process.exit(1);
 }
 
@@ -40,13 +35,22 @@ function empreinte(dossier) {
 }
 
 // La copie : ce que les outils lisent dans le dépôt. Les vidéos, trop lourdes, restent où elles sont : ces commandes ne font que lire.
-const copie = mkdtempSync(join(tmpdir(), 'preuve-'));
+// La nouvelle commande note chaque appel dans un journal : celui de la preuve va à côté de la copie, pas dans le vrai.
+const provisoire = mkdtempSync(join(tmpdir(), 'preuve-'));
+const copie = join(provisoire, 'copie');
+const env = { ...process.env, REFERENCES_DEPOT: copie, REFERENCES_VIDEOS: VIDEOS, REFERENCES_JOURNAL: join(provisoire, 'journal') };
+const essai = spawnSync(programme, ['schema'], { env, encoding: 'utf8' });
+if (essai.error) {
+  rmSync(provisoire, { recursive: true, force: true });
+  console.error(`Le programme Rust ne se lance pas : ${programme}\n${essai.error.message}`);
+  process.exit(1);
+}
 let differences = 0;
 try {
+  mkdirSync(copie);
   for (const quoi of ['references', 'groupes']) if (existsSync(join(DEPOT, quoi))) cpSync(join(DEPOT, quoi), join(copie, quoi), { recursive: true });
   const avant = [empreinte(copie), empreinte(VIDEOS)];
 
-  const env = { ...process.env, REFERENCES_DEPOT: copie, REFERENCES_VIDEOS: VIDEOS };
   const lancer = (commande, args) => {
     const r = spawnSync(commande, args, { env, cwd: copie, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
     return { texte: (r.stdout ?? '').replaceAll('\r\n', '\n'), erreur: (r.stderr ?? '').replaceAll('\r\n', '\n'), fin: r.status };
@@ -109,7 +113,7 @@ try {
   if (ecrits.length) differences++;
   else console.log("Rien n'a été écrit pendant la preuve.");
 } finally {
-  rmSync(copie, { recursive: true, force: true });
+  rmSync(provisoire, { recursive: true, force: true });
 }
 console.log(differences ? `Preuve non faite : ${differences} différence${differences > 1 ? 's' : ''}.` : "Preuve faite : l'ancien outil et le nouveau disent la même chose.");
 process.exitCode = differences ? 1 : 0;

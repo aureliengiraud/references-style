@@ -243,6 +243,13 @@ fn depuis_1970() -> std::time::Duration {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
 }
 
+/// Cet instant en temps universel, à la seconde, comme l'écrit le journal des appels : 2026-11-29T22:10:04Z.
+pub(crate) fn maintenant() -> (String, u64) {
+    let secondes = depuis_1970().as_secs();
+    let du_jour = secondes % 86_400;
+    (format!("{}T{:02}:{:02}:{:02}Z", jour(secondes), du_jour / 3_600, du_jour % 3_600 / 60, du_jour % 60), secondes)
+}
+
 /// Le jour d'aujourd'hui, pour dater une fiche.
 // ponytail: le jour est compté en temps universel : entre minuit et une ou deux heures du matin à Paris, c'est encore la veille.
 // Prendre le paquet « chrono » si ça gêne.

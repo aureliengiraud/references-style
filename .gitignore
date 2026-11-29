@@ -13,3 +13,7 @@ target/
 
 # Le programme construit pour Windows, déposé à la racine sur le PC
 /reference.exe
+
+# Le journal du « Code mode » : il reste sur le PC, même si le dossier des vidéos est rangé ici.
+appels.jsonl
+appels.verrou

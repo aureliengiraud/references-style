@@ -1,0 +1,262 @@
+//! Le « Code mode » de la suite Studio (convention 0.2 du 29 novembre 2026) : qui appelle, par quel rôle, et le journal des appels.
+//! Le journal est un fichier du PC : une ligne JSON par appel, ajoutée à la fin, jamais réécrite.
+//! Rien de privé n'y entre : ni titre, ni texte, ni chemin. Seulement des comptes et des noms de commandes.
+
+use crate::ajout::maintenant;
+use crate::api::{Commande, appeler, catalogue, commande, verifier_appel};
+use crate::{Lieux, Rendu, Souci};
+use serde_json::{Value, json};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::time::Instant;
+
+/// Le code de cet outil dans la suite : Références de style.
+pub const OUTIL: &str = "RS";
+const INCONNU: &str = "inconnu";
+
+/// Ce que l'appelant dit de lui, et par où il arrive. Ce qu'il ne dit pas vaut « inconnu » : l'appel passe quand même.
+pub struct Appelant {
+    pub ia: String,
+    pub pour: String,
+    pub role: String,
+    pub raison: String,
+    porte: Porte,
+}
+
+/// Par où l'appel arrive : la commande, ou le serveur MCP d'une appli branchée.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Porte {
+    Commande,
+    Mcp,
+}
+
+/// Sur une ligne, sans blanc autour, 200 caractères au plus : ce qui vient de l'appelant ne déforme pas le journal.
+fn une_ligne(dit: &str) -> String {
+    dit.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect()
+}
+
+impl Appelant {
+    /// Ce que l'appelant dit de lui, dans l'ordre --ia, --pour, --role, --raison : l'option de sa ligne d'abord, sinon la variable
+    /// SUITE_IA, SUITE_POUR, SUITE_ROLE, SUITE_RAISON. Les mêmes dans tous les outils de la suite.
+    pub fn nouveau(porte: Porte, options: [Option<String>; 4]) -> Appelant {
+        let mut options = options.into_iter();
+        let mut dit = |variable: &str| options.next().flatten().or_else(|| std::env::var(variable).ok()).map(|v| une_ligne(&v)).filter(|v| !v.is_empty()).unwrap_or_else(|| INCONNU.into());
+        Appelant { ia: dit("SUITE_IA"), pour: dit("SUITE_POUR"), role: dit("SUITE_ROLE"), raison: dit("SUITE_RAISON"), porte }
+    }
+
+    /// Par la commande, qui ne dit rien de lui est la personne dans son terminal : rien ne lui est fermé, et ses appels ne sont pas notés.
+    /// Par le MCP, ce n'est jamais elle : une appli s'est branchée.
+    fn est_la_personne(&self) -> bool {
+        self.porte == Porte::Commande && [&self.ia, &self.pour, &self.role, &self.raison].iter().all(|dit| *dit == INCONNU)
+    }
+
+    /// Le nom que l'appli branchée donne d'elle-même, quand SUITE_IA n'a rien dit.
+    pub fn se_nomme(&mut self, appli: &str) {
+        let appli = une_ligne(appli);
+        if !appli.is_empty() {
+            self.ia = appli;
+        }
+    }
+}
+
+/// Les rôles de la convention : les mêmes noms dans tous les outils de la suite.
+pub const ROLES: [&str; 7] = ["lecture", "parallaxe", "animation", "carte", "images", "assistant", "pilote"];
+
+/// Les catégories qu'un rôle ouvre dans cet outil. Les studios viennent y chercher un style : ils lisent.
+/// L'assistant propose des textes et dépose ce que la personne désigne. Le pilote change aussi la bibliothèque.
+fn ouvertes(role: &str) -> Option<&'static [&'static str]> {
+    match role {
+        "lecture" | "parallaxe" | "animation" | "carte" | "images" => Some(&["lire"]),
+        "assistant" => Some(&["lire", "proposer", "deposer"]),
+        "pilote" => Some(&["lire", "proposer", "deposer", "monter"]),
+        _ => None,
+    }
+}
+
+/// Le rôle qui s'applique à cet appelant ; rien quand tout lui est ouvert. Sans rôle dit, c'est un assistant.
+fn role_de(qui: &Appelant) -> Option<&str> {
+    match qui.role.as_str() {
+        _ if qui.est_la_personne() => None,
+        INCONNU => Some("assistant"),
+        role => Some(role),
+    }
+}
+
+/// Les commandes que cet appelant peut lancer : c'est tout ce qu'on lui annonce.
+pub fn commandes_ouvertes(qui: &Appelant) -> Vec<Commande> {
+    let toutes = catalogue();
+    match role_de(qui) {
+        None => toutes,
+        Some(role) => toutes.into_iter().filter(|c| ouvertes(role).is_some_and(|o| o.contains(&c.categorie))).collect(),
+    }
+}
+
+/// Ce que cet appel demande : comment le nommer, sa catégorie, et s'il porte un geste qui reste celui de la personne.
+/// Une commande qui lit devient un changement dès qu'on lui donne de quoi supprimer ou réécrire.
+fn demande(c: &Commande, arguments: &Value) -> (String, &'static str, bool) {
+    // Un drapeau à faux ne demande rien.
+    let donne = |cle: &&&str| arguments.get(**cle).is_some_and(|v| !v.is_null() && *v != false);
+    let nomme = |argument: &str| format!("{} --{}", c.nom, argument.replace('_', "-"));
+    if let Some(geste) = c.gestes.iter().find(donne) {
+        return (nomme(geste), c.categorie, true);
+    }
+    match c.reserves.iter().find(donne) {
+        Some(reserve) => (nomme(reserve), "monter", false),
+        None => (c.nom.to_string(), c.categorie, false),
+    }
+}
+
+/// Le refus, si le rôle de l'appelant n'ouvre pas cet appel : ce qu'on lui dit, et ce qu'en garde le journal.
+fn refus(qui: &Appelant, quoi: &str, categorie: &str, geste: bool) -> Option<(Souci, String)> {
+    let role = role_de(qui)?;
+    let Some(ouvertes) = ouvertes(role) else {
+        return Some((Souci::ferme(format!("Rôle inconnu : {role}"), format!("Rôles : {}.", ROLES.join(", "))), "rien : rôle inconnu".into()));
+    };
+    if geste {
+        return Some((Souci::ferme(format!("« {quoi} » reste le geste de la personne : aucun rôle ne l'ouvre."), "Elle le fait elle-même, dans la page ou par la commande."), "rien : geste de la personne".into()));
+    }
+    if ouvertes.contains(&categorie) {
+        return None;
+    }
+    let il_faut = format!("« {quoi} » est dans « {categorie} » : il faut le rôle {}. La personne choisit le rôle en branchant l'outil.", if categorie == "monter" { "pilote" } else { "assistant ou pilote" });
+    let sans_le_dire = if qui.role == INCONNU { ", celui d'un appelant qui ne dit pas son rôle" } else { "" };
+    Some((Souci::ferme(format!("« {quoi} » est fermé au rôle « {role} »{sans_le_dire}."), format!("Ce rôle ouvre : {}. {il_faut}", ouvertes.join(", "))), format!("rien : fermé au rôle {role}")))
+}
+
+/// « 2 références », « 1 image déposée » : le nombre d'abord, c'est lui que le tableau de bord additionne.
+pub fn compte(n: u64, un: &str, plusieurs: &str) -> String {
+    format!("{n} {}", if n > 1 { plusieurs } else { un })
+}
+
+fn longueur(liste: &Value) -> u64 {
+    liste.as_array().map_or(0, |l| l.len() as u64)
+}
+
+/// Ce que l'appelant a reçu ou déposé, en quelques mots. Jamais un nom ni un texte : un compte.
+fn pris(nom: &str, arguments: &Value, r: &Value) -> String {
+    let nombre = |cle: &str| r[cle].as_u64().unwrap_or(0);
+    let somme = |liste: &str, cle: &str| r[liste].as_array().map_or(0, |l| l.iter().map(|e| e[cle].as_u64().unwrap_or(0)).sum());
+    match nom {
+        "liste" => compte(longueur(&r["references"]), "référence", "références"),
+        "categories" => compte(longueur(&r["categories"]), "catégorie", "catégories"),
+        "images" => compte(somme("rangs", "nombre"), "image", "images"),
+        "fiche" => "1 fiche".into(),
+        "groupes" => compte(longueur(&r["groupes"]), "groupe", "groupes"),
+        "chercher" => compte(longueur(&r["images"]) + longueur(&r["groupes"]), "résultat", "résultats"),
+        "commons" => compte(longueur(&r["photos"]), "photo trouvée", "photos trouvées"),
+        "credits" => compte(nombre("photos"), "crédit", "crédits"),
+        "extraits" => compte(longueur(&r["extraits"]), "extrait", "extraits"),
+        "etat" => compte(longueur(&r["lignes"]), "ligne", "lignes"),
+        // Donner seulement l'image, c'est lire son texte ; lui donner des mots, c'est en proposer un.
+        "decrire" if arguments.as_object().is_none_or(|a| a.keys().all(|cle| cle == "image")) => "1 texte".into(),
+        "decrire" | "grouper" | "planche" => "1 proposition".into(),
+        "ajouter" if r["video"] == true => "1 vidéo déposée".into(),
+        "ajouter" => "1 texte déposé".into(),
+        "lot" => compte(longueur(&r["ajoutees"]), "vidéo déposée", "vidéos déposées"),
+        "importer" | "prendre" => compte(longueur(&r["images"]), "image déposée", "images déposées"),
+        "synchroniser" => compte(somme("tableaux", "nouvelles"), "image déposée", "images déposées"),
+        "ranger" => compte(nombre("nombre"), "référence rangée", "références rangées"),
+        "provenance" => compte(nombre("nombre"), "image", "images"),
+        "decouper" => compte(longueur(&r["images"]), "image", "images"),
+        "transcrire" => compte(nombre("lignes"), "ligne", "lignes"),
+        _ => "1 changement".into(),
+    }
+}
+
+/// Le numéro du dernier appel noté : la fin du journal suffit, une ligne tient largement dans 4 Ko.
+fn dernier_numero(journal: &mut File) -> io::Result<u64> {
+    let taille = journal.metadata()?.len();
+    journal.seek(SeekFrom::Start(taille.saturating_sub(4096)))?;
+    let mut fin = Vec::new();
+    journal.read_to_end(&mut fin)?;
+    let fin = String::from_utf8_lossy(&fin);
+    Ok(fin.lines().rev().find_map(|l| serde_json::from_str::<Value>(l).ok()?["id"].as_str()?.rsplit('-').next()?.parse().ok()).unwrap_or(0))
+}
+
+/// Un appel, tel que le journal le garde.
+pub struct Appel<'a> {
+    pub commande: &'a str,
+    pub categorie: &'a str,
+    pub resultat: &'a str,
+    pub pris: String,
+    pub ms: u64,
+}
+
+/// Note un appel. Le journal ne fait jamais échouer un appel : s'il ne s'écrit pas, l'appel a quand même eu lieu.
+/// Le journal ne compte que les IA et les autres outils : les appels de la personne dans son terminal n'y entrent pas.
+pub fn noter(lieux: &Lieux, qui: &Appelant, appel: &Appel) {
+    if !qui.est_la_personne() {
+        let _ = ecrire(lieux, qui, appel);
+    }
+}
+
+/// Note une demande d'aide : le mode d'emploi, ou la description des commandes. Elle ne vise aucun projet.
+pub fn noter_l_aide(lieux: &Lieux, qui: &Appelant, commande: &str, pris: String) {
+    noter(lieux, qui, &Appel { commande, categorie: "lire", resultat: "ok", pris, ms: 0 });
+}
+
+fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
+    fs::create_dir_all(&lieux.journal)?;
+    // Un verrou à part : deux appels au même instant ne prennent pas le même numéro, et lire le journal n'attend jamais.
+    let verrou = OpenOptions::new().create(true).truncate(false).write(true).open(lieux.journal.join("appels.verrou"))?;
+    verrou.lock()?;
+    let mut journal = OpenOptions::new().create(true).read(true).append(true).open(lieux.journal.join("appels.jsonl"))?;
+    let (quand, t) = maintenant();
+    // « pris » commence par son compte : le même en chiffre, pour que le tableau de bord additionne sans relire la phrase.
+    let nombre: u64 = appel.pris.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let ligne = json!({
+        "id": format!("{OUTIL}-{:06}", dernier_numero(&mut journal)? + 1), "quand": quand, "outil": OUTIL, "projet": null,
+        "ia": qui.ia, "pour": qui.pour, "role": qui.role, "raison": qui.raison,
+        "commande": appel.commande, "categorie": appel.categorie, "resultat": appel.resultat, "pris": appel.pris, "nombre": nombre, "ms": appel.ms, "t": t,
+    });
+    journal.write_all(format!("{ligne}\n").as_bytes())
+}
+
+/// Note un appel qui n'a pas pu être lancé parce qu'il était mal écrit : c'est une panne, elle compte.
+pub fn noter_la_panne(lieux: &Lieux, qui: &Appelant, nom: &str) {
+    noter(lieux, qui, &Appel { commande: nom, categorie: commande(nom).map_or("", |c| c.categorie), resultat: "erreur", pris: "rien".into(), ms: 0 });
+}
+
+/// La catégorie de cet appel, s'il change ce qui est là alors que sa commande ne le fait pas d'habitude, et le refus si le rôle ne l'ouvre pas.
+fn juger(qui: &Appelant, nom: &str, arguments: &Value) -> (&'static str, bool, Option<(Souci, String)>) {
+    match commande(nom) {
+        Ok(c) => {
+            let (quoi, categorie, geste) = demande(&c, arguments);
+            (categorie, categorie != c.categorie, refus(qui, &quoi, categorie, geste))
+        }
+        Err(_) => ("", false, None),
+    }
+}
+
+/// Avant de rien lancer : l'appel est-il bien écrit, et le rôle de l'appelant l'ouvre-t-il ? Ce qui ne passe pas est noté dans le journal.
+pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value) -> Rendu<()> {
+    if let Err(souci) = verifier_appel(nom, arguments) {
+        noter_la_panne(lieux, qui, nom);
+        return Err(souci);
+    }
+    let (categorie, _, ferme) = juger(qui, nom, arguments);
+    match ferme {
+        Some((souci, pris)) => {
+            noter(lieux, qui, &Appel { commande: nom, categorie, resultat: "refuse", pris, ms: 0 });
+            Err(souci)
+        }
+        None => Ok(()),
+    }
+}
+
+/// Lance une commande pour le compte d'un appelant, si son rôle l'ouvre, et note l'appel dans le journal : réussi, refusé ou en panne.
+/// La page n'entre pas par ici : les gestes de la personne dans son écran ne sont pas notés.
+pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value) -> Rendu<Value> {
+    let debut = Instant::now();
+    let (categorie, change, ferme) = juger(qui, nom, arguments);
+    let (reponse, resultat, pris) = match ferme {
+        Some((souci, pris)) => (Err(souci), "refuse", pris),
+        None => match appeler(lieux, nom, arguments) {
+            // Une commande qui lit ou propose, lancée pour réécrire ce qui est là : c'est un changement.
+            Ok(r) => { let pris = if change { "1 changement".to_string() } else { pris(nom, arguments, &r) }; (Ok(r), "ok", pris) }
+            Err(souci) => (Err(souci), "erreur", "rien".to_string()),
+        },
+    };
+    noter(lieux, qui, &Appel { commande: nom, categorie, resultat, pris, ms: debut.elapsed().as_millis() as u64 });
+    reponse
+}

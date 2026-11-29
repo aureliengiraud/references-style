@@ -5,7 +5,7 @@
 mod mcp;
 mod page;
 
-use coeur::{Commande, Lieux, Rendu, Souci, appeler, catalogue, commande};
+use coeur::{Appelant, Commande, Lieux, Porte, Rendu, Souci, appeler_note, catalogue, commande, commandes_ouvertes, compte, noter_l_aide, noter_la_panne};
 use serde_json::{Map, Value, json};
 use std::process::ExitCode;
 
@@ -96,12 +96,20 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   --json, sur chaque commande : la réponse en JSON, toujours de la même forme.
   reference schema [commande]
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
-  reference mcp
-      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler. Il lit, il range, et il écrit le texte d'une image
-      tant que ce texte n'est pas relu. Il ne supprime rien (retirer), ne change pas une fiche (titre, « pourquoi », images gardées) ni les mots
-      d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne retire pas un élément d'une planche, ne règle
-      et ne retire pas un extrait animé (il les lit), ne télécharge rien, n'appelle jamais Internet (commons, prendre),
-      ne prend aucun fichier de ce PC et n'y lance aucun programme (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire, extraire, etat).
+  reference mcp [--ia …] [--pour SM] [--role parallaxe] [--raison \"…\"]
+      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler.
+      Tout se commande par lui comme par la commande : c'est le rôle donné à l'outil qui ouvre ou ferme.
+
+  Code mode : qui appelle, et par quel rôle. Les mêmes options dans tous les outils de la suite.
+  reference [--ia claude-code] [--pour SM] [--role parallaxe] [--raison \"…\"] <commande> …
+      L'IA qui appelle, l'outil pour lequel elle travaille (son code : SM, SV…), son rôle, et pourquoi en une phrase.
+      Avant le nom de la commande (après aussi, sauf --pour dans decrire, grouper et chercher, où il dit l'usage),
+      ou par les variables SUITE_IA, SUITE_POUR, SUITE_ROLE, SUITE_RAISON ; l'option gagne sur la variable.
+      Rôles : lecture, parallaxe, animation, carte, images (lisent) ; assistant (lit, propose, dépose) ; pilote (tout).
+      Sans rôle dit, c'est assistant. Sans rien dire de soi, c'est toi dans ton terminal : rien n'est fermé, rien n'est noté.
+      Dire qu'un texte est relu (--relu) reste ton geste : aucun rôle ne l'ouvre.
+      Chaque appel d'une IA ou d'un autre outil est noté dans appels.jsonl, dans le dossier des vidéos (ou celui de REFERENCES_JOURNAL) :
+      qui, pour quel outil, quelle commande, combien de choses prises. Jamais un titre, un texte ni un chemin.
 
 Les écrans de la page pas encore refaits sont dans : node outil/reference.mjs ui";
 
@@ -154,6 +162,35 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
         _ => {}
     }
     Ok((Value::Object(arguments), en_json))
+}
+
+/// Ce que l'appelant dit de lui sur sa ligne, dans l'ordre que le cœur attend : les mêmes options dans toute la suite.
+const PRESENTATION: [&str; 4] = ["ia", "pour", "role", "raison"];
+
+/// Retire de la ligne ce que l'appelant dit de lui. Avant le nom de la commande, les quatre options sont toujours les siennes ;
+/// après aussi, sauf celle que la commande a déjà pour elle (--pour, l'usage, dans decrire, grouper et chercher).
+fn se_presenter(args: &[String]) -> Rendu<([Option<String>; 4], Vec<String>)> {
+    let mut dit = [None, None, None, None];
+    let mut reste = Vec::new();
+    // Les options de la commande, une fois son nom passé.
+    let mut propres: Option<Vec<String>> = None;
+    let mut suite = args.iter();
+    while let Some(arg) = suite.next() {
+        let option = arg.strip_prefix("--").map(|o| o.split_once('=').map_or((o, None), |(o, v)| (o, Some(v))));
+        let rang = option.and_then(|(o, _)| PRESENTATION.iter().position(|p| *p == o)).filter(|rang| !propres.as_ref().is_some_and(|p| p.iter().any(|o| o == PRESENTATION[*rang])));
+        match (rang, option) {
+            (Some(rang), Some((o, collee))) => {
+                dit[rang] = Some(collee.map(String::from).or_else(|| suite.next().cloned()).ok_or_else(|| Souci::new(format!("Il manque la valeur de --{o}."), ""))?);
+            }
+            _ => {
+                if propres.is_none() && option.is_none() {
+                    propres = Some(commande(arg).ok().and_then(|c| c.entree["properties"].as_object().map(|p| p.keys().cloned().collect())).unwrap_or_default());
+                }
+                reste.push(arg.clone());
+            }
+        }
+    }
+    Ok((dit, reste))
 }
 
 fn pluriel(n: u64, mot: &str) -> String {
@@ -355,15 +392,19 @@ fn en_json(valeur: &Value) -> String {
 
 /// Fait ce que la ligne de commande demande. Rend faux quand le travail s'est arrêté avant la fin : sa réponse est dite, mais la commande n'a pas réussi.
 fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
+    let (dit, args) = se_presenter(args)?;
     let nom = args.first().map(String::as_str).unwrap_or("");
+    let qui = Appelant::nouveau(if nom == "mcp" { Porte::Mcp } else { Porte::Commande }, dit);
     if nom == "schema" {
-        let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => catalogue() };
-        let commandes: Vec<Value> = choisies.iter().map(|c| json!({ "nom": c.nom, "resume": c.resume, "entree": c.entree, "sortie": c.sortie })).collect();
+        // Un appelant qui se présente ne voit que les commandes que son rôle ouvre.
+        let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => commandes_ouvertes(&qui) };
+        let commandes: Vec<Value> = choisies.iter().map(|c| json!({ "nom": c.nom, "resume": c.resume, "categorie": c.categorie, "entree": c.entree, "sortie": c.sortie })).collect();
         println!("{}", en_json(&json!({ "commandes": commandes })));
+        noter_l_aide(lieux, &qui, "schema", compte(commandes.len() as u64, "commande", "commandes"));
         return Ok(true);
     }
     if nom == "mcp" {
-        mcp::servir(lieux, std::io::stdin().lock(), std::io::stdout().lock());
+        mcp::servir(lieux, qui, std::io::stdin().lock(), std::io::stdout().lock());
         return Ok(true);
     }
     if nom == "ui" {
@@ -376,10 +417,12 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     }
     let Some(c) = catalogue().into_iter().find(|c| c.nom == nom) else {
         println!("{MODE_D_EMPLOI}");
+        noter_l_aide(lieux, &qui, "aide", "1 mode d'emploi".into());
         return Ok(true);
     };
-    let (arguments, json) = lire(&c, &args[1..])?;
-    let reponse = appeler(lieux, nom, &arguments)?;
+    // Une ligne de commande mal écrite est une panne : elle est notée elle aussi.
+    let (arguments, json) = lire(&c, &args[1..]).inspect_err(|_| noter_la_panne(lieux, &qui, nom))?;
+    let reponse = appeler_note(lieux, &qui, nom, &arguments)?;
     if json {
         println!("{}", en_json(&reponse));
     } else {

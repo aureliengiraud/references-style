@@ -194,7 +194,7 @@ mod essais {
     fn si_le_depot_refuse_le_dossier_du_pc_revient() {
         let racine = std::env::temp_dir().join(format!("reference-fiches-{}", std::process::id()));
         let _ = fs::remove_dir_all(&racine);
-        let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos") };
+        let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos"), journal: racine.join("journal") };
         let fichier = lieux.depot.join("references/une-balade/reference.json");
         fs::create_dir_all(fichier.parent().unwrap()).unwrap();
         fs::write(&fichier, r#"{ "plateforme": "youtube", "titre": "Une balade" }"#).unwrap();

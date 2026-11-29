@@ -20,23 +20,24 @@ use serde_json::{Map, Value, json};
 
 pub struct Commande {
     pub nom: &'static str,
+    /// Sa catégorie dans la convention « Code mode » de la suite : lire, proposer, deposer, monter (changer la bibliothèque).
+    /// C'est par elle qu'un rôle ouvre ou ferme une commande.
+    pub categorie: &'static str,
     pub resume: &'static str,
     /// Sur la ligne de commande, l'argument qui reçoit les mots sans tiret, et s'il en prend plusieurs.
     pub cibles: Option<(&'static str, bool)>,
     /// Ce qu'elle attend et ce qu'elle rend, en JSON Schema.
     pub entree: Value,
     pub sortie: Value,
-    /// Les arguments qui suppriment quelque chose ou réécrivent ses mots : permis à la commande et à la page, jamais au MCP.
-    /// Avec TOUTE, c'est la commande entière qui reste à la personne.
+    /// Les arguments qui suppriment quelque chose ou réécrivent ses mots : avec l'un d'eux, l'appel change la bibliothèque
+    /// (catégorie « monter »), même si la commande ne fait d'habitude que lire ou proposer.
     pub reserves: &'static [&'static str],
+    /// Les arguments qui restent le geste de la personne (dire qu'un texte est relu) : aucun rôle ne les ouvre.
+    pub gestes: &'static [&'static str],
     /// Les arguments qui désignent des fichiers de ce PC : ils se donnent à la main, dans un terminal.
     /// La page ne les transmet jamais : aucun chemin ne vient du navigateur.
     pub chemins: &'static [&'static str],
 }
-
-/// Dans « reserves » : la commande entière reste un geste de la personne (elle lance un programme sur son PC, ou remplace
-/// ce qu'il a choisi). Le MCP ne l'annonce pas et ne la lance pas.
-pub const TOUTE: &str = "*";
 
 fn texte(description: &str) -> Value {
     json!({ "type": "string", "description": description })
@@ -115,6 +116,7 @@ pub fn catalogue() -> Vec<Commande> {
     vec![
         Commande {
             nom: "liste",
+            categorie: "lire",
             resume: "Les références de la bibliothèque : toutes, celles d'une catégorie ou d'un dossier, ou celles qui restent à ranger.",
             cibles: None,
             entree: objet(&[("dans", texte(OU)), ("a_ranger", oui("Seulement les références sans catégorie."))], &[]),
@@ -122,10 +124,12 @@ pub fn catalogue() -> Vec<Commande> {
                 ("image", texte("Sa première image gardée, « reference/image.jpg » ; vide si elle n'en a pas.")),
             ]), "Par nom."))], &["references"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "ranger",
+            categorie: "monter",
             resume: "Range des références, par leurs noms ou toute une série, dans une catégorie ou un dossier, créés au besoin. Aucun fichier ne bouge.",
             cibles: Some(("noms", true)),
             entree: objet(&[
@@ -139,10 +143,12 @@ pub fn catalogue() -> Vec<Commande> {
                 ("creations", textes("Ce qui a été créé en passant, en phrases.")),
             ], &["nombre", "ou", "creations"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "categories",
+            categorie: "lire",
             resume: "Les catégories dans leur ordre, leurs dossiers, leur nombre de références, leur miniature, et ce qui reste à ranger.",
             cibles: None,
             entree: objet(&[], &[]),
@@ -151,10 +157,12 @@ pub fn catalogue() -> Vec<Commande> {
                 ("a_ranger", nombre("Les références sans catégorie.")),
             ], &["categories", "a_ranger"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "categorie",
+            categorie: "monter",
             resume: "Crée une catégorie ou un dossier, change son titre ou sa miniature, ou le retire s'il est vide.",
             cibles: Some(("chemin", false)),
             entree: objet(&[
@@ -165,10 +173,12 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["chemin"]),
             sortie: objet(&[("phrase", texte("Ce qui a été fait."))], &["phrase"]),
             reserves: &["retirer"],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "images",
+            categorie: "lire",
             resume: "Les images par provenance (Pinterest, autres vidéos, mon parcours) : leurs nombres, ou leurs noms pour une provenance.",
             cibles: None,
             entree: objet(&[("dans", texte(OU)), ("source", texte("Une provenance : pinterest, video, moi, midjourney, web, fichier. Donne les noms des images de ce rang."))], &[]),
@@ -177,10 +187,12 @@ pub fn catalogue() -> Vec<Commande> {
                 ("images", textes("« reference/image.jpg », seulement quand une provenance est demandée.")),
             ], &["source", "titre", "nombre"]), "Un rang par provenance."))], &["rangs"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "provenance",
+            categorie: "monter",
             resume: "Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : ses propres photos.",
             cibles: Some(("cibles", true)),
             entree: objet(&[
@@ -189,10 +201,12 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["cibles", "source"]),
             sortie: objet(&[("nombre", nombre("Les images concernées.")), ("rang", texte("Le rang où elles se lisent maintenant."))], &["nombre", "rang"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "fiche",
+            categorie: "lire",
             resume: "La fiche d'une référence : ses images gardées, ses photos ajoutées, les images de la vidéo sur ce PC, où lire son texte. Peut la renommer.",
             cibles: Some(("nom", false)),
             entree: objet(&[
@@ -214,10 +228,12 @@ pub fn catalogue() -> Vec<Commande> {
                     "items": element_dit(&[("google", texte("L'adresse de sa recherche Google Images, à ouvrir : l'outil n'y prend rien, c'est lui qui choisit."))]) })),
             ]),
             reserves: &["titre", "pourquoi", "images"],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "decouper",
+            categorie: "monter",
             resume: "Redécoupe la vidéo d'une référence en images sur ce PC (ffmpeg), puis en garde dix au plus, réparties, dans le dépôt.",
             cibles: Some(("nom", false)),
             entree: objet(&[
@@ -228,11 +244,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("decoupees", nombre("Les images découpées, qui attendent sur ce PC.")),
                 ("images", textes("Celles gardées dans le dépôt.")),
             ], &["decoupees", "images"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "capturer",
+            categorie: "monter",
             resume: "Ajoute aux images découpées celle d'une seconde précise de la vidéo (ffmpeg). Elle attend sur ce PC : « fiche » la garde.",
             cibles: Some(("nom", false)),
             entree: objet(&[
@@ -240,11 +258,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("seconde", decimal("Où prendre l'image dans la vidéo, en secondes : 134.5.")),
             ], &["nom"]),
             sortie: objet(&[("image", texte("Le nom de l'image, d'après sa seconde : 002m14s.jpg."))], &["image"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "transcrire",
+            categorie: "monter",
             resume: "(Ré)écrit le texte d'une vidéo, transcript.md : depuis ses sous-titres, sinon en transcrivant son audio sur ce PC (Whisper, dans ffmpeg).",
             cibles: Some(("nom", false)),
             entree: objet(&[("nom", texte("Le nom de la référence, celui de « liste »."))], &["nom"]),
@@ -252,11 +272,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("lignes", nombre("Les lignes de texte trouvées ; 0 si la vidéo ne parle pas.")),
                 ("transcript", texte("Où lire le texte, depuis le dépôt : « references/<nom>/transcript.md ».")),
             ], &["lignes", "transcript"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "ajouter",
+            categorie: "deposer",
             resume: "Fait d'un lien YouTube ou Instagram une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte et dix images au plus vont dans le dépôt.",
             cibles: Some(("lien", false)),
             entree: objet(&[
@@ -274,11 +296,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("decoupees", nombre("Les images découpées, qui attendent sur ce PC.")),
                 ("images", textes("Celles gardées dans le dépôt.")),
             ], &["nom", "titre", "video", "lignes", "decoupees", "images"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "importer",
+            categorie: "deposer",
             resume: "Fait entrer des images de ce PC, ou choisies sur le web par leur adresse, dans la bibliothèque : une collection (un artiste, un thème), créée au besoin, ou les photos ajoutées à la fiche d'une vidéo. Une copie légère va dans le dépôt, l'original reste sur le PC.",
             cibles: Some(("chemins", true)),
             entree: objet(&[
@@ -294,11 +318,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("images", textes("Les images entrées, par nom.")),
                 ("refusees", liste_de(objet(&[("fichier", texte("")), ("raison", texte(""))], &["fichier", "raison"]), "Ce qui n'est pas entré, et pourquoi.")),
             ], &["nom", "images", "refusees"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &["chemins"],
         },
         Commande {
             nom: "lot",
+            categorie: "deposer",
             resume: "Les vidéos d'une chaîne ou d'une liste de lecture YouTube, par passages : vingt au plus à la fois (yt-dlp). Ce qui est déjà là n'est pas refait : relancer la même commande reprend où le lot s'est arrêté.",
             cibles: Some(("lien", false)),
             entree: objet(&[
@@ -318,11 +344,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("restent", nombre("Celles qui restent à prendre : relancer la même commande.")),
                 ("arret", texte_ou_rien("Pourquoi le lot s'est arrêté avant la fin de son passage (la plateforme bloque) ; rien s'il est allé au bout.")),
             ], &["trouvees", "deja", "ajoutees", "erreurs", "restent", "arret"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "decrire",
+            categorie: "proposer",
             resume: "Écrit ou retouche le texte d'une image : son sujet, sa composition, son style, son art digital, ses catégories, ses usages. Sans rien donner, rend le texte tel qu'il est. Un texte relu ne se change pas sans redire « relu ».",
             cibles: Some(("image", false)),
             entree: objet(&[
@@ -337,11 +365,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("relu", oui("Il a relu ce texte. Un texte écrit par une IA reste « pas relu » tant qu'il ne l'a pas dit lui-même.")),
             ], &["image"]),
             sortie: objet(&texte_d_image(vec![("image", texte("L'image décrite."))]), &["image", "sujet", "composition", "style", "art", "categories", "pour", "lien", "relu"]),
-            reserves: &["relu"],
+            reserves: &[],
+            gestes: &["relu"],
             chemins: &[],
         },
         Commande {
             nom: "grouper",
+            categorie: "proposer",
             resume: "Crée ou complète un groupe : des images et un texte qui vont ensemble (sans image, c'est un thème). Le refaire ajoute des images et retouche ce qui est donné.",
             cibles: Some(("titre", false)),
             entree: objet(&[
@@ -354,19 +384,23 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["titre"]),
             sortie: groupe_dit(),
             reserves: &["texte", "remplacer"],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "groupes",
+            categorie: "lire",
             resume: "Les groupes et les thèmes, par nom : leur titre, leur texte, leurs images.",
             cibles: None,
             entree: objet(&[], &[]),
             sortie: objet(&[("groupes", liste_de(groupe_dit(), ""))], &["groupes"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "chercher",
+            categorie: "lire",
             resume: "Cherche dans la bibliothèque : les images, avec leur texte et leurs groupes, et les groupes. Tous les mots doivent s'y trouver ; les majuscules et les accents ne comptent pas.",
             cibles: Some(("mots", true)),
             entree: objet(&[
@@ -384,10 +418,12 @@ pub fn catalogue() -> Vec<Commande> {
                 ("groupes", liste_de(groupe_dit(), "Par nom.")),
             ], &["images", "groupes"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "retirer",
+            categorie: "monter",
             resume: "Retire une image de sa référence (son texte et sa place dans les groupes suivent ; l'original reste sur ce PC), ou retire un groupe (ses images restent).",
             cibles: Some(("image", false)),
             entree: objet(&[
@@ -395,11 +431,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("groupe", texte("Le groupe à retirer, par son nom ou son titre.")),
             ], &[]),
             sortie: objet(&[("image", texte_ou_rien("L'image retirée.")), ("groupe", texte_ou_rien("Le nom du groupe retiré."))], &["image", "groupe"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "lier",
+            categorie: "monter",
             resume: "Lie un tableau Pinterest à une référence : c'est de lui que viendront ses épingles. Un tableau déjà lié est remplacé ; les épingles déjà prises restent notées.",
             cibles: Some(("nom", false)),
             entree: objet(&[
@@ -407,11 +445,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("tableau", texte("L'adresse du tableau : https://www.pinterest.com/<compte>/<tableau>/. Le tableau doit être public.")),
             ], &["nom", "tableau"]),
             sortie: objet(&[("nom", texte("")), ("tableau", texte("L'adresse du tableau, rangée sans ce qui suit son nom."))], &["nom", "tableau"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "synchroniser",
+            categorie: "deposer",
             resume: "Prend les nouvelles images des tableaux Pinterest liés : gallery-dl lit chaque tableau, puis seules les images des épingles pas encore prises sont téléchargées. Une épingle prise ne revient pas, même si son image est retirée.",
             cibles: Some(("noms", true)),
             entree: objet(&[("noms", textes("Les références dont le tableau est à lire. Sans nom : toutes celles qui ont un tableau lié."))], &[]),
@@ -423,11 +463,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("refusees", liste_de(objet(&[("id", texte("Le numéro de l'épingle.")), ("raison", texte(""))], &["id", "raison"]), "Les épingles qui ne sont pas entrées, et pourquoi. Elles seront retentées.")),
                 ("ignorees", nombre("Ce que le tableau montre d'autre que des images : vidéos, sons, textes.")),
             ], &["nom", "tableau", "nouvelles", "deja", "refusees", "ignorees"]), "Un bilan par référence."))], &["tableaux"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "planche",
+            categorie: "proposer",
             resume: "Crée ou complète une planche de référence : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos. Range aussi des images de la planche dans un élément.",
             cibles: Some(("titre", false)),
             entree: objet(&[
@@ -442,10 +484,12 @@ pub fn catalogue() -> Vec<Commande> {
                 ("elements", liste_de(element_dit(&[]), "Dans l'ordre où ils ont été ajoutés.")),
             ], &["nom", "titre", "elements"]),
             reserves: &["retirer"],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "commons",
+            categorie: "proposer",
             resume: "Cherche sur Wikimedia Commons des photos libres pour un élément d'une planche : vingt au plus, avec leur auteur et leur licence. Rien n'est téléchargé : « prendre » range celles qu'il coche.",
             cibles: Some(("planche", false)),
             entree: objet(&[
@@ -464,11 +508,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ], &["id", "titre", "auteur", "licence", "largeur", "hauteur", "vignette", "page", "deja"]), "Dans l'ordre de Commons. Ce qui n'est pas une image (PDF, film, son) est écarté.")),
             ], &["nom", "element", "mots", "photos"]),
             // Le MCP n'appelle jamais Internet : chercher sur Commons reste un geste de la personne.
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "prendre",
+            categorie: "deposer",
             resume: "Range dans un élément d'une planche les photos de Wikimedia Commons qu'il a cochées, vingt au plus : l'image réduite à 1920 de large est téléchargée, avec son auteur, sa licence et sa page d'origine.",
             cibles: Some(("planche", false)),
             entree: objet(&[
@@ -482,20 +528,24 @@ pub fn catalogue() -> Vec<Commande> {
                 ("deja", nombre("Les photos cochées qui étaient déjà dans la planche : elles ne sont pas reprises.")),
                 ("refusees", liste_de(objet(&[("photo", texte("Son titre, sinon ce qui a été donné.")), ("raison", texte(""))], &["photo", "raison"]), "Ce qui n'est pas entré, et pourquoi.")),
             ], &["nom", "element", "images", "deja", "refusees"]),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "credits",
+            categorie: "lire",
             resume: "Les crédits d'une planche, à mettre sous la vidéo : une ligne par photo de Wikimedia Commons (titre, auteur, licence, page). Une image prise ailleurs n'en a pas : c'est un modèle.",
             cibles: Some(("planche", false)),
             entree: objet(&[("planche", texte("Le nom de la planche."))], &["planche"]),
             sortie: objet(&[("photos", nombre("Les photos créditées.")), ("texte", texte("Le texte à copier ; vide s'il n'y a rien à créditer."))], &["photos", "texte"]),
             reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "extraire",
+            categorie: "monter",
             resume: "Découpe un passage d'une vidéo (ffmpeg), dans un cadre, et le garde sur ce PC comme modèle animé : son clip, un dessin par pose, la cadence et le sens de la boucle mesurés.",
             cibles: Some(("nom", false)),
             entree: objet(&[
@@ -509,11 +559,13 @@ pub fn catalogue() -> Vec<Commande> {
                 ("remplacer", oui("Refait l'extrait qui porte déjà ce nom. L'ancien reste si le nouveau rate.")),
             ], &["nom", "element", "debut", "fin"]),
             sortie: extrait_dit(),
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "regler",
+            categorie: "monter",
             resume: "Règle un extrait animé : ses poses gardées, sa cadence, le sens de sa boucle, son genre, sa note, son nom affiché. L'ordre des poses suit.",
             cibles: Some(("nom", false)),
             entree: objet(&[
@@ -528,11 +580,13 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["nom", "extrait"]),
             sortie: extrait_dit(),
             // Les poses gardées, la cadence, le sens : ses choix sur le modèle. Le MCP les lit, il ne les change pas.
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "extraits",
+            categorie: "lire",
             resume: "Les extraits animés d'une vidéo, dans l'ordre du film : leurs poses, leur cadence, leur dossier sur ce PC, et les demandes prêtes à coller dans Studio Image et Studio Motion.",
             cibles: Some(("nom", false)),
             entree: objet(&[
@@ -542,10 +596,12 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["nom"]),
             sortie: objet(&[("extraits", liste_de(extrait_dit(), "Dans l'ordre du film ; après un retrait, ceux qui restent."))], &["extraits"]),
             reserves: &["retirer"],
+            gestes: &[],
             chemins: &[],
         },
         Commande {
             nom: "etat",
+            categorie: "lire",
             resume: "Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer : yt-dlp, Deno, ffmpeg, Whisper et son modèle, gallery-dl.",
             cibles: None,
             entree: objet(&[], &[]),
@@ -560,7 +616,8 @@ pub fn catalogue() -> Vec<Commande> {
                 ], &["quoi", "ok", "detail", "geste", "facultatif"]), "Une ligne par programme, toujours dans le même ordre.")),
             ], &["pret", "lignes"]),
             // Regarder ce qui est installé lance ces programmes sur son PC : par le MCP, non.
-            reserves: &[TOUTE],
+            reserves: &[],
+            gestes: &[],
             chemins: &[],
         },
     ]

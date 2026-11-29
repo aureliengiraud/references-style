@@ -897,6 +897,7 @@ export const GENRES = ['boucle', 'rotation', 'deplacement', 'effet'];
 const UN_DESSIN = ['rotation', 'deplacement']; // un seul dessin qui tourne ou qui glisse : pas de poses à chercher
 const SENS = ['allerRetour', 'rond'];
 const MAX_EXTRAIT = 20, MAX_POSES = 24, GRILLE = 32;
+const PATIENT = { maxRetries: 5, retryDelay: 100 }; // sous Windows, un lecteur qui vient de lâcher le clip le tient encore un instant
 
 const virgule = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
 const enListe = (mots) => (mots.length > 1 ? `${mots.slice(0, -1).join(', ')} et ${mots.at(-1)}` : mots[0] ?? '');
@@ -1043,7 +1044,7 @@ export async function extraire(nom, { element, genre = 'boucle', debut, fin, cad
     const cadence = UN_DESSIN.includes(genre) ? 0 : Math.max(1, Math.round(suite.length / duree));
     ecrireJson(join(travail, 'extrait.json'), { element, genre, debut, fin, cadre: cadre ?? null, images_par_seconde: ips, poses, suite, cadence, sens,
       ordre: ordreDe(poses, sens), note: '', cree_le: new Date().toLocaleDateString('sv') });
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, ...PATIENT });
     mkdirSync(join(videos, nom, 'extraits'), { recursive: true });
     await renommer(travail, dir);
   } catch (e) {
@@ -1082,7 +1083,7 @@ export function reglerExtrait(nom, extrait, champs = {}, { depot = DEPOT, videos
 
 /** Retire un extrait : son dossier part, la vidéo reste. */
 export function retirerExtrait(nom, extrait, { depot = DEPOT, videos = VIDEOS } = {}) {
-  rmSync(dossierExtrait(nom, extrait, { depot, videos }), { recursive: true });
+  rmSync(dossierExtrait(nom, extrait, { depot, videos }), { recursive: true, ...PATIENT });
 }
 
 /** Envoie un fichier, en entier ou par morceau (Range) : le lecteur vidéo en a besoin pour se déplacer dans la vidéo. */

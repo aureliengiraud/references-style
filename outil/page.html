@@ -989,6 +989,8 @@ const virgule = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
 const temps = (t) => { const d = Math.round(t * 10); return `${String(Math.floor(d / 600)).padStart(2, '0')}:${String(Math.floor(d % 600 / 10)).padStart(2, '0')},${d % 10}`; };
 const lireTemps = (texte) => { const [s, m = 0] = texte.trim().replace(',', '.').split(':').reverse().map(Number); return texte.trim() ? m * 60 + s : NaN; };
 const copier = async (texte, fait, sinon) => (await navigator.clipboard.writeText(texte).then(() => true, () => false) ? fait : sinon);
+/** Le lecteur lâche son fichier : sous Windows, un fichier ouvert empêche de renommer ou de retirer son dossier. */
+const lacher = (lecteur) => { if (lecteur.hasAttribute('src')) { lecteur.removeAttribute('src'); lecteur.load(); } };
 const direExtraits = (texte) => { $('#message-extraits').textContent = texte; };
 const direCadrer = (texte) => { $('#message-cadrer').textContent = texte; };
 const direPoses = (texte) => { $('#message-poses').textContent = texte; };
@@ -1016,7 +1018,7 @@ async function voirExtraits(nom, choisi) {
     el('img', { src: `/extrait/${nom}/${e.nom}/${(e.poses.find((p) => p.gardee) ?? e.poses[0]).fichier}`, alt: '', loading: 'lazy' }),
     el('h3', {}, e.element),
     el('p', { className: 'doux' }, `${GENRES[e.genre][0]} · ${e.detail}`),
-    el('p', { className: 'doux' }, `À ${temps(e.debut).slice(0, 5)} dans la vidéo`),
+    el('p', { className: 'doux' }, `À ${temps(e.debut).split(',')[0]} dans la vidéo`),
     el('div', { className: 'rangee' },
       el('a', { href: `#/extrait/${nom}/${e.nom}` }, 'Revoir les poses'),
       el('button', { onclick: () => essayer(direExtraits, async () => { const r = await api('POST', '/api/dossier', { nom, extrait: e.nom }); return `${r.ouvert ? 'Dossier ouvert' : 'Le dossier est ici'} : ${r.dossier}`; }) }, 'Ouvrir le dossier'),
@@ -1160,7 +1162,7 @@ function direGenre() {
   const seul = !extrait.cadence || UN_DESSIN.includes($('#fiche-genre').value), duree = extrait.fin - extrait.debut;
   $('#reglages-boucle').hidden = seul;
   $('#extrait-clip').hidden = !seul;
-  if (seul) { lireBoucle(false); $('#extrait-clip').src = `/extrait/${deVideo.nom}/${extrait.nom}/clip.mkv`; $('#extrait-clip').play().catch(() => {}); } else $('#extrait-clip').removeAttribute('src');
+  if (seul) { lireBoucle(false); $('#extrait-clip').src = `/extrait/${deVideo.nom}/${extrait.nom}/clip.mkv`; $('#extrait-clip').play().catch(() => {}); } else lacher($('#extrait-clip'));
   $('#poses-aide').textContent = seul ? "Une rotation ou un déplacement n'a qu'un dessin : le premier du passage."
     : `L'outil a lu les ${Math.round(duree * extrait.images_par_seconde)} images et n'a gardé que celles où le dessin change. Décoche celles que tu ne veux pas.`;
 }
@@ -1209,8 +1211,7 @@ $('#fiche-extrait').onsubmit = (evenement) => {
   });
 };
 $('#retirer-extrait').onclick = () => essayer(direPoses, async () => {
-  $('#extrait-clip').removeAttribute('src'); // le lecteur lâche le clip : sous Windows, un fichier ouvert empêche de retirer son dossier
-  $('#extrait-clip').load();
+  lacher($('#extrait-clip'));
   await api('DELETE', `/api/extraits/${deVideo.nom}/${extrait.nom}`);
   location.hash = `/extraits/${deVideo.nom}`;
 });
@@ -1230,9 +1231,9 @@ async function afficher() {
   direPlanche('');
   if (vue !== 'detail') video.pause();
   direExtraits('');
-  // Hors de leur écran, les lecteurs des extraits lâchent leurs fichiers : sous Windows, un fichier ouvert empêche de renommer ou de retirer son dossier.
-  if (vue !== 'extrait-cadrer' && film.hasAttribute('src')) { film.removeAttribute('src'); film.load(); }
-  if (vue !== 'extrait-poses') { clearInterval(minuterie); minuterie = null; if ($('#extrait-clip').hasAttribute('src')) { $('#extrait-clip').removeAttribute('src'); $('#extrait-clip').load(); } }
+  // Hors de leur écran, les lecteurs des extraits lâchent leurs fichiers.
+  if (vue !== 'extrait-cadrer') lacher(film);
+  if (vue !== 'extrait-poses') { clearInterval(minuterie); minuterie = null; lacher($('#extrait-clip')); }
   if (vue.startsWith('extrait')) {
     const [nom, cle] = chemin.split('/').slice(2).map(decodeURIComponent);
     try {

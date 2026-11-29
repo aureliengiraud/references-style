@@ -86,6 +86,8 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   reference extraits <nom> [--extrait <extrait>] [--retirer <extrait>]
       Une ligne par extrait : nom, genre, résumé, dossier. Avec --extrait : les demandes prêtes à coller dans Studio Image,
       Studio Motion et la rotoscopie. --retirer : le dossier de l'extrait part, la vidéo reste.
+  reference etat
+      Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer.
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
@@ -99,9 +101,9 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
       tant que ce texte n'est pas relu. Il ne supprime rien (retirer), ne change pas une fiche (titre, « pourquoi », images gardées) ni les mots
       d'un groupe, ne dit pas un texte relu, ne lie pas un tableau Pinterest, ne retire pas un élément d'une planche, ne règle
       et ne retire pas un extrait animé (il les lit), ne télécharge rien, n'appelle jamais Internet (commons, prendre),
-      ne prend aucun fichier de ce PC et n'y lance aucun programme (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire, extraire).
+      ne prend aucun fichier de ce PC et n'y lance aucun programme (ajouter, lot, importer, synchroniser, decouper, capturer, transcrire, extraire, etat).
 
-Le reste (etat, et les écrans de la page) est encore dans : node outil/reference.mjs";
+Les écrans de la page pas encore refaits sont dans : node outil/reference.mjs ui";
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -326,6 +328,10 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             lignes
         }
         "credits" => vec![if nombre(&r["photos"]) == 0 { "Aucune photo de Commons dans cette planche : rien à créditer.".into() } else { texte(&r["texte"]) }],
+        "etat" => liste(&r["lignes"]).iter().map(|l| {
+            let ok = l["ok"] == true;
+            format!("{}  {} : {}", if ok { "ok    " } else { "manque" }, texte(&l["quoi"]), if ok { texte(&l["detail"]) } else { format!("manque, {}", texte(&l["geste"])) })
+        }).collect(),
         "extraire" => vec![format!("Extrait prêt : {} ({})", texte(&r["nom"]), texte(&r["detail"])), format!("  dossier : {}", texte(&r["dossier"]))],
         "regler" => vec![format!("{} : {}, ordre {}", texte(&r["nom"]), texte(&r["detail"]), liste(&r["ordre"]).iter().map(Value::to_string).collect::<Vec<_>>().join(", "))],
         "extraits" => {
@@ -381,7 +387,8 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
             println!("{ligne}");
         }
     }
-    Ok(!reponse["arret"].is_string())
+    // Un lot que la plateforme arrête, ou un état où il manque de quoi ajouter une vidéo : la réponse est dite, la commande finit en échec.
+    Ok(!reponse["arret"].is_string() && reponse["pret"] != false)
 }
 
 fn main() -> ExitCode {

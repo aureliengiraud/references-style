@@ -5,6 +5,7 @@
 use crate::ajout::{Demande, ajouter};
 use crate::bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, chercher, decrire, groupes, grouper, retirer};
 use crate::decoupe::{capturer, decouper};
+use crate::etat::etat;
 use crate::extraits::{Extraction, Retouche, extraire, extraits, regler_extrait, retirer_extrait};
 use crate::fiches::{Changement, regler_fiche};
 use crate::transcript::transcrire;
@@ -543,6 +544,25 @@ pub fn catalogue() -> Vec<Commande> {
             reserves: &["retirer"],
             chemins: &[],
         },
+        Commande {
+            nom: "etat",
+            resume: "Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer : yt-dlp, Deno, ffmpeg, Whisper et son modèle, gallery-dl.",
+            cibles: None,
+            entree: objet(&[], &[]),
+            sortie: objet(&[
+                ("pret", oui("Il y a de quoi ajouter une vidéo : ce qui manque, s'il manque quelque chose, est facultatif.")),
+                ("lignes", liste_de(objet(&[
+                    ("quoi", texte("Le programme, et à quoi il sert.")),
+                    ("ok", oui("Il est là.")),
+                    ("detail", texte("Ce qu'il dit de lui, sur une ligne (sa version) ; « manque » s'il n'est pas là.")),
+                    ("geste", texte("La commande qui l'installe, ou ce qu'il faut poser et où.")),
+                    ("facultatif", oui("Il ne sert qu'aux vidéos sans sous-titres ou aux tableaux Pinterest.")),
+                ], &["quoi", "ok", "detail", "geste", "facultatif"]), "Une ligne par programme, toujours dans le même ordre.")),
+            ], &["pret", "lignes"]),
+            // Regarder ce qui est installé lance ces programmes sur son PC : par le MCP, non.
+            reserves: &[TOUTE],
+            chemins: &[],
+        },
     ]
 }
 
@@ -888,6 +908,7 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
                 }
             }
         }
+        "etat" => etat(lieux),
         "extraire" | "regler" | "extraits" => {
             let exemple = if nom == "regler" { "regler une-balade --extrait le-meunier --cadence 4" } else { &format!("{nom} une-balade") };
             let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {exemple}. Les noms sont ceux de la commande « liste ».")))?;

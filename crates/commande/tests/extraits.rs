@@ -491,7 +491,7 @@ fn en_lignes_un_extrait_se_fait_se_regle_se_lit_et_se_retire() {
     for commande in ["reference extraire <nom> --element", "reference regler <nom> --extrait", "reference extraits <nom>"] {
         assert!(mode_d_emploi.contains(commande), "{commande}");
     }
-    assert!(mode_d_emploi.contains("\nLe reste (etat, et les écrans de la page) est encore dans : node outil/reference.mjs"), "{mode_d_emploi}");
+    assert!(mode_d_emploi.contains("\nLes écrans de la page pas encore refaits sont dans : node outil/reference.mjs ui"), "{mode_d_emploi}");
 }
 
 /// Le même travail par l'outil Node et par la commande Rust, sur deux bibliothèques pareilles : les mêmes fichiers, à la lettre.

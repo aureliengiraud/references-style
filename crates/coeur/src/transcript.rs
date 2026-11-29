@@ -144,12 +144,20 @@ fn relatif(de: &Path, vers: &Path) -> Option<String> {
     Some(remonte.chain(vers[communs..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned())).collect::<Vec<_>>().join("/"))
 }
 
+/// Le dossier « modeles », à côté de celui des vidéos, et le modèle Whisper : celui que désigne WHISPER_MODELE, sinon le
+/// premier fichier ggml-*.bin posé dans ce dossier.
+pub(crate) fn modele_whisper(lieux: &Lieux) -> (PathBuf, Option<PathBuf>) {
+    let modeles = lieux.videos.parent().unwrap_or(&lieux.videos).join("modeles");
+    let pose = || noms_dans(&modeles, |f| f.starts_with("ggml-") && f.ends_with(".bin") && f.len() > "ggml-.bin".len()).first().map(|f| modeles.join(f));
+    let modele = env::var_os("WHISPER_MODELE").map(PathBuf::from).or_else(pose);
+    (modeles, modele)
+}
+
 /// Transcrit l'audio avec Whisper, le filtre de ffmpeg (depuis ffmpeg 8, dans la version complète « Gyan.FFmpeg »).
 /// Le modèle est un fichier ggml de whisper.cpp posé dans le dossier « modeles », à côté de celui des vidéos. Rend le SRT écrit.
 fn ecouter(lieux: &Lieux, nom: &str, dir: &Path) -> Rendu<PathBuf> {
-    let modeles = lieux.videos.parent().unwrap_or(&lieux.videos).join("modeles");
-    let pose = || noms_dans(&modeles, |f| f.starts_with("ggml-") && f.ends_with(".bin") && f.len() > "ggml-.bin".len()).first().map(|f| modeles.join(f));
-    let modele = env::var_os("WHISPER_MODELE").map(PathBuf::from).or_else(pose).ok_or_else(|| Souci::new(
+    let (modeles, modele) = modele_whisper(lieux);
+    let modele = modele.ok_or_else(|| Souci::new(
         "la vidéo n'a pas de sous-titres, et il n'y a pas de modèle Whisper pour transcrire l'audio.",
         format!("Pose un modèle ggml de whisper.cpp (par exemple ggml-large-v3-turbo-q5_0.bin, environ 550 Mo, sur https://huggingface.co/ggerganov/whisper.cpp) dans {}, puis lance : transcrire {nom}", modeles.display()),
     ))?;

@@ -354,8 +354,12 @@ test('page dans le navigateur : cadrer un passage à la souris, le découper, ga
   // Revoir les poses, recadrer le passage : l'étape 1 revient remplie, et redécouper remplace l'extrait.
   await p.getByRole('link', { name: 'Revoir les poses' }).click();
   await p.getByText('2 poses gardées sur 3').first().waitFor();
+  // Le PC peut répondre lentement : en attendant, l'écran ne montre pas le cadre d'avant (sinon un clic pressé agit sur un écran pas encore prêt).
+  await p.route('**/api/extraits/**', async (route) => { await new Promise((ok) => setTimeout(ok, 400)); await route.continue(); });
   await p.getByRole('link', { name: 'Recadrer le passage' }).click();
+  await p.waitForFunction(() => document.querySelector('#cadre-texte').textContent === '', null, { timeout: 3000 });
   await p.getByText('Cadre : 240 × 80 px, dans une image de 320 × 240.').waitFor();
+  await p.unroute('**/api/extraits/**');
   assert.deepEqual([await p.getByRole('textbox', { name: "Nom de l'élément" }).inputValue(), await p.getByLabel('Début').inputValue(), await p.getByLabel('Fin', { exact: true }).inputValue()], ['Le meunier et son sac', '00:00,0', '00:02,6']);
   await p.getByRole('button', { name: "Prendre toute l'image" }).click();
   await p.getByText("Cadre : toute l'image (320 × 240).").waitFor();

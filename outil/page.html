@@ -1109,6 +1109,7 @@ $('#extrait-genres').append(...Object.entries(GENRES).map(([value, [nom, aide]])
 const genreChoisi = () => document.querySelector('#extrait-genres :checked').value;
 
 async function voirCadrer(nom, requete) {
+  $('#cadre-texte').textContent = ''; // le cadre d'avant ne s'affiche pas pendant que l'écran se charge : il dirait un cadre qui n'est plus le bon
   const { titre, ips, extraits } = await lireExtraits(nom);
   if (ips === null) return void (location.hash = `/extraits/${nom}`); // pas de vidéo sur ce PC : rien à cadrer
   // « Recadrer le passage » : l'étape 1 revient remplie, et découper remplacera l'extrait.

@@ -101,6 +101,9 @@ const FILTRES: Filtre[] = [
             </button>
           }
         </fieldset>
+        @if (gardees().length) {
+          <button matButton type="button" (click)="toutCocher()">Tout cocher ({{ gardees().length }})</button>
+        }
       </section>
     }
 
@@ -285,6 +288,11 @@ export class EcranCategorie {
     if (oui) choisies.add(nom);
     else choisies.delete(nom);
     this.choisies.set(choisies);
+  }
+
+  /** Coche tout ce que la recherche et le filtre ont gardé, pas seulement le paquet montré. */
+  protected toutCocher() {
+    this.choisies.set(new Set([...this.choisies(), ...this.gardees().map((r) => r.nom)]));
   }
 
   protected async deplacer() {

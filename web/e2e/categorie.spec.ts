@@ -197,3 +197,19 @@ test("une catégorie qui n'existe pas : la page le dit et propose de revenir", a
   await expect(page.getByRole('alert')).toContainText('Catégorie inconnue');
   await expect(page.getByRole('navigation', { name: "Fil d'Ariane" }).getByRole('link', { name: 'Références' })).toBeVisible();
 });
+
+test('« Tout cocher » prend tout ce que la recherche a gardé, même au-delà du premier paquet', async ({ page, bibliotheque }) => {
+  for (let i = 10; i < 36; i++) bibliotheque.fiche(`e-video-${i}`, { ...video, titre: `Vidéo ${i}`, serie: 'Un lot de chaîne', categorie: 'maps' });
+  await page.goto((await bibliotheque.ouvrir()) + '/#/categorie/maps');
+
+  await page.getByLabel('Chercher dans Maps').fill('un lot de chaine');
+  await page.getByRole('button', { name: 'Tout cocher (26)' }).click();
+  const choisies = page.getByRole('region', { name: 'Les références choisies' });
+  await expect(choisies).toContainText('26 références choisies');
+  await choisies.getByLabel('Déplacer vers').selectOption({ label: 'Digital painting' });
+  await choisies.getByRole('button', { name: 'Déplacer' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('26 références rangées dans Digital painting');
+  expect(bibliotheque.lire('references/e-video-35/reference.json').categorie).toBe('digital-painting');
+  expect(bibliotheque.lire('references/a-un-trajet/reference.json').categorie).toBe('maps');
+});

@@ -136,7 +136,12 @@ impl Banc {
 
     /// Lance « reference ui » sur ce dépôt et attend qu'elle dise son adresse.
     pub fn page(&self) -> Page {
-        let mut serveur = self.avec_les_lieux(Command::new(env!("CARGO_BIN_EXE_reference")).args(["ui", "--port", "0"]))
+        self.page_reglee(&[])
+    }
+
+    /// La page, avec des réglages de plus dans son environnement.
+    pub fn page_reglee(&self, reglages: &[(&str, &str)]) -> Page {
+        let mut serveur = self.avec_les_lieux(Command::new(env!("CARGO_BIN_EXE_reference")).args(["ui", "--port", "0"]).envs(reglages.iter().copied()))
             .stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
         let mut ligne = String::new();
         BufReader::new(serveur.stdout.take().unwrap()).read_line(&mut ligne).unwrap();
@@ -266,6 +271,11 @@ impl Drop for Banc {
 
 fn outil_node() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../outil/reference.mjs")
+}
+
+/// Le faux programme qui note ses arguments dans FAUX_VU : il tient lieu du reg.exe de Windows et du navigateur. Pas sous Windows.
+pub fn faux_note() -> String {
+    format!("{}/../../test/faux/note", env!("CARGO_MANIFEST_DIR"))
 }
 
 /// Le faux yt-dlp : un script sh qui écrit ce que le vrai écrirait, sans réseau. Il ne tourne pas sous Windows.

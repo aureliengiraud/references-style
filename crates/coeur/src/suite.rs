@@ -9,10 +9,12 @@ use crate::planches::est_une_planche;
 use crate::{Fiche, Lieux, categories, lire_json, references};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 /// La notice de l'outil pour une IA : ses commandes par catégorie, en anglais, la même sur tous les PC. Le lanceur met son en-tête.
 const NOTICE: &str = include_str!("notice.md");
@@ -111,15 +113,45 @@ pub(crate) fn noter(lieux: &Lieux, ligne: &str) {
         .and_then(|mut journal| journal.write_all(ligne.as_bytes()));
 }
 
+/// L'adresse d'appli de l'outil : le lanceur l'ouvre pour démarrer l'outil ou montrer sa page.
+const ADRESSE: &str = "references-style:";
+
+/// « Je suis installé ». Pas de « licence » : la personne ne l'a pas encore décidée, et le lanceur accepte qu'elle manque.
+/// « lancer » seulement quand l'adresse est inscrite : le lanceur ne reçoit pas une adresse qui ne mène nulle part.
+fn fiche(inscrite: bool) -> String {
+    let mut fiche = json!({
+        "v": 1, "code": OUTIL, "nom": "Références de style", "quoi": "Library of style references", "version": env!("CARGO_PKG_VERSION"),
+        "region": "video", "commande": "reference", "mcp": "reference mcp",
+    });
+    if inscrite {
+        fiche["lancer"] = json!(ADRESSE);
+    }
+    ligne(&fiche)
+}
+
+/// Inscrit l'adresse d'appli dans Windows et la publie : au démarrage de la page. Pour le compte de la personne seulement
+/// (HKCU, sans droits d'administrateur), avec le reg.exe de Windows. Windows lancera « reference open » pour cette adresse.
+/// Hors de Windows il n'y a rien où l'inscrire (REFERENCES_REG : un autre programme, pour les essais). Un refus ne gêne rien.
+/// Pour la retirer : reg delete HKCU\Software\Classes\references-style /f
+pub fn inscrire(lieux: &Lieux) {
+    let Some(reg) = env::var_os("REFERENCES_REG").or_else(|| cfg!(windows).then(|| "reg".into())) else { return };
+    let Ok(programme) = env::current_exe() else { return };
+    let cle = r"HKCU\Software\Classes\references-style";
+    let (lancement, commande) = (format!(r"{cle}\shell\open\command"), format!("\"{}\" open \"%1\"", programme.display()));
+    let ecritures: [&[&str]; 3] = [&[cle, "/ve", "/d", "URL:Références de style"], &[cle, "/v", "URL Protocol", "/d", ""], &[&lancement, "/ve", "/d", &commande]];
+    let ecrite = |ecriture: &&[&str]| Command::new(&reg).arg("add").args(*ecriture).arg("/f").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|fin| fin.success());
+    if ecritures.iter().all(ecrite) {
+        deposer(lieux, "fiche.json", &fiche(true));
+    }
+}
+
 /// Dépose ce que le lanceur lit de cet outil : sa fiche (« je suis installé »), sa notice pour une IA, ce qui attend la personne,
 /// ses projets et le journal des appels. Au lancement du programme, puis dès que quelque chose a pu changer.
 // ponytail: chaque publication relit la bibliothèque ; garder en mémoire ce qui est publié si un jour ça pèse.
 pub fn publier(lieux: &Lieux) {
-    // Ni « licence » ni « lancer » : la personne ne les a pas encore décidées, et le lanceur accepte qu'elles manquent.
-    deposer(lieux, "fiche.json", &ligne(&json!({
-        "v": 1, "code": OUTIL, "nom": "Références de style", "quoi": "Library of style references", "version": env!("CARGO_PKG_VERSION"),
-        "region": "video", "commande": "reference", "mcp": "reference mcp",
-    })));
+    // L'adresse d'appli reste dans la fiche une fois inscrite : la page arrêtée, c'est par elle que le lanceur redémarre l'outil.
+    let inscrite = lire_json(&lieux.suite.join("fiche.json")).is_some_and(|publiee| publiee["lancer"] == ADRESSE);
+    deposer(lieux, "fiche.json", &fiche(inscrite));
     deposer(lieux, "notice.md", NOTICE);
     refaire_le_journal(lieux);
     // Hors d'une bibliothèque, on ne sait pas ce qui attend : ce qui est publié reste tel quel.

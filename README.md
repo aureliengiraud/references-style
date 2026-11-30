@@ -292,7 +292,7 @@ Le Lanceur Studio montre tous les outils de la suite sur une carte. Il n'appelle
 
 | Fichier | Ce qu'il dit | Quand il est écrit |
 |---|---|---|
-| `fiche.json` | « je suis installé » : le code `RS`, le nom, la version, la commande (`reference`) et le MCP (`reference mcp`) | à chaque lancement du programme |
+| `fiche.json` | « je suis installé » : le code `RS`, le nom, la version, la commande (`reference`), le MCP (`reference mcp`), et l'adresse d'appli (`references-style:`) une fois qu'elle est inscrite | à chaque lancement du programme |
 | `notice.md` | la notice pour une IA : les commandes par catégorie, les rôles, en anglais, la même sur tous les PC | à chaque lancement |
 | `vivant.json` | « je tourne » : le numéro du processus de la page et depuis quand | quand `reference ui` démarre ; retiré quand on l'arrête par Ctrl+C |
 | `attente.json` | ce qui attend ta décision : les références à ranger, puis, par référence, les textes d'images proposés et pas encore relus | à chaque lancement, et après tout appel qui change quelque chose |
@@ -303,9 +303,19 @@ Le dossier commun est celui de la variable `SUITE_DOSSIER` si elle existe, sinon
 
 Rien de privé n'y entre : des comptes, des codes, des noms de commandes. Le titre d'un projet est le seul texte à toi qui y soit. Toute la bibliothèque n'est pas publiée : des centaines de vidéos noieraient la vue « par projet » du lanceur.
 
-Le journal du dossier commun n'est qu'une copie : le vrai reste à côté des vidéos, avec le compteur des numéros. Si tu vides le dossier commun, tout se refait au lancement suivant, et les numéros ne repartent pas en arrière. Hors d'une bibliothèque, le programme dépose seulement sa fiche et sa notice, et laisse ce qui attend tel quel. Un dossier commun où rien ne peut s'écrire ne fait échouer aucun appel. Ni licence ni adresse pour lancer l'appli ne sont publiées pour l'instant : elles ne sont pas décidées, et le lanceur accepte qu'elles manquent (ses boutons « Open » et « View » restent éteints pour cet outil). Les essais et la preuve écrivent dans un dossier commun jetable, jamais dans le vrai.
+Le journal du dossier commun n'est qu'une copie : le vrai reste à côté des vidéos, avec le compteur des numéros. Si tu vides le dossier commun, tout se refait au lancement suivant, et les numéros ne repartent pas en arrière. Hors d'une bibliothèque, le programme dépose seulement sa fiche et sa notice, et laisse ce qui attend tel quel. Un dossier commun où rien ne peut s'écrire ne fait échouer aucun appel. La licence n'est pas publiée : elle n'est pas décidée, et le lanceur accepte qu'elle manque. Les essais et la preuve écrivent dans un dossier commun jetable, jamais dans le vrai.
 
 Limite connue : un seul journal par dossier commun. Deux bibliothèques sur le même PC, avec deux journaux, se disputeraient la copie.
+
+#### L'adresse d'appli : le bouton du lanceur
+
+Pour que le bouton du lanceur ouvre l'outil, Windows doit savoir quel programme lancer pour l'adresse `references-style:`. La page l'inscrit elle-même à chaque démarrage (`reference ui`), pour ton compte Windows seulement (`HKCU\Software\Classes\references-style`), sans droits d'administrateur, avec le `reg.exe` de Windows : aucune bibliothèque de plus. Une fois l'adresse inscrite, la fiche la publie (`"lancer": "references-style:"`) et la garde, page arrêtée ou non.
+
+Quand le lanceur ouvre cette adresse, Windows lance `reference open` : si la page tourne déjà, elle s'ouvre dans ton navigateur ; sinon le programme la démarre dans sa fenêtre noire, puis l'ouvre. Il n'y a jamais deux pages.
+
+- **La limite** : l'outil est une page dans le navigateur, pas une fenêtre d'appli. « Show » ouvre donc un onglet de plus si la page était déjà ouverte : aucun programme ne peut ramener devant un onglet existant. Une vraie fenêtre qui passe devant viendra avec l'appli Windows.
+- **La sécurité, en mots simples** : n'importe quel programme ou page web peut envoyer une adresse `references-style:…`. `reference open` ne prend donc rien de ce qu'il reçoit : il ouvre toujours l'accueil de la page de cette machine (`127.0.0.1`), jamais un chemin, un site ni une commande. Le port est le 5200, ou celui de la variable `REFERENCES_PORT` si tu lances la page sur un autre.
+- **Pour la retirer** : `reg delete HKCU\Software\Classes\references-style /f`, puis supprime `fiche.json` du dossier commun. La page la réinscrit à son prochain démarrage.
 
 ### Pour un autre outil de la suite : ce qu'il y a à créer, et dans quel style
 

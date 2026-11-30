@@ -1,0 +1,6 @@
+#!/bin/sh
+# Faux programme pour les tests : il note ses arguments dans FAUX_VU, un appel par ligne, séparés par « | »,
+# et finit avec le code FAUX_CODE (0 sans rien dire). Il tient lieu du reg.exe de Windows et du navigateur.
+IFS='|'
+printf '%s\n' "$*" >> "$FAUX_VU"
+exit "${FAUX_CODE:-0}"

@@ -101,6 +101,11 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
 
   reference ui [--port 5200]
       La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
+      En démarrant sous Windows, elle inscrit l'adresse d'appli « references-style: » pour ton compte seulement : c'est par elle
+      que le lanceur de la suite ouvre l'outil. Pour la retirer : reg delete HKCU\\Software\\Classes\\references-style /f
+  reference open
+      Ouvre la page dans ton navigateur, et la démarre d'abord si elle ne tourne pas. C'est ce que lance l'adresse d'appli.
+      Rien n'est pris de ce qui suit « open » : une page web peut envoyer cette adresse.
 
   Pour une IA qui écrit un petit programme :
   --json, sur chaque commande : la réponse en JSON, toujours de la même forme.
@@ -450,6 +455,12 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     if nom == "mcp" {
         mcp::servir(lieux, qui, std::io::stdin().lock(), std::io::stdout().lock());
         return Ok(true);
+    }
+    if nom == "open" {
+        // Ce que Windows lance pour l'adresse de l'appli : une page web peut l'envoyer, donc rien n'est pris de la ligne de commande.
+        // REFERENCES_PORT : la page d'un autre port que le 5200, pour qui a lancé « ui --port ».
+        let port = std::env::var("REFERENCES_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(page::PORT);
+        return page::ouvrir(port).map(|()| true);
     }
     if nom == "ui" {
         let port = match &args[1..] {

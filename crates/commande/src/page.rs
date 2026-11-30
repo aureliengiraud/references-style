@@ -14,9 +14,11 @@ use axum::routing::{get, post};
 use axum::Router;
 use coeur::{Lieux, Rendu, Souci};
 use serde_json::{Value, json};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Pendant le passage de Node à Rust, l'ancienne page garde le 5199 et la nouvelle prend le suivant.
 pub const PORT: u16 = 5200;
@@ -154,6 +156,7 @@ pub fn servir(lieux: &Lieux, port: u16) -> Rendu<()> {
             // Le guet de Ctrl+C se pose avant qu'elle dise son adresse (il se pose à sa première lecture) : un arrêt demandé aussitôt est entendu.
             let mut arret = Box::pin(tokio::signal::ctrl_c());
             let deja = std::future::poll_fn(|cx| std::task::Poll::Ready(arret.as_mut().poll(cx).is_ready())).await;
+            coeur::suite::inscrire(lieux);
             coeur::suite::vivant(lieux);
             println!("http://127.0.0.1:{}", ecoute.local_addr()?.port());
             let servie = axum::serve(ecoute, routes).with_graceful_shutdown(async move { if !deja { let _ = arret.await; } }).await;
@@ -161,4 +164,52 @@ pub fn servir(lieux: &Lieux, port: u16) -> Rendu<()> {
             servie
         }))
         .map_err(|e| Souci::new(format!("La page n'a pas pu s'ouvrir sur le port {port} : {e}"), "Un autre programme tient peut-être ce port : essaie --port avec un autre numéro."))
+}
+
+/// Ouvre la page dans le navigateur de la personne, et la démarre d'abord si elle ne tourne pas : jamais deux pages.
+/// C'est ce que Windows lance pour l'adresse « references-style: », que le lanceur de la suite ouvre.
+/// Toujours l'accueil de la page de cette machine : rien ne vient de l'adresse reçue.
+pub fn ouvrir(port: u16) -> Rendu<()> {
+    let ici = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    // ponytail: ce qui répond sur ce port est pris pour la page ; lui demander son nom si un autre programme prend un jour ce port.
+    let repond = || TcpStream::connect_timeout(&ici, Duration::from_millis(300)).is_ok();
+    if !repond() {
+        let pas_demarree = |pourquoi: &dyn std::fmt::Display| Souci::new(format!("La page n'a pas démarré : {pourquoi}"), "Lance « reference ui » dans un terminal pour lire ce qu'elle dit.");
+        let moi = std::env::current_exe().map_err(|e| pas_demarree(&e))?;
+        let page = ["ui".to_string(), "--port".into(), port.to_string()];
+        let mut demarrage = if cfg!(windows) {
+            // « start » lui donne sa fenêtre noire, comme ouvrir-la-nouvelle-page.cmd : la fermer arrête la page.
+            let mut start = Command::new("cmd");
+            start.args(["/c", "start", "References de style"]).arg(&moi).args(&page);
+            start
+        } else {
+            let mut seule = Command::new(&moi);
+            seule.args(&page).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            seule
+        };
+        let mut lancee = demarrage.spawn().map_err(|e| pas_demarree(&e))?;
+        let debut = Instant::now();
+        while !repond() {
+            // Sous Windows c'est « start » qui finit, tout de suite : seul le délai dit que la page n'est pas venue.
+            if !cfg!(windows) && lancee.try_wait().is_ok_and(|fin| fin.is_some()) {
+                return Err(pas_demarree(&"elle s'est arrêtée aussitôt"));
+            }
+            if debut.elapsed() > Duration::from_secs(10) {
+                return Err(pas_demarree(&"elle ne répond pas après dix secondes"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let adresse = format!("http://127.0.0.1:{port}/");
+    let mut navigateur = match std::env::var_os("REFERENCES_NAVIGATEUR") {
+        Some(programme) => Command::new(programme),
+        None if cfg!(windows) => {
+            let mut start = Command::new("cmd");
+            start.args(["/c", "start", ""]);
+            start
+        }
+        None => Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }),
+    };
+    let ouvert = navigateur.arg(&adresse).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|fin| fin.success());
+    if ouvert { Ok(()) } else { Err(Souci::new("Le navigateur ne s'est pas ouvert.", format!("La page est là : {adresse}"))) }
 }

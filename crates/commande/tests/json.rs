@@ -109,7 +109,7 @@ fn schema_decrit_chaque_commande_ce_qu_elle_attend_et_ce_qu_elle_rend() {
 
     let commandes = schema["commandes"].as_array().unwrap();
     let noms: Vec<&str> = commandes.iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(noms, ["list", "sort", "categories", "category", "images", "provenance", "show", "cut", "capture", "transcribe", "add", "import", "batch", "describe", "group", "groups", "search", "remove", "link", "sync", "board", "commons", "take", "credits", "extract", "tune", "clips", "status", "calls", "roles"]);
+    assert_eq!(noms, ["list", "sort", "categories", "category", "images", "provenance", "show", "rename", "cut", "capture", "transcribe", "add", "import", "batch", "describe", "group", "groups", "search", "remove", "link", "sync", "board", "commons", "take", "credits", "extract", "tune", "clips", "status", "calls", "roles"]);
     for c in commandes {
         assert!(c["resume"].as_str().unwrap().len() > 10, "{c}");
         for partie in ["entree", "sortie"] {
@@ -134,7 +134,7 @@ fn schema_d_une_seule_commande() {
 
     assert_eq!(schema["commandes"].as_array().unwrap().len(), 1);
     assert_eq!(schema["commandes"][0]["nom"], "images");
-    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : list, sort, categories, category, images, provenance, show, cut, capture, transcribe, add, import, batch, describe, group, groups, search, remove, link, sync, board, commons, take, credits, extract, tune, clips, status, calls, roles.\n");
+    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : list, sort, categories, category, images, provenance, show, rename, cut, capture, transcribe, add, import, batch, describe, group, groups, search, remove, link, sync, board, commons, take, credits, extract, tune, clips, status, calls, roles.\n");
 }
 
 #[test]

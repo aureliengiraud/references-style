@@ -69,7 +69,7 @@ fn chercher_donne_la_table_des_commandes_que_le_role_ouvre_puis_le_detail_d_une(
     let r = b.mcp_role("pilote", &demandes);
 
     let table = r[0]["result"]["structuredContent"]["commandes"].as_array().unwrap();
-    assert_eq!(table.len(), 30, "le pilote voit toutes les commandes : tout se commande par le MCP");
+    assert_eq!(table.len(), 31, "le pilote voit toutes les commandes : tout se commande par le MCP");
     assert_eq!(table[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["nom", "resume", "categorie"]); // la table reste courte : pas de schéma
     assert_eq!(table[1]["categorie"], "edit");
     // Le nom exact d'une commande : elle seule, avec ce qu'elle attend et ce qu'elle rend.

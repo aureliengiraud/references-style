@@ -252,7 +252,7 @@ test.describe('en anglais', () => {
     await brancher.getByRole('group', { name: '1. Which tool plugs in' }).getByRole('button', { name: 'Studio Image' }).click();
     await expect(brancher.getByRole('group', { name: '2. Its role' })).toContainText('Reads, to create images.');
     const peut = brancher.getByRole('group', { name: '3. What it can do' });
-    await expect(peut).toContainText('11 of 30 commands');
+    await expect(peut).toContainText('11 of 31 commands');
     await expect(peut.getByRole('listitem')).toHaveText([/^👀 Read\s+Allowed\s/, /^💡 Propose\s+Closed\s/, /^📤 Add files\s+Closed\s/, /^✂️ Change the library\s+Closed\s/], lu);
     const ligne = brancher.getByRole('group', { name: '4. Plug it in' });
     await expect(ligne.getByRole('button')).toHaveText(['Copy', 'Copy for Claude Code']);
@@ -309,13 +309,13 @@ test('« Brancher un outil » : choisir l\'outil et son rôle donne la ligne à 
 
   // 3. Ce que ce rôle ouvre : les commandes qui lisent, rien d'autre.
   const peut = brancher.getByRole('group', { name: '3. Ce qu\'il peut faire' });
-  await expect(peut).toContainText('11 commandes sur 30');
+  await expect(peut).toContainText('11 commandes sur 31');
   await expect(peut.getByRole('listitem')).toHaveText(
     [
       '👀 Lire Autorisé list categories images show groups search credits clips status calls roles',
       '💡 Proposer Fermé describe group board commons',
       '📤 Déposer Fermé add import batch sync take',
-      '✂️ Changer la bibliothèque Fermé sort category provenance cut capture transcribe remove link extract tune',
+      '✂️ Changer la bibliothèque Fermé sort category provenance rename cut capture transcribe remove link extract tune',
     ],
     lu,
   );
@@ -331,7 +331,7 @@ test('« Brancher un outil » : choisir l\'outil et son rôle donne la ligne à 
   // Un rôle plus ouvert : tout s'ouvre, et l'écran prévient de ce qui peut venir d'Internet.
   await roles.getByRole('button', { name: 'pilot' }).click();
   await expect(roles).toContainText('Tout, y compris ranger, renommer et retirer.');
-  await expect(peut).toContainText('30 commandes sur 30');
+  await expect(peut).toContainText('31 commandes sur 31');
   await expect(peut.getByRole('listitem')).toHaveText([/Lire\s+Autorisé/, /Proposer\s+Autorisé/, /Déposer\s+Autorisé/, /Changer la bibliothèque\s+Autorisé/], lu);
   await expect(ligne).toContainText("Avec ce rôle, l'outil peut faire venir des vidéos et des images d'Internet (YouTube, Pinterest, Wikimedia Commons).");
   await expect(ligne.getByRole('status')).toHaveCount(0);

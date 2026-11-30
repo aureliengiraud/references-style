@@ -100,7 +100,7 @@ fn la_notice_pour_une_ia_range_chaque_commande_sous_sa_categorie_sans_rien_de_ce
     let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
     let mut attendues: Vec<(String, String)> = schema["commandes"].as_array().unwrap().iter()
         .map(|c| (c["categorie"].as_str().unwrap().to_string(), c["nom"].as_str().unwrap().to_string())).collect();
-    assert_eq!(attendues.len(), 30);
+    assert_eq!(attendues.len(), 31);
 
     let notice = fs::read_to_string(rs(&b).join("notice.md")).unwrap();
 
@@ -411,4 +411,70 @@ fn rien_de_prive_n_entre_dans_le_dossier_commun() {
     for prive in ["brume", "Brume", "noyés", "Écluse", "Sevran", "Camille", "rasante", "intime", "secret", "watch?v", "000m04s", b.depot.to_str().unwrap(), b.videos.to_str().unwrap(), b.journal.to_str().unwrap()] {
         assert!(!tout.contains(prive), "« {prive} » est dans le dossier commun : {tout}");
     }
+}
+
+/// C286 : le lanceur est le juge de paix du nom d'un film (demande du 30 novembre 2026). Chaque outil de la suite sait donner ce
+/// nom à son projet, sous la même forme partout : « <commande> rename <code du projet> --title "<nouveau titre>" ».
+#[test]
+fn renommer_un_projet_par_son_code_change_son_titre_garde_son_code_et_le_republie_aussitot() {
+    let b = deux_videos();
+    assert!(b.commande(&["planche", "Le canal à vélo", "--elements", "Écluse"]).reussie);
+    assert_eq!(publie(&b, "projets.json")["projets"], json!([{ "code": "RS-P03", "titre": "Le canal à vélo" }]));
+
+    let r = b.anglais(&["rename", "RS-P03", "--title", "De Montmartre à la Poudrerie, à vélo"]);
+
+    assert!(r.reussie, "{}", r.erreur);
+    assert_eq!(r.sortie, "RS-P03 is now “De Montmartre à la Poudrerie, à vélo” (it was “Le canal à vélo”)\n");
+    // Le code ne change jamais ; le nouveau titre est publié tout de suite, sans attendre un autre appel.
+    assert_eq!(publie(&b, "projets.json")["projets"], json!([{ "code": "RS-P03", "titre": "De Montmartre à la Poudrerie, à vélo" }]));
+    // Rien d'autre ne bouge dans le projet : ses éléments sont là, et il répond toujours à son code.
+    let planche: Value = serde_json::from_str(&b.commande(&["planche", "De Montmartre à la Poudrerie, à vélo", "--json"]).sortie).unwrap();
+    assert_eq!(planche["elements"][0]["nom"], "Écluse", "{planche}");
+    // En français, puis en JSON : le code, le nom, le titre, et celui d'avant.
+    assert_eq!(b.commande(&["rename", "RS-P03", "--title", "Le canal"]).sortie, "RS-P03 s'appelle maintenant « Le canal » (avant : « De Montmartre à la Poudrerie, à vélo »)\n");
+    let r: Value = serde_json::from_str(&b.commande(&["rename", "RS-P03", "--title", "Le canal à vélo", "--json"]).sortie).unwrap();
+    assert_eq!(r, json!({ "code": "RS-P03", "nom": "le-canal-a-velo", "titre": "Le canal à vélo", "avant": "Le canal" }));
+    // Une référence se renomme de la même façon ; l'ancienne forme (show <nom> --title) passe toujours.
+    assert!(b.commande(&["rename", "RS-P01", "--title", "Un port, le matin"]).reussie);
+    assert!(b.commande(&["show", "une-balade", "--title", "Une balade au port"]).reussie);
+    let liste: Value = serde_json::from_str(&b.commande(&["list", "--json"]).sortie).unwrap();
+    let titres: Vec<Value> = liste["references"].as_array().unwrap().iter().map(|f| json!([f["code"], f["titre"]])).collect();
+    assert_eq!(titres, [json!(["RS-P03", "Le canal à vélo"]), json!(["RS-P01", "Un port, le matin"]), json!(["RS-P02", "Une balade au port"])], "{liste}");
+}
+
+#[test]
+fn renommer_se_note_rename_dans_edit_reste_ferme_a_qui_lit_et_passe_par_le_mcp() {
+    let b = deux_videos();
+    assert!(b.commande(&["planche", "Le canal à vélo", "--elements", "Écluse"]).reussie);
+    let renomme = |role: &str, titre: &str| ia(&b, role, &["rename", "RS-P03", "--title", titre]);
+
+    // Lire n'ouvre pas « edit » ; proposer non plus : une IA qui aligne un nom se présente en pilote.
+    assert_eq!(renomme("read", "Autre").erreur.lines().next(), Some("« rename » est fermé au rôle « read »."));
+    assert!(!renomme("assistant", "Autre").reussie);
+    assert_eq!(publie(&b, "projets.json")["projets"][0]["titre"], "Le canal à vélo", "un refus ne change rien");
+    assert!(renomme("pilot", "Le long du canal").reussie);
+    // Par le MCP : la même commande, les mêmes mots.
+    let appel = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "call", "arguments": { "calls": [
+        { "command": "rename", "arguments": { "name": "RS-P03", "title": "Par le MCP" } },
+    ] } } });
+    let r = b.mcp_role("pilot", &[appel]);
+    assert_eq!(r[0]["result"]["structuredContent"]["resultats"][0], json!({ "commande": "rename", "reponse": { "code": "RS-P03", "nom": "par-le-mcp", "titre": "Par le MCP", "avant": "Le long du canal" } }), "{}", r[0]);
+    assert_eq!(publie(&b, "projets.json")["projets"][0], json!({ "code": "RS-P03", "titre": "Par le MCP" }));
+
+    let notes: Vec<Value> = b.appels().iter().map(|l| json!([l["role"], l["commande"], l["categorie"], l["resultat"], l["projet"], l["pris"]])).collect();
+    assert_eq!(notes, [
+        json!(["read", "rename", "edit", "refuse", "RS-P03", "nothing: closed to role read"]),
+        json!(["assistant", "rename", "edit", "refuse", "RS-P03", "nothing: closed to role assistant"]),
+        json!(["pilot", "rename", "edit", "ok", "RS-P03", "1 change"]),
+        json!(["pilot", "rename", "edit", "ok", "RS-P03", "1 change"]),
+    ]);
+
+    // Mal demandé : le refus dit le geste, avec la forme commune.
+    let sans_titre = b.anglais(&["rename", "RS-P03"]).erreur;
+    assert_eq!(sans_titre, "The new title is missing.\nFor example: reference rename RS-P03 --title \"The new title\".\n");
+    assert_eq!(b.anglais(&["rename", "RS-P03", "--title", "  "]).erreur, sans_titre);
+    assert_eq!(b.anglais(&["rename", "--title", "Sans code"]).erreur, "The code of the project is missing.\nFor example: reference rename RS-P12 --title \"The new title\". “reference list --json” gives the code of each reference.\n");
+    assert_eq!(b.anglais(&["rename", "RS-P99", "--title", "Nulle part"]).erreur.lines().next(), Some("Unknown code: RS-P99"));
+    // Le lanceur écrit la ligne à lancer avec la commande que la fiche de l'outil annonce.
+    assert_eq!(publie(&b, "fiche.json")["commande"], "reference");
 }

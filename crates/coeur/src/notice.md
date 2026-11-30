@@ -87,6 +87,8 @@ edit (changes the library: pilot only)
       creates a category or a folder, changes its title or thumbnail, removes it when empty
   provenance <collection or reference/image.jpg> --source pinterest|midjourney|web|fichier|moi
       says where a collection or an added photo comes from
+  rename <code> --title "<new title>"
+      renames a project (a board or a reference) by its code: only its title changes, never its code
   cut <name> [--threshold 0.3]
       cuts the video into images again on this PC and keeps ten at most
   capture <name> --second 134.5

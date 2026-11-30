@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 type Mots = [(&'static str, &'static str)];
 
 pub const VERBES: &Mots = &[
-    ("liste", "list"), ("ranger", "sort"), ("categorie", "category"), ("fiche", "show"), ("decouper", "cut"), ("capturer", "capture"),
+    ("liste", "list"), ("ranger", "sort"), ("categorie", "category"), ("fiche", "show"), ("renommer", "rename"), ("decouper", "cut"), ("capturer", "capture"),
     ("transcrire", "transcribe"), ("ajouter", "add"), ("importer", "import"), ("lot", "batch"), ("decrire", "describe"), ("grouper", "group"),
     ("groupes", "groups"), ("chercher", "search"), ("retirer", "remove"), ("lier", "link"), ("synchroniser", "sync"), ("planche", "board"),
     ("prendre", "take"), ("extraire", "extract"), ("regler", "tune"), ("extraits", "clips"), ("etat", "status"), ("appels", "calls"), ("aide", "help"),

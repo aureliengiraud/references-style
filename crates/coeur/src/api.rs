@@ -243,6 +243,23 @@ pub fn catalogue() -> Vec<Commande> {
             chemins: &[],
         },
         Commande {
+            nom: "renommer",
+            categorie: "monter",
+            resume: "Renames a project: the board or the reference with this code gets a new title. Its code never changes. Same form in every tool of the suite.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("The code of the project (RS-P12), or its name, that of “list”.")),
+                ("titre", texte("Its new title, 200 characters at most. Its folder is renamed after it, in the repository and on the PC: the answer gives its new name.")),
+            ], &["nom", "titre"]),
+            sortie: objet(&[
+                ("code", texte("Its code, unchanged.")), ("nom", texte("Its name now.")),
+                ("titre", texte("Its title now.")), ("avant", texte("Its title before.")),
+            ], &["code", "nom", "titre", "avant"]),
+            reserves: &[],
+            gestes: &[],
+            chemins: &[],
+        },
+        Commande {
             nom: "decouper",
             categorie: "monter",
             resume: "Cuts the video of a reference into images again on this PC (ffmpeg), then keeps ten at most, spread out, in the repository.",
@@ -957,6 +974,21 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         "provenance" => {
             let (nombre, rang) = changer_provenance(depot, &a.textes("cibles"), a.texte("source"))?;
             json!({ "nombre": nombre, "rang": rang })
+        }
+        "renommer" => {
+            let exemple = |code: &str| dire!("For example: reference rename {code} --title \"The new title\".", "Par exemple : reference rename {code} --title \"Le nouveau titre\".");
+            let nom = a.texte("nom").ok_or_else(|| Souci::new(mot!("The code of the project is missing.", "Il manque le code du projet."),
+                format!("{} {}", exemple("RS-P12"), mot!("“reference list --json” gives the code of each reference.", "« reference list --json » donne le code de chaque référence."))))?;
+            let avant = reference_nommee(depot, nom)?;
+            let code = crate::codemode::codes(lieux).remove(nom).unwrap_or_default();
+            let titre = a.texte("titre").map(str::trim).filter(|titre| !titre.is_empty())
+                .ok_or_else(|| Souci::new(mot!("The new title is missing.", "Il manque le nouveau titre."), exemple(if code.is_empty() { nom } else { &code })))?;
+            let ancien_titre = avant.dite().to_string();
+            let f = regler_fiche(lieux, avant, Changement { titre: Some(titre), pourquoi: None, images: None })?;
+            if f.nom != nom {
+                crate::codemode::suivre(lieux, nom, &f.nom);
+            }
+            json!({ "code": code, "nom": f.nom, "titre": f.dite(), "avant": ancien_titre })
         }
         "fiche" => {
             let nom = a.texte("nom").ok_or_else(|| Souci::new(mot!("The name of the reference is missing.", "Il manque le nom de la référence."), mot!("For example: reference show une-balade. Names are those of the “list” command.", "Par exemple : reference show une-balade. Les noms sont ceux de la commande « list ».")))?;

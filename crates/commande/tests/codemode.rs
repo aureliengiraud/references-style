@@ -112,7 +112,7 @@ fn une_panne_et_l_aide_sont_notees_et_rien_de_prive_n_entre_dans_le_journal() {
     assert_eq!(dit, [
         json!(["RS-000001", "describe", "propose", "ok", "1 proposal", 1]),
         json!(["RS-000002", "show", "read", "erreur", "nothing", 0]),
-        json!(["RS-000003", "schema", "read", "ok", "30 commands", 30]),
+        json!(["RS-000003", "schema", "read", "ok", "31 commands", 31]),
         json!(["RS-000004", "schema", "read", "ok", "1 command", 1]),
         json!(["RS-000005", "help", "read", "ok", "1 user guide", 1]),
         json!(["RS-000006", "group", "propose", "ok", "1 proposal", 1]),
@@ -175,8 +175,8 @@ fn chaque_commande_a_une_categorie_de_la_convention() {
     assert_eq!(par_categorie("read"), ["list", "categories", "images", "show", "groups", "search", "credits", "clips", "status", "calls", "roles"]);
     assert_eq!(par_categorie("propose"), ["describe", "group", "board", "commons"]);
     assert_eq!(par_categorie("deposit"), ["add", "import", "batch", "sync", "take"]);
-    assert_eq!(par_categorie("edit"), ["sort", "category", "provenance", "cut", "capture", "transcribe", "remove", "link", "extract", "tune"]);
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 30, "aucune commande sans catégorie");
+    assert_eq!(par_categorie("edit"), ["sort", "category", "provenance", "rename", "cut", "capture", "transcribe", "remove", "link", "extract", "tune"]);
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 31, "aucune commande sans catégorie");
 }
 
 #[test]
@@ -258,14 +258,14 @@ fn un_refus_est_note_dans_le_journal_et_le_schema_ne_montre_que_ce_que_le_role_o
     };
     assert_eq!(noms("parallaxe"), ["list", "categories", "images", "show", "groups", "search", "credits", "clips", "status", "calls", "roles"]);
     assert_eq!(noms("assistant").len(), 20);
-    assert_eq!(noms("pilote").len(), 30);
-    assert_eq!(b.appels().last().unwrap()["pris"], "30 commands");
+    assert_eq!(noms("pilote").len(), 31);
+    assert_eq!(b.appels().last().unwrap()["pris"], "31 commands");
     // Sans rôle dit, on montre ce qu'ouvre l'assistant ; à la personne dans son terminal, tout, et sa visite n'est pas notée.
     let schema: Value = serde_json::from_str(&b.commande(&["schema", "--ia", "codex"]).sortie).unwrap();
     assert_eq!(schema["commandes"].as_array().unwrap().len(), 20);
     let notes = b.appels().len();
     let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
-    assert_eq!(schema["commandes"].as_array().unwrap().len(), 30);
+    assert_eq!(schema["commandes"].as_array().unwrap().len(), 31);
     assert_eq!(b.appels().len(), notes);
 }
 

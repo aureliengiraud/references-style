@@ -34,6 +34,8 @@ Answers are in English: add --fr, anywhere on the line, for French.
       The sheet of a reference: its kept images, its added photos, the images cut on this PC, where to read its text.
       --title renames it: its folder follows, in the repository and on the PC, with the groups and thumbnails that cite its images.
       --images: its kept images become exactly these (ten at most), taken among the images cut on this PC.
+  reference rename <code> --title \"<new title>\"
+      Renames a project, a board or a reference, by its code (RS-P12): only its title changes, never its code. Same form in every tool of the suite.
   reference cut <name> [--threshold 0.3]
       Cuts the video into images again on this PC (ffmpeg) and keeps ten at most, spread out, in the repository.
       A lower threshold gives more images, a higher one gives fewer.
@@ -156,6 +158,8 @@ Les réponses sont en anglais : ajoute --fr, où tu veux sur la ligne, pour le f
       La fiche d'une référence : ses images gardées, ses photos ajoutées, les images découpées sur ce PC, où lire son texte.
       --title la renomme : son dossier suit, dans le dépôt et sur le PC, avec les groupes et les miniatures qui citent ses images.
       --images : ses images gardées deviennent exactement celles-ci (dix au plus), prises parmi les images découpées sur ce PC.
+  reference rename <code> --title \"<nouveau titre>\"
+      Renomme un projet, planche ou référence, par son code (RS-P12) : seul son titre change, jamais son code. Même forme dans tous les outils de la suite.
   reference cut <nom> [--threshold 0.3]
       Redécoupe la vidéo en images sur ce PC (ffmpeg) et en garde dix au plus, réparties, dans le dépôt.
       Un seuil plus bas donne plus d'images, plus haut en donne moins.
@@ -394,6 +398,7 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             let (images, nt, rang) = (pluriel(n, "image"), if n > 1 { "nt" } else { "" }, texte(&r["rang"]));
             vec![dire!("{images} moved to “{rang}”", "{images} passe{nt} dans « {rang} »")]
         }
+        "renommer" => vec![dire!("{} is now “{}” (it was “{}”)", "{} s'appelle maintenant « {} » (avant : « {} »)", texte(&r["code"]), texte(&r["titre"]), texte(&r["avant"]))],
         "fiche" => {
             let collection = r["plateforme"] == "images";
             let (duree, n) = (nombre(&r["duree"]), |cle: &str| liste(&r[cle]).len());

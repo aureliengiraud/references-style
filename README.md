@@ -188,6 +188,7 @@ cargo run -q -p commande -- category "Catégorie[/Dossier]" [--title "<titre>"] 
 cargo run -q -p commande -- images [--in "Catégorie[/Dossier]"] [--source pinterest|video|moi|midjourney|web|fichier]
 cargo run -q -p commande -- provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
 cargo run -q -p commande -- show <nom> [--title "<nouveau titre>"] [--why "<ce que tu aimes dans ce style>"] [--images 000m04s.jpg,002m14s.jpg]
+cargo run -q -p commande -- rename <code> --title "<nouveau titre>"
 cargo run -q -p commande -- cut <nom> [--threshold 0.3]
 cargo run -q -p commande -- capture <nom> --second 134.5
 cargo run -q -p commande -- transcribe <nom>
@@ -223,6 +224,8 @@ Les mots à taper sont en anglais (règle commune de la suite Studio, 30 novembr
 | Outils du MCP | `chercher` → `search` (`mots` → `words`), `appeler` → `call` (`appels` → `calls`, `commande` → `command`) |
 
 L'ancien `--pour` garde ses deux sens : il dit l'outil servi (`--for`), sauf après `describe`, `group` ou `search`, où il dit l'usage (`--use`).
+
+`rename <code> --title "<nouveau titre>"` renomme un projet par son code (`reference rename RS-P12 --title "Le long du canal"`). C'est la forme commune à tous les outils de la suite : le lanceur est le juge de paix du nom d'un film, `suite films` dit quel projet porte un autre nom et écrit la ligne à lancer. Seul le titre change, jamais le code ; le dossier suit le titre, comme avec `show <nom> --title`, qui passe toujours ; `projets.json` est republié aussitôt. Dans le journal : `rename`, catégorie `edit`, donc le rôle `pilot` seulement.
 
 Les réponses de la commande et ses phrases d'erreur sont en anglais d'abord. `--fr`, où l'on veut sur la ligne, rend le français, mot pour mot comme avant (`reference list --fr`, `reference mcp --fr`). La page, elle, dit sa langue à chaque appel (l'en-tête `X-Langue: fr` ou `en`, posé par le bouton « Français » / « English ») ; sans lui, c'est la langue du lancement. Ce qui ne suit pas la langue : les clés des réponses JSON, les fichiers écrits, les valeurs rangées, et les descriptions du schéma, qui sont en anglais pour tout le monde.
 

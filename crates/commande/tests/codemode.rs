@@ -752,9 +752,10 @@ fn chaque_appel_note_le_texte_recu_le_texte_rendu_et_les_images_que_la_reponse_m
     let ia = |mots: &str| b.anglais(&format!("{mots}{QUI}").split(' ').collect::<Vec<_>>());
     let recu = |mots: &str| mots.len() + QUI.len();
 
-    // Les mots reçus, la réponse rendue. La liste nomme la première image de chaque référence : une image, dix octets.
+    // Les mots reçus, la réponse rendue. La liste ne fait que nommer la première image de chaque référence : elle n'en montre aucune.
     let r = ia("list --json");
-    assert_eq!(passe(&b.appels()[0]), json!([recu("list --json"), r.sortie.len(), 1, 10]));
+    assert!(r.sortie.contains("une-balade/000m04s.jpg"), "{}", r.sortie);
+    assert_eq!(passe(&b.appels()[0]), json!([recu("list --json"), r.sortie.len(), 0, 0]));
     // Du texte seulement : aucune image.
     let r = ia("categories --json");
     assert_eq!(passe(&b.appels()[1]), json!([recu("categories --json"), r.sortie.len(), 0, 0]));
@@ -790,6 +791,10 @@ fn chaque_appel_note_le_texte_recu_le_texte_rendu_et_les_images_que_la_reponse_m
     // Une commande qui n'a rien à dire ne rend rien : zéro octet, pas même une ligne vide.
     let r = ia("images --source midjourney");
     assert_eq!((r.sortie.as_str(), passe(&b.appels()[12])), ("", json!([recu("images --source midjourney"), 0, 0, 0])));
+    // Les images d'une provenance sont faites pour être regardées : la photo du pont, cinq octets (remise à sa place d'abord).
+    std::fs::write(b.depot.join("references/une-balade/images/pont.jpg"), "12345").unwrap();
+    let r = ia("images --source moi");
+    assert_eq!((r.sortie.as_str(), passe(&b.appels()[13])), ("une-balade/pont.jpg\n", json!([recu("images --source moi"), r.sortie.len(), 1, 5])));
 }
 
 #[test]
@@ -818,7 +823,8 @@ fn par_le_mcp_chaque_commande_d_un_envoi_a_ses_quatre_nombres() {
     let (lignes, rendu) = (b.appels(), &r[0]["result"]["structuredContent"]);
     let octets = |valeur: &Value| valeur.to_string().len();
     // Chaque commande de l'envoi a sa ligne : ce qu'elle a reçu, ce qui lui a été rendu.
-    assert_eq!(passe(&lignes[0]), json!([octets(&commandes[0]), octets(&rendu["resultats"][0]), 1, 10]));
+    // Par le MCP aussi, la liste nomme des images sans en montrer.
+    assert_eq!(passe(&lignes[0]), json!([octets(&commandes[0]), octets(&rendu["resultats"][0]), 0, 0]));
     assert_eq!(passe(&lignes[1]), json!([octets(&commandes[1]), octets(&rendu["resultats"][1]), 2, 15]));
     // Une panne rend ce qu'elle dit : son message et son geste.
     let dit = |erreur: &Value| format!("{}\n{}", erreur["message"].as_str().unwrap(), erreur["geste"].as_str().unwrap()).trim_end().len();

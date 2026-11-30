@@ -380,6 +380,10 @@ fn projet_vise(lieux: &Lieux, arguments: &Value) -> Option<String> {
 /// Les commandes qui créent une référence : leur réponse dit son nom.
 const CREENT: [&str; 3] = ["ajouter", "importer", "planche"];
 
+/// Les commandes faites pour montrer des images : une fiche, une recherche, les images d'un dossier, des photogrammes, un extrait,
+/// une planche. Les autres peuvent nommer une image (la liste, une par référence) : elles n'en montrent aucune, et n'en comptent aucune.
+const MONTRENT: [&str; 9] = ["fiche", "chercher", "images", "decouper", "capturer", "extraits", "extraire", "regler", "planche"];
+
 /// Un appel, tel que le journal le garde.
 pub struct Appel<'a> {
     pub commande: &'a str,
@@ -407,7 +411,8 @@ fn dit(souci: &Souci) -> u64 {
     souci.to_string().len() as u64
 }
 
-/// Les images que la réponse montre : les fichiers image qu'elle nomme et qui sont là, chacun compté une fois, et leur poids.
+/// Les images que la réponse d'une commande faite pour en montrer donne à regarder : les fichiers image qu'elle nomme et qui sont là,
+/// chacun compté une fois, et leur poids.
 /// Trois façons de nommer une image : son chemin entier ; « reference/image.jpg », qui est dans le dépôt ; son nom seul, à côté du
 /// dossier que la même réponse donne (« dossier_images », ou le « dossier » d'un extrait, dont les dessins sont dans « poses »).
 // ponytail: une estimation de ce qu'une IA peut ouvrir, pas de ce qu'elle ouvre ; une autre façon de nommer une image n'est pas comptée.
@@ -667,7 +672,7 @@ pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value,
     let passe = match &reponse {
         Ok(r) => {
             // La personne dans son terminal n'est pas notée : inutile de peser ses images.
-            let (images, images_octets) = if note { images_montrees(lieux, r) } else { (0, 0) };
+            let (images, images_octets) = if note && MONTRENT.contains(&nom) { images_montrees(lieux, r) } else { (0, 0) };
             Passe { recu, rendu: rendre(r), images, images_octets }
         }
         Err(souci) => Passe { recu, rendu: dit(souci), ..Passe::default() },

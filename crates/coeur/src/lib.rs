@@ -16,10 +16,11 @@ mod import;
 mod lots;
 mod pinterest;
 mod planches;
+pub mod mots;
 pub mod suite;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
-pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
+pub use api::{Commande, annonce, appeler, catalogue, commande, verifier_appel};
 pub use bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, Trouvailles, chercher, decrire, groupes, grouper, retirer};
 pub use codemode::{Appelant, OUTIL, Porte, ROLES, appeler_note, commandes_ouvertes, compte, noter_l_aide, noter_la_panne, verifier_note};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
@@ -179,7 +180,7 @@ pub fn references(depot: &Path) -> Rendu<Vec<Fiche>> {
 pub(crate) fn reference_nommee(depot: &Path, nom: &str) -> Rendu<Fiche> {
     // ponytail: toutes les fiches sont relues pour en trouver une ; lire la seule demandée si la bibliothèque dépasse quelques milliers de références.
     let fiche = references(depot)?.into_iter().find(|f| f.nom == nom && depot.join("references").join(nom).join("reference.json").is_file())
-        .ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {nom}"), "Les noms sont ceux de la commande « liste »."))?;
+        .ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {nom}"), "Les noms sont ceux de la commande « list »."))?;
     if !fiche.lisible {
         return Err(Souci::new(format!("La fiche de {nom} est illisible."), format!("Ouvre references/{nom}/reference.json et répare-la.")));
     }

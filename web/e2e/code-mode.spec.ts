@@ -103,7 +103,7 @@ test('les chiffres, qui est venu, par référence et le fil racontent le journal
     [
       "Outil non présenté il y a 2 min avec codex N'a pas dit pourquoi. Rôle non dit (assistant) · 1 appel · 📥 2 pris · 📤 0 déposé",
       '🎞️ Studio Motion SM il y a 10 min avec claude-code Choisir un style pour le générique Rôle animation · 2 appels · 📥 1 pris · 📤 0 déposé · ⛔ 1',
-      '🖼️ Studio Image SI il y a 3 h avec codex Décrire les images Rôle pilote · 1 appel · 📥 0 pris · 📤 0 déposé · 💡 1',
+      '🖼️ Studio Image SI il y a 3 h avec codex Décrire les images Rôle pilot · 1 appel · 📥 0 pris · 📤 0 déposé · 💡 1',
     ],
     lu,
   );
@@ -111,17 +111,17 @@ test('les chiffres, qui est venu, par référence et le fil racontent le journal
   // Par référence : la plus visitée d'abord, avec son titre d'aujourd'hui, et pour quels outils.
   const parReference = page.getByRole('region', { name: 'Par référence' });
   await expect(parReference.getByRole('listitem')).toHaveText(['RS-P01 Un port 3 appels SM 2 · SI 1'], lu);
-  await expect(parReference).toContainText('📋 Sans référence (liste, aide) : 1 appel');
+  await expect(parReference).toContainText('📋 Sans référence (list, help) : 1 appel');
 
   // Le fil : le dernier appel d'abord, avec la catégorie de la commande et son résultat.
   const lignes = page.getByRole('table').getByRole('row');
   await expect(lignes).toHaveText(
     [
       'Numéro Quand IA Pour Référence Commande Ce qu\'il a pris Résultat',
-      'RS-000006 il y a 2 min codex non présenté – 👀 liste 2 références ✅ ok',
-      'RS-000005 il y a 10 min claude-code SM RS-P01 ✂️ ranger rien : fermé au rôle animation ⛔ refusé',
-      'RS-000004 il y a 2 h claude-code SM RS-P01 👀 fiche 1 fiche ✅ ok',
-      'RS-000003 il y a 3 h codex SI RS-P01 💡 decrire 1 proposition ✅ ok',
+      'RS-000006 il y a 2 min codex non présenté – 👀 list 2 références ✅ ok',
+      'RS-000005 il y a 10 min claude-code SM RS-P01 ✂️ sort rien : fermé au rôle animation ⛔ refusé',
+      'RS-000004 il y a 2 h claude-code SM RS-P01 👀 show 1 fiche ✅ ok',
+      'RS-000003 il y a 3 h codex SI RS-P01 💡 describe 1 proposition ✅ ok',
     ],
     lu,
   );
@@ -144,7 +144,7 @@ test('la période élargit ce qui est compté : 7 jours, puis tout', async ({ pa
   await expect(chiffres.nth(0)).toHaveText('📞 Appels 5 6 au total', lu);
   await expect(chiffres.nth(4)).toHaveText('📤 Fichiers déposés 4 💡 1 proposition', lu);
   await expect(parReference).toHaveText(['RS-P01 Un port 3 appels SM 2 · SI 1', 'RS-P02 Une balade 1 appel SI 1'], lu);
-  await expect(page.getByRole('table').getByRole('row').last()).toHaveText('RS-000002 il y a 3 j codex SI RS-P02 📤 importer 4 images déposées ✅ ok', lu);
+  await expect(page.getByRole('table').getByRole('row').last()).toHaveText('RS-000002 il y a 3 j codex SI RS-P02 📤 import 4 images déposées ✅ ok', lu);
 
   await periode.getByRole('button', { name: 'Tout' }).click();
   await expect(chiffres.nth(0)).toHaveText('📞 Appels 6 6 au total', lu);
@@ -167,10 +167,10 @@ test("un outil venu il y a trois jours sans nommer son IA : rien aujourd'hui, sa
   await page.getByRole('group', { name: 'Période' }).getByRole('button', { name: '7 jours' }).click();
   await expect(tuiles(page, 'Les chiffres').nth(1)).toHaveText('🤖 IA différentes 0', lu);
   await expect(page.getByRole('region', { name: 'Qui est venu' }).getByRole('listitem')).toHaveText(
-    ['🗺️ Studio Atlas SA il y a 3 j avec une IA non présentée Choisir un style de carte Rôle carte · 1 appel · 📥 2 pris · 📤 0 déposé'],
+    ['🗺️ Studio Atlas SA il y a 3 j avec une IA non présentée Choisir un style de carte Rôle map · 1 appel · 📥 2 pris · 📤 0 déposé'],
     lu,
   );
-  await expect(page.getByRole('table').getByRole('row').nth(1)).toHaveText('RS-000001 il y a 3 j non présenté SA – 👀 liste 2 références ✅ ok', lu);
+  await expect(page.getByRole('table').getByRole('row').nth(1)).toHaveText('RS-000001 il y a 3 j non présenté SA – 👀 list 2 références ✅ ok', lu);
 });
 
 test("l'écran se met à jour tout seul, sans recharger la page", async ({ page, bibliotheque }) => {
@@ -212,7 +212,7 @@ test.describe('en anglais', () => {
       [
         'Tool not named 2 min ago with codex Gave no reason. Role not said (assistant) · 1 call · 📥 2 taken · 📤 0 added',
         '🎞️ Studio Motion SM 10 min ago with claude-code Choisir un style pour le générique Role animation · 2 calls · 📥 1 taken · 📤 0 added · ⛔ 1',
-        '🖼️ Studio Image SI 3 h ago with codex Décrire les images Role pilote · 1 call · 📥 0 taken · 📤 0 added · 💡 1',
+        '🖼️ Studio Image SI 3 h ago with codex Décrire les images Role pilot · 1 call · 📥 0 taken · 📤 0 added · 💡 1',
       ],
       lu,
     );
@@ -222,10 +222,10 @@ test.describe('en anglais', () => {
     await expect(page.getByRole('region', { name: 'The call feed' }).getByRole('row')).toHaveText(
       [
         'Number When AI For Reference Command What it took Result',
-        'RS-000006 2 min ago codex not named – 👀 liste 2 references ✅ ok',
-        'RS-000005 10 min ago claude-code SM RS-P01 ✂️ ranger nothing: closed to the animation role ⛔ refused',
-        'RS-000004 2 h ago claude-code SM RS-P01 👀 fiche 1 sheet ✅ ok',
-        'RS-000003 3 h ago codex SI RS-P01 💡 decrire 1 proposal ✅ ok',
+        'RS-000006 2 min ago codex not named – 👀 list 2 references ✅ ok',
+        'RS-000005 10 min ago claude-code SM RS-P01 ✂️ sort nothing: closed to the animation role ⛔ refused',
+        'RS-000004 2 h ago claude-code SM RS-P01 👀 show 1 sheet ✅ ok',
+        'RS-000003 3 h ago codex SI RS-P01 💡 describe 1 proposal ✅ ok',
       ],
       lu,
     );
@@ -260,6 +260,21 @@ test.describe('en anglais', () => {
 
     await brancher.getByRole('group', { name: '2. Its role' }).getByRole('button', { name: 'assistant' }).click();
     await expect(ligne).toContainText('With this role, the tool can bring videos and images in from the Internet (YouTube, Pinterest, Wikimedia Commons).');
+
+    const roles = brancher.getByRole('group', { name: '2. Its role' });
+    const phrases = {
+      read: 'Reads the library, nothing else.',
+      parallax: 'Reads, to build parallax shots.',
+      animation: 'Reads, to animate.',
+      map: 'Reads, to draw maps.',
+      images: 'Reads, to create images.',
+      assistant: 'Reads, proposes texts, and adds videos and images.',
+      pilot: 'Everything, including sorting, renaming and removing.',
+    };
+    for (const [role, phrase] of Object.entries(phrases)) {
+      await roles.getByRole('button', { name: role, exact: true }).click();
+      await expect(roles.locator('p')).toHaveText(phrase);
+    }
   });
 });
 
@@ -288,7 +303,7 @@ test('« Brancher un outil » : choisir l\'outil et son rôle donne la ligne à 
   await outils.getByRole('button', { name: 'Studio Image' }).click();
   await expect(outils.getByRole('button', { name: 'Studio Image' })).toHaveAttribute('aria-pressed', 'true');
   const roles = brancher.getByRole('group', { name: '2. Son rôle' });
-  await expect(roles.getByRole('button')).toHaveText(['lecture', 'parallaxe', 'animation', 'carte', 'images', 'assistant', 'pilote']);
+  await expect(roles.getByRole('button')).toHaveText(['read', 'parallax', 'animation', 'map', 'images', 'assistant', 'pilot']);
   await expect(roles.getByRole('button', { name: 'images' })).toHaveAttribute('aria-pressed', 'true');
   await expect(roles).toContainText('Lit, pour créer des images.');
 
@@ -297,35 +312,50 @@ test('« Brancher un outil » : choisir l\'outil et son rôle donne la ligne à 
   await expect(peut).toContainText('11 commandes sur 30');
   await expect(peut.getByRole('listitem')).toHaveText(
     [
-      '👀 Lire Autorisé liste categories images fiche groupes chercher credits extraits etat appels roles',
-      '💡 Proposer Fermé decrire grouper planche commons',
-      '📤 Déposer Fermé ajouter importer lot synchroniser prendre',
-      '✂️ Changer la bibliothèque Fermé ranger categorie provenance decouper capturer transcrire retirer lier extraire regler',
+      '👀 Lire Autorisé list categories images show groups search credits clips status calls roles',
+      '💡 Proposer Fermé describe group board commons',
+      '📤 Déposer Fermé add import batch sync take',
+      '✂️ Changer la bibliothèque Fermé sort category provenance cut capture transcribe remove link extract tune',
     ],
     lu,
   );
 
   // 4. La ligne lance le programme qui tourne, avec le rôle et le code de l'outil.
   const ligne = brancher.getByRole('group', { name: '4. Le brancher' });
-  await expect(ligne.getByRole('code')).toHaveText(`"${PROGRAMME}" mcp --role images --pour SI`);
+  await expect(ligne.getByRole('code')).toHaveText(`"${PROGRAMME}" mcp --role images --for SI`);
   await expect(ligne).toContainText("L'outil se branche sur ce PC seulement : aucun port ouvert. Avec un rôle qui ne fait que lire, rien ne sort du PC.");
   await ligne.getByRole('button', { name: 'Copier', exact: true }).click();
   await expect(ligne.getByRole('status')).toHaveText('Copié. Colle la ligne dans un terminal, ou dans les réglages de ton outil.');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`"${PROGRAMME}" mcp --role images --pour SI`);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`"${PROGRAMME}" mcp --role images --for SI`);
 
   // Un rôle plus ouvert : tout s'ouvre, et l'écran prévient de ce qui peut venir d'Internet.
-  await roles.getByRole('button', { name: 'pilote' }).click();
+  await roles.getByRole('button', { name: 'pilot' }).click();
   await expect(roles).toContainText('Tout, y compris ranger, renommer et retirer.');
   await expect(peut).toContainText('30 commandes sur 30');
   await expect(peut.getByRole('listitem')).toHaveText([/Lire\s+Autorisé/, /Proposer\s+Autorisé/, /Déposer\s+Autorisé/, /Changer la bibliothèque\s+Autorisé/], lu);
   await expect(ligne).toContainText("Avec ce rôle, l'outil peut faire venir des vidéos et des images d'Internet (YouTube, Pinterest, Wikimedia Commons).");
   await expect(ligne.getByRole('status')).toHaveCount(0);
   await ligne.getByRole('button', { name: 'Copier pour Claude Code' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`claude mcp add references-style-si -- "${PROGRAMME}" mcp --role pilote --pour SI`);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`claude mcp add references-style-si -- "${PROGRAMME}" mcp --role pilot --for SI`);
 
   // Changer d'outil remet le rôle qui lui va.
   await outils.getByRole('button', { name: 'Studio Motion' }).click();
-  await expect(ligne.getByRole('code')).toHaveText(`"${PROGRAMME}" mcp --role animation --pour SM`);
+  await expect(ligne.getByRole('code')).toHaveText(`"${PROGRAMME}" mcp --role animation --for SM`);
+
+  // Chaque rôle a sa phrase : un rôle sans phrase laisserait un blanc.
+  const phrases = {
+    read: "Lit la bibliothèque, rien d'autre.",
+    parallax: 'Lit, pour fabriquer des parallaxes.',
+    animation: 'Lit, pour animer.',
+    map: 'Lit, pour dessiner des cartes.',
+    images: 'Lit, pour créer des images.',
+    assistant: 'Lit, propose des textes, et dépose des vidéos et des images.',
+    pilot: 'Tout, y compris ranger, renommer et retirer.',
+  };
+  for (const [role, phrase] of Object.entries(phrases)) {
+    await roles.getByRole('button', { name: role, exact: true }).click();
+    await expect(roles.locator('p')).toHaveText(phrase);
+  }
 
   // Le bouton referme.
   await bouton.click();
@@ -345,5 +375,5 @@ test("quand le navigateur refuse la copie, l'écran dit de copier à la main", a
   await brancher.getByRole('button', { name: 'Copier', exact: true }).click();
 
   await expect(brancher.getByRole('status')).toHaveText('La copie est refusée ici : sélectionne la ligne et copie-la à la main.');
-  await expect(brancher.getByRole('code')).toHaveText(`"${PROGRAMME}" mcp --role assistant --pour HI`);
+  await expect(brancher.getByRole('code')).toHaveText(`"${PROGRAMME}" mcp --role assistant --for HI`);
 });

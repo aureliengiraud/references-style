@@ -176,17 +176,17 @@ fn etat_est_decrit_par_schema_et_se_lit_par_le_mcp() {
     let b = Banc::nouveau();
 
     let schema: Value = serde_json::from_str(&b.commande(&["schema", "etat"]).sortie).unwrap();
-    assert_eq!(schema["commandes"][0]["nom"], "etat");
+    assert_eq!(schema["commandes"][0]["nom"], "status");
     assert_eq!(schema["commandes"][0]["sortie"]["required"], json!(["pret", "lignes"]));
 
     // Regarder ce qui est installé ne change rien : c'est une lecture, ouverte par le MCP même sans rôle.
     let appel = |id: u32, outil: &str, arguments: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": outil, "arguments": arguments } });
     let r = b.mcp_regle(&[("YT_DLP", "/nulle/part/yt-dlp")], &[appel(1, "chercher", json!({ "mots": "installé" })).to_string(), appel(2, "appeler", json!({ "appels": [{ "commande": "etat", "arguments": {} }] })).to_string()]);
-    assert_eq!(r[0]["result"]["structuredContent"]["commandes"][0]["nom"], "etat");
+    assert_eq!(r[0]["result"]["structuredContent"]["commandes"][0]["nom"], "status");
     assert_eq!(r[1]["result"]["isError"], false, "{}", r[1]);
     assert_eq!(r[1]["result"]["structuredContent"]["resultats"][0]["reponse"]["pret"], false);
 
     let mode_d_emploi = b.commande(&[]).sortie;
-    assert!(mode_d_emploi.contains("\n  reference etat\n      Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer.\n"), "{mode_d_emploi}");
+    assert!(mode_d_emploi.contains("\n  reference status\n      Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer.\n"), "{mode_d_emploi}");
     assert!(mode_d_emploi.contains("\nLes écrans de la page pas encore refaits sont dans : node outil/reference.mjs ui"), "{mode_d_emploi}");
 }

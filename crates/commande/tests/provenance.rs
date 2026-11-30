@@ -93,7 +93,7 @@ fn provenance_refuse_ce_qui_n_a_pas_de_sens_sans_rien_ecrire() {
         "une-balade est une vidéo.\nDésigne une de ses photos ajoutées : « une-balade/image.jpg ».\n");
     assert_eq!(erreur(&["provenance", "mon-trajet", "canal-ambiance/a.jpg", "--source", "moi"]),
         "Une collection a une seule provenance.\nChange celle de la collection entière : « canal-ambiance ».\n");
-    assert_eq!(erreur(&["provenance", "mon-trajet", "inconnue", "--source", "moi"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(erreur(&["provenance", "mon-trajet", "inconnue", "--source", "moi"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « list ».\n");
     assert_eq!(erreur(&["provenance", "mon-trajet", "une-balade/../secret.jpg", "--source", "moi"]),
         "Image inconnue : une-balade/../secret.jpg\nUne image se désigne par « reference/image.jpg ».\n");
     assert_eq!(erreur(&["provenance", "mon-trajet", "--source", "ailleurs"]), "Provenance inconnue : ailleurs\nChoisis parmi : pinterest, midjourney, web, fichier, moi.\n");

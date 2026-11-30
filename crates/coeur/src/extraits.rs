@@ -23,7 +23,7 @@ const MAX_EXTRAIT: f64 = 20.0;
 const MAX_POSES: usize = 24;
 /// Deux images se comparent sur une grille de 32 × 32 points gris.
 const GRILLE: usize = 32;
-const PASSAGE: &str = "Donne un début et une fin en secondes, la fin après le début : --debut 134 --fin 136.5.";
+const PASSAGE: &str = "Donne un début et une fin en secondes, la fin après le début : --start 134 --end 136.5.";
 
 /// Ce que « extraire » demande.
 pub struct Extraction<'a> {
@@ -83,7 +83,7 @@ fn dossier_d_extrait(lieux: &Lieux, nom: &str, extrait: &str) -> Rendu<PathBuf> 
     reference_nommee(&lieux.depot, nom)?;
     let dir = lieux.videos.join(nom).join("extraits").join(extrait);
     if slug(extrait) != extrait || !dir.join("extrait.json").is_file() {
-        return Err(Souci::inconnu(format!("Extrait inconnu : {extrait}"), "Les extraits d'une vidéo sont listés par la commande « extraits »."));
+        return Err(Souci::inconnu(format!("Extrait inconnu : {extrait}"), "Les extraits d'une vidéo sont listés par la commande « clips »."));
     }
     Ok(dir)
 }
@@ -97,7 +97,7 @@ fn fiche_d_extrait(dir: &Path) -> Rendu<Map<String, Value>> {
             && e.get("poses").and_then(Value::as_array).is_some_and(|poses| poses.iter().all(|p| p["fichier"].is_string())) => Ok(e),
         _ => Err(Souci::new(
             format!("L'extrait {} est illisible.", dir.file_name().unwrap_or_default().to_string_lossy()),
-            format!("Ouvre {} et répare-le, ou refais l'extrait : « extraire » avec --remplacer.", fichier.display()),
+            format!("Ouvre {} et répare-le, ou refais l'extrait : « extract » avec --replace.", fichier.display()),
         )),
     }
 }

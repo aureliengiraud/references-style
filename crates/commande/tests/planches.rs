@@ -97,8 +97,8 @@ fn un_titre_vide_un_element_sans_nom_ou_le_nom_d_une_video_sont_refuses_et_rien_
     b.fiche("cartes-qui-mentent", video);
     b.fiche("cassee", "{ pas du json");
 
-    assert_eq!(refus(&b, &[], &["planche", " "]), "Il manque le titre de la planche.\nPar exemple : reference planche \"Port de Brume\" --elements \"Le phare,Les barques\".\n");
-    assert_eq!(refus(&b, &[], &["planche"]), "Il manque le titre de la planche.\nPar exemple : reference planche \"Port de Brume\" --elements \"Le phare,Les barques\".\n");
+    assert_eq!(refus(&b, &[], &["planche", " "]), "Il manque le titre de la planche.\nPar exemple : reference board \"Port de Brume\" --elements \"Le phare,Les barques\".\n");
+    assert_eq!(refus(&b, &[], &["planche"]), "Il manque le titre de la planche.\nPar exemple : reference board \"Port de Brume\" --elements \"Le phare,Les barques\".\n");
     assert_eq!(refus(&b, &[], &["planche", "Port de Brume", "--elements", "Le phare,=phare des Sablons"]),
         "Il manque le nom d'un élément.\nUn élément est un lieu, un bâtiment ou un objet de la vidéo : « Le phare », « Les barques ».\n");
     assert!(!b.depot.join("references/port-de-brume").exists());
@@ -114,7 +114,7 @@ fn un_titre_vide_un_element_sans_nom_ou_le_nom_d_une_video_sont_refuses_et_rien_
         b.fiche("tordue", &fiche);
         assert!(refus(&b, &[], &["planche", "tordue", "--elements", "Le phare"]).starts_with("La fiche de tordue est illisible."), "{tordus}");
         assert_eq!(b.lire("references/tordue/reference.json"), fiche);
-        assert_eq!(refus(&b, &[], &["credits", "tordue"]), "tordue n'est pas une planche.\nUne planche se crée avec la commande « planche ».\n");
+        assert_eq!(refus(&b, &[], &["credits", "tordue"]), "tordue n'est pas une planche.\nUne planche se crée avec la commande « board ».\n");
     }
     // Un nom d'élément ou des mots trop longs sont refusés, pas coupés.
     let long = "x".repeat(81);
@@ -167,8 +167,8 @@ fn un_element_inconnu_une_image_absente_ou_une_collection_qui_n_est_pas_une_plan
 
     // Un élément inconnu est refusé avant d'importer.
     assert_eq!(refus(&b, &[], &["importer", &x, "--nom", "Port de Brume", "--element", "La halle"]), "Élément inconnu : La halle\nLes éléments de port-de-brume : Le phare, Les barques.\n");
-    assert_eq!(refus(&b, &[], &["importer", &x, "--nom", "Essai", "--element", "Le phare"]), "essai n'est pas une planche.\nUne planche se crée avec la commande « planche ».\n");
-    assert_eq!(refus(&b, &[], &["importer", &x, "--nom", "Jamais vue", "--element", "Le phare"]), "jamais-vue n'est pas une planche.\nUne planche se crée avec la commande « planche ».\n");
+    assert_eq!(refus(&b, &[], &["importer", &x, "--nom", "Essai", "--element", "Le phare"]), "essai n'est pas une planche.\nUne planche se crée avec la commande « board ».\n");
+    assert_eq!(refus(&b, &[], &["importer", &x, "--nom", "Jamais vue", "--element", "Le phare"]), "jamais-vue n'est pas une planche.\nUne planche se crée avec la commande « board ».\n");
     assert_eq!(Banc::noms(&b.depot.join("references/port-de-brume/images")), ["jetee.jpg"]);
     assert_eq!(Banc::noms(&b.depot.join("references/essai/images")), ["digue.jpg"]);
     assert!(!b.depot.join("references/jamais-vue").exists());
@@ -255,8 +255,8 @@ fn quand_commons_ne_repond_pas_la_panne_est_dite_simplement() {
     let avant = c.demandes().len();
     assert_eq!(chercher(&c.api, &["port-de-brume", "--element", "La halle"]), "Élément inconnu : La halle\nLes éléments de port-de-brume : Le phare.\n");
     assert_eq!(chercher(&c.api, &["port-de-brume"]), "Il manque l'élément.\nPar exemple : reference commons port-de-brume --element \"Le phare\".\n");
-    assert_eq!(chercher(&c.api, &["essai", "--element", "Le phare"]), "essai n'est pas une planche.\nUne planche se crée avec la commande « planche ».\n");
-    assert_eq!(chercher(&c.api, &["jamais-vue", "--element", "Le phare"]), "jamais-vue n'est pas une planche.\nUne planche se crée avec la commande « planche ».\n");
+    assert_eq!(chercher(&c.api, &["essai", "--element", "Le phare"]), "essai n'est pas une planche.\nUne planche se crée avec la commande « board ».\n");
+    assert_eq!(chercher(&c.api, &["jamais-vue", "--element", "Le phare"]), "jamais-vue n'est pas une planche.\nUne planche se crée avec la commande « board ».\n");
     assert_eq!(c.demandes().len(), avant);
 }
 
@@ -384,7 +384,7 @@ fn les_credits_une_ligne_par_photo_de_commons_une_image_du_web_reste_un_modele_s
     ].join("\n");
     assert_eq!(dit(&b, &["credits", "port-de-brume"]), json!({ "photos": 3, "texte": texte }));
     assert_eq!(b.commande(&["credits", "port-de-brume"]).sortie, format!("{texte}\n"));
-    assert_eq!(refus(&b, &[], &["credits", "essai"]), "essai n'est pas une planche.\nUne planche se crée avec la commande « planche ».\n");
+    assert_eq!(refus(&b, &[], &["credits", "essai"]), "essai n'est pas une planche.\nUne planche se crée avec la commande « board ».\n");
     assert_eq!(refus(&b, &[], &["credits"]), "Il manque le nom de la planche.\nPar exemple : reference credits port-de-brume.\n");
 }
 
@@ -410,7 +410,7 @@ fn chercher_et_prendre_sur_commons_se_lisent_en_quelques_lignes() {
     assert_eq!(lancee(&["prendre", "port-de-brume", "--element", "Les barques", "--photos", "11"]), "port-de-brume, Les barques : 0 photo ajoutée, 1 déjà dans la planche\n");
     assert!(lancee(&["commons", "port-de-brume", "--element", "Le phare"]).starts_with("11\tLe phare vu de la jetée\tM. Tessier\tCC BY-SA 4.0\t4000x3000\tdéjà dans la planche\n12\t"));
     let aide = b.commande(&[]).sortie;
-    for mot in ["reference planche", "reference commons", "reference prendre", "reference credits", "--element", "--photos"] {
+    for mot in ["reference board", "reference commons", "reference take", "reference credits", "--element", "--photos"] {
         assert!(aide.contains(mot), "{mot}");
     }
     assert!(!aide.contains("planche, extraire"), "la planche n'est plus « encore dans l'outil Node »");
@@ -507,7 +507,7 @@ fn une_planche_dit_quels_styles_elle_reproduit_et_sa_fiche_les_donne_avec_leurs_
 fn un_style_est_une_reference_connue_et_suit_son_nouveau_nom() {
     let b = planche_et_styles();
 
-    assert_eq!(refus(&b, &[], &["planche", "Port de Brume", "--styles", "un-trait-epais,inconnue"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(refus(&b, &[], &["planche", "Port de Brume", "--styles", "un-trait-epais,inconnue"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « list ».\n");
     assert_eq!(refus(&b, &[], &["planche", "Port de Brume", "--styles", "port-de-brume"]), "Une planche n'est pas son propre style.\nDonne les références dont elle reproduit le style.\n");
     assert_eq!(fiche_de_la_planche(&b).get("styles"), None, "rien n'est écrit quand un style est refusé");
 
@@ -540,7 +540,7 @@ fn une_planche_garde_le_code_que_lui_donne_un_autre_outil_et_se_trouve_par_lui()
     assert!(b.commande(&["fiche", "SC-P03"]).sortie.contains("\nProjet d'origine : SC-P03\n"));
     assert_eq!(b.commande(&["planche", "Port de Brume"]).sortie, "port-de-brume : 1 élément (Le phare) · projet d'origine SC-P03\n");
     assert_eq!(b.commande(&["credits", "SC-P03"]).sortie, "Aucune photo de Commons dans cette planche : rien à créditer.\n");
-    assert_eq!(refus(&b, &[], &["fiche", "SC-P99"]), "Code inconnu : SC-P99\nAucune planche ne porte ce code. Pour le lui donner : reference planche \"<titre>\" --origine SC-P99\n");
+    assert_eq!(refus(&b, &[], &["fiche", "SC-P99"]), "Code inconnu : SC-P99\nAucune planche ne porte ce code. Pour le lui donner : reference board \"<titre>\" --origin SC-P99\n");
 
     // Un code de projet s'écrit comme partout dans la suite ; celui de cet outil n'est pas une origine.
     for faux in ["le film", "SC-03", "sc-p03", "sc-P03", "SCE-P03", "SC-P", "SC-P3a", "RS-P01"] {

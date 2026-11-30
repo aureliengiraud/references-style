@@ -1,11 +1,13 @@
 //! Le serveur MCP : la porte des applis sans terminal. Il parle par l'entrée et la sortie du programme (stdio),
 //! donc il n'ouvre aucune porte réseau. Deux outils seulement, pour que les annoncer coûte peu :
-//! « chercher » dit quelles commandes existent et ce qu'elles attendent, « appeler » en lance une ou plusieurs d'un coup.
+//! « search » dit quelles commandes existent et ce qu'elles attendent, « call » en lance une ou plusieurs d'un coup.
+//! Leurs anciens noms (« chercher », « appeler ») et leurs anciens arguments passent encore, sans être annoncés.
 //! Tout se commande par ici comme par la commande : c'est le rôle que la personne donne à l'outil en le branchant
-//! (« reference mcp --role parallaxe », ou SUITE_ROLE) qui ouvre ou ferme. Sans rôle dit, c'est un assistant : il lit, propose et dépose.
+//! (« reference mcp --role parallax », ou SUITE_ROLE) qui ouvre ou ferme. Sans rôle dit, c'est un assistant : il lit, propose et dépose.
 //! Dire qu'un texte est relu reste le geste de la personne, quel que soit le rôle. Chaque appel est noté dans le journal du PC.
 
-use coeur::{Appelant, Commande, Lieux, Souci, appeler_note, commandes_ouvertes, compte, noter_l_aide, sans_accent, verifier_note};
+use coeur::mots::{VERBES, ancien, officiel};
+use coeur::{Appelant, Commande, Lieux, Souci, annonce, appeler_note, commande, commandes_ouvertes, compte, noter_l_aide, sans_accent, verifier_note};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -21,22 +23,22 @@ fn erreur(id: Value, code: i64, message: &str) -> Value {
 fn outils() -> Value {
     json!([
         {
-            "name": "chercher",
-            "description": "Bibliothèque de références de style. Dit quelles commandes ton rôle ouvre. Sans « mots » : la table (nom, résumé, catégorie). Avec le nom d'une commande ou des mots : ce qu'elle attend et ce qu'elle rend, en JSON Schema. À appeler avant « appeler ».",
-            "inputSchema": { "type": "object", "properties": { "mots": { "type": "string", "description": "Le nom d'une commande, ou des mots à trouver." } }, "additionalProperties": false },
+            "name": "search",
+            "description": "Library of style references. Tells which commands your role opens. Without \"words\": the table (name, summary, category). With the name of a command, or words: what it takes and what it returns, as JSON Schema. Call it before \"call\".",
+            "inputSchema": { "type": "object", "properties": { "words": { "type": "string", "description": "The name of a command, or words to find." } } },
             "annotations": { "readOnlyHint": true },
         },
         {
-            "name": "appeler",
-            "description": "Lance une ou plusieurs commandes de la bibliothèque, dans l'ordre, en un seul envoi. S'arrête à la première panne et dit laquelle. Les réponses sont courtes et typées : des noms, des nombres, jamais une image. Ce qui est ouvert dépend du rôle que la personne a donné à cet outil en le branchant ; sans rôle dit, c'est un assistant : il lit, propose et dépose. Dire qu'un texte est relu reste son geste. Chaque appel est noté dans le journal de son PC.",
+            "name": "call",
+            "description": "Runs one or several commands of the library, in order, in a single request. Stops at the first failure and says which one. Answers are short and typed: names, numbers, never an image. What is open depends on the role the person gave this tool when plugging it in; with no role it is an assistant: it reads, proposes and deposits. Marking a text as reviewed stays the person's own gesture. Every call is noted in the journal on their PC.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "appels": { "type": "array", "minItems": 1, "maxItems": MAX_APPELS, "items": {
+                "properties": { "calls": { "type": "array", "minItems": 1, "maxItems": MAX_APPELS, "items": {
                     "type": "object",
-                    "properties": { "commande": { "type": "string" }, "arguments": { "type": "object" } },
-                    "required": ["commande"],
+                    "properties": { "command": { "type": "string" }, "arguments": { "type": "object" } },
+                    "required": ["command"],
                 } } },
-                "required": ["appels"],
+                "required": ["calls"],
             },
         },
     ])
@@ -49,12 +51,16 @@ fn chercher(lieux: &Lieux, qui: &Appelant, mots: &str) -> Value {
     let mots = sans_accent(mots);
     let mots: Vec<&str> = mots.split_whitespace().collect();
     let commandes: Vec<Value> = if mots.is_empty() {
-        toutes.iter().map(|c| json!({ "nom": c.nom, "resume": c.resume, "categorie": c.categorie })).collect()
+        toutes.iter().map(|c| annonce(c, false)).collect()
     } else {
-        let exacte = toutes.iter().any(|c| [c.nom] == mots[..]);
+        // Le nom d'une commande, en anglais ou par l'ancien mot : elle seule.
+        let exacte = match mots[..] { [un] => toutes.iter().find(|c| c.nom == ancien(VERBES, un)).map(|c| c.nom), _ => None };
         toutes.iter()
-            .filter(|c| if exacte { [c.nom] == mots[..] } else { let foin = sans_accent(&format!("{} {}", c.nom, c.resume)); mots.iter().all(|m| foin.contains(m)) })
-            .map(|c| json!({ "nom": c.nom, "resume": c.resume, "categorie": c.categorie, "entree": c.entree, "sortie": c.sortie }))
+            .filter(|c| match exacte {
+                Some(nom) => c.nom == nom,
+                None => { let foin = sans_accent(&format!("{} {}", officiel(VERBES, c.nom), c.resume)); mots.iter().all(|m| foin.contains(m)) }
+            })
+            .map(|c| annonce(c, true))
             .collect()
     };
     noter_l_aide(lieux, qui, "schema", compte(commandes.len() as u64, "commande", "commandes"));
@@ -67,13 +73,18 @@ fn appeler_plusieurs(lieux: &Lieux, qui: &Appelant, arguments: &Value) -> (Value
     let panne = |resultats: Vec<Value>, appel: usize, nom: &str, s: Souci| {
         (json!({ "resultats": resultats, "erreur": { "appel": appel, "commande": nom, "message": s.message, "geste": s.geste } }), true)
     };
-    let Some(appels) = arguments.get("appels").and_then(Value::as_array).filter(|a| !a.is_empty()) else {
-        return panne(Vec::new(), 0, "", Souci::new("Il manque les appels.", "Donne « appels » : une liste de { commande, arguments }."));
+    // « calls » et « command » ; les anciens « appels » et « commande » passent encore. Dits ensemble, le mot anglais gagne.
+    let Some(appels) = arguments.get("calls").or_else(|| arguments.get("appels")).and_then(Value::as_array).filter(|a| !a.is_empty()) else {
+        return panne(Vec::new(), 0, "", Souci::new("Il manque les appels.", "Donne « calls » : une liste de { command, arguments }."));
     };
     if appels.len() > MAX_APPELS {
         return panne(Vec::new(), 0, "", Souci::new(format!("Trop d'appels d'un coup : {}.", appels.len()), format!("{MAX_APPELS} au plus : découpe en plusieurs envois.")));
     }
-    let nom_de = |appel: &Value| appel.get("commande").and_then(Value::as_str).unwrap_or("").to_string();
+    // Le verbe est redit en anglais, quel que soit le mot donné ; un nom inconnu est redit tel quel.
+    let nom_de = |appel: &Value| {
+        let dit = appel.get("command").or_else(|| appel.get("commande")).and_then(Value::as_str).unwrap_or("");
+        commande(dit).map_or(dit, |c| officiel(VERBES, c.nom)).to_string()
+    };
     for (rang, appel) in appels.iter().enumerate() {
         let nom = nom_de(appel);
         if let Err(souci) = verifier_note(lieux, qui, &nom, &appel["arguments"]) {
@@ -95,8 +106,8 @@ fn appel_d_outil(lieux: &Lieux, qui: &Appelant, params: &Value) -> Result<Value,
     let nom = params.get("name").and_then(Value::as_str).unwrap_or("");
     let arguments = params.get("arguments").unwrap_or(&Value::Null);
     let (contenu, en_panne) = match nom {
-        "chercher" => (chercher(lieux, qui, arguments.get("mots").and_then(Value::as_str).unwrap_or("")), false),
-        "appeler" => appeler_plusieurs(lieux, qui, arguments),
+        "search" | "chercher" => (chercher(lieux, qui, arguments.get("words").or_else(|| arguments.get("mots")).and_then(Value::as_str).unwrap_or("")), false),
+        "call" | "appeler" => appeler_plusieurs(lieux, qui, arguments),
         _ => return Err((-32602, format!("Outil inconnu : {nom}"))),
     };
     // Le texte redit la réponse typée, pour les clients qui ne lisent que lui.
@@ -119,7 +130,7 @@ pub fn repondre(lieux: &Lieux, qui: &mut Appelant, message: &Value) -> Option<Va
                 "protocolVersion": if VERSIONS.contains(&demandee) { demandee } else { NOTRE_VERSION },
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "reference", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Bibliothèque de références de style : des vidéos et des images, rangées en catégories et en dossiers. D'abord « chercher » pour connaître les commandes que ton rôle ouvre, puis « appeler » avec une ou plusieurs commandes d'un coup.",
+                "instructions": "Library of style references: videos and images, filed in categories and folders. First \"search\" to learn the commands your role opens, then \"call\" with one or several commands at once.",
             }))
         }
         "ping" => Ok(json!({})),

@@ -131,7 +131,7 @@ fn fiche_d_une_collection_montre_toutes_ses_images() {
 fn fiche_d_une_reference_inconnue_le_dit() {
     let b = balade();
     std::fs::create_dir_all(b.depot.join("references/dossier-sans-fiche")).unwrap();
-    const GESTE: &str = "Les noms sont ceux de la commande « liste ».\n";
+    const GESTE: &str = "Les noms sont ceux de la commande « list ».\n";
 
     let r = b.commande(&["fiche", "nulle-part"]);
 
@@ -140,7 +140,7 @@ fn fiche_d_une_reference_inconnue_le_dit() {
     // Un nom qui voudrait sortir du dépôt n'est le nom d'aucune référence.
     assert_eq!(b.commande(&["fiche", "../videos/une-balade"]).erreur, format!("Référence inconnue : ../videos/une-balade\n{GESTE}"));
     assert_eq!(b.commande(&["fiche", "dossier-sans-fiche"]).erreur, format!("Référence inconnue : dossier-sans-fiche\n{GESTE}"));
-    assert_eq!(b.commande(&["fiche"]).erreur, "Il manque le nom de la référence.\nPar exemple : reference fiche une-balade. Les noms sont ceux de la commande « liste ».\n");
+    assert_eq!(b.commande(&["fiche"]).erreur, "Il manque le nom de la référence.\nPar exemple : reference show une-balade. Les noms sont ceux de la commande « list ».\n");
     // La page saura que la fiche n'existe pas.
     b.ecrire_page("index.html", "<p>page</p>");
     assert_eq!(b.page().appeler("fiche", json!({ "nom": "nulle-part" })).statut, 404);
@@ -253,7 +253,7 @@ fn fiche_refuse_un_titre_vide_trop_long_ou_deja_pris() {
     std::fs::create_dir_all(b.videos.join("au-bord-de-l-eau")).unwrap();
     let avant = b.lire("references/une-balade/reference.json");
 
-    assert_eq!(b.commande(&["fiche", "une-balade", "--titre", "   "]).erreur, "Il manque le nouveau titre.\nPar exemple : reference fiche vox-cartes --titre \"Vox · cartes animées\".\n");
+    assert_eq!(b.commande(&["fiche", "une-balade", "--titre", "   "]).erreur, "Il manque le nouveau titre.\nPar exemple : reference show vox-cartes --title \"Vox · cartes animées\".\n");
     assert_eq!(b.commande(&["fiche", "une-balade", "--titre", &"é".repeat(201)]).erreur, "Ce titre fait 201 caractères : c'est 200 au plus.\nRaccourcis-le.\n");
     assert_eq!(b.commande(&["fiche", "une-balade", "--titre", "Le canal"]).erreur, "Le nom le-canal est déjà pris.\nDonne un autre titre.\n");
     // Pris aussi quand seul le dossier des vidéos du PC porte ce nom.

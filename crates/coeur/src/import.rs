@@ -154,7 +154,7 @@ pub fn importer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Op
 pub(crate) fn entrer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>, origines: &[(String, String)], deplacer: impl Fn(&Path, &Path) -> io::Result<()>) -> Rendu<Import> {
     let titre = court(nom.unwrap_or(""), MAX_TITRE, "nom")?;
     if titre.is_empty() {
-        return Err(Souci::new("Il manque le nom de la collection.", "Ajoute --nom \"Jamie Jones\" (un artiste ou un thème)."));
+        return Err(Souci::new("Il manque le nom de la collection.", "Ajoute --name \"Jamie Jones\" (un artiste ou un thème)."));
     }
     let source = source.unwrap_or("fichier");
     if !SOURCES.contains(&source) {

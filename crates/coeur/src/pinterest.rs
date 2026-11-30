@@ -165,7 +165,7 @@ pub fn synchroniser(lieux: &Lieux, noms: &[String]) -> Rendu<Vec<Prises>> {
         reference_nommee(&lieux.depot, nom)?;
         let lu = etat(&lieux.depot, nom)?;
         let note = lu.get("tableau").and_then(Value::as_str).unwrap_or("");
-        let lier = format!("reference lier {nom} --tableau https://www.pinterest.com/<compte>/<tableau>/");
+        let lier = format!("reference link {nom} --pinterest https://www.pinterest.com/<compte>/<tableau>/");
         if note.is_empty() {
             return Err(Souci::new(format!("Aucun tableau Pinterest n'est lié à {nom}."), format!("Lie-le d'abord : {lier}")));
         }

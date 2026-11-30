@@ -188,8 +188,8 @@ fn il_faut_un_nom_et_une_provenance_connue() {
     let Some((b, ailleurs)) = essai() else { return };
     let f = fabriquer_image(&ailleurs, "a.png", "320x200");
 
-    assert_eq!(b.commande(&["importer", &f]).erreur, "Il manque le nom de la collection.\nAjoute --nom \"Jamie Jones\" (un artiste ou un thème).\n");
-    assert_eq!(b.commande(&["importer", &f, "--nom", "  "]).erreur, "Il manque le nom de la collection.\nAjoute --nom \"Jamie Jones\" (un artiste ou un thème).\n");
+    assert_eq!(b.commande(&["importer", &f]).erreur, "Il manque le nom de la collection.\nAjoute --name \"Jamie Jones\" (un artiste ou un thème).\n");
+    assert_eq!(b.commande(&["importer", &f, "--nom", "  "]).erreur, "Il manque le nom de la collection.\nAjoute --name \"Jamie Jones\" (un artiste ou un thème).\n");
     assert_eq!(b.commande(&["importer", &f, "--nom", "Essai", "--source", "ailleurs"]).erreur, "Provenance inconnue : ailleurs\nChoisis parmi : pinterest, midjourney, web, fichier, moi.\n");
     assert_eq!(b.commande(&["importer", &f, "--nom", &"a".repeat(201)]).erreur, "Ce nom fait 201 caractères : c'est 200 au plus.\nRaccourcis-le.\n");
     assert_eq!(Banc::noms(&b.depot.join("references")), [] as [&str; 0], "rien n'est créé");

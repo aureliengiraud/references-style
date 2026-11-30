@@ -6,8 +6,8 @@ import { Langue } from './langue';
 /** Les périodes, en secondes en arrière ; 0 : tout le journal. */
 const PERIODES = { jour: 86400, semaine: 7 * 86400, tout: 0 };
 type Periode = keyof typeof PERIODES;
-/** Le signe d'une catégorie de commandes, et celui d'un résultat. */
-const SIGNES: Record<string, string> = { lire: '👀', proposer: '💡', deposer: '📤', monter: '✂️', ok: '✅', refuse: '⛔', erreur: '⚠️' };
+/** Le signe d'une catégorie de commandes, et celui d'un résultat. Les catégories et les rôles viennent du cœur sous leur mot anglais. */
+const SIGNES: Record<string, string> = { read: '👀', propose: '💡', deposit: '📤', edit: '✂️', ok: '✅', refuse: '⛔', erreur: '⚠️' };
 /** Ce que le journal note quand l'appelant n'a pas dit quelque chose de lui. */
 const INCONNU = 'inconnu';
 
@@ -83,7 +83,7 @@ const INCONNU = 'inconnu';
             @if (copie(); as fait) {
               <p role="status" class="fait">{{ m().copies[fait] }}</p>
             }
-            <p class="doux">{{ m().surCePC }} {{ ouvre('proposer') ? m().peutFaireVenir : m().rienNeSort }}</p>
+            <p class="doux">{{ m().surCePC }} {{ ouvre('propose') ? m().peutFaireVenir : m().rienNeSort }}</p>
           </fieldset>
         }
       </section>
@@ -240,7 +240,7 @@ export class CodeMode {
     (this.suite()?.categories ?? []).reduce((n, c) => n + (this.ouvre(c.nom) ? c.commandes.length : 0), 0),
   );
   /** La ligne qui lance le programme de ce PC en serveur MCP, pour cet outil et par ce rôle. */
-  protected readonly ligne = computed(() => `"${this.suite()?.commande}" mcp --role ${this.role()} --pour ${this.outil()}`);
+  protected readonly ligne = computed(() => `"${this.suite()?.commande}" mcp --role ${this.role()} --for ${this.outil()}`);
   protected readonly pourClaudeCode = computed(() => `claude mcp add references-style-${this.outil().toLowerCase()} -- ${this.ligne()}`);
 
   constructor() {

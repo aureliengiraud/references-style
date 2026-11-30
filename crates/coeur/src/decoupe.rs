@@ -43,7 +43,7 @@ pub(crate) fn video_de(lieux: &Lieux, fiche: &Fiche) -> Rendu<PathBuf> {
     pas_une_collection(fiche)?;
     let video = lieux.videos.join(&fiche.nom).join("video.mkv");
     if !video.is_file() {
-        return Err(Souci::new(format!("La vidéo de {} n'est pas sur ce PC.", fiche.nom), "Fais-la d'abord venir ici : commande « ajouter », avec son lien."));
+        return Err(Souci::new(format!("La vidéo de {} n'est pas sur ce PC.", fiche.nom), "Fais-la d'abord venir ici : commande « add », avec son lien."));
     }
     Ok(video)
 }
@@ -123,7 +123,7 @@ pub fn decouper(lieux: &Lieux, fiche: &Fiche, seuil: Option<f64>) -> Rendu<Decou
 
 /// Ajoute aux images découpées celle d'une seconde précise de la vidéo. Elle attend sur le PC : « fiche --images » la garde.
 pub fn capturer(lieux: &Lieux, fiche: &Fiche, seconde: Option<f64>) -> Rendu<String> {
-    let t = seconde.ok_or_else(|| Souci::new("Il manque la seconde à capturer.", "Par exemple : reference capturer une-balade --seconde 134.5."))?;
+    let t = seconde.ok_or_else(|| Souci::new("Il manque la seconde à capturer.", "Par exemple : reference capture une-balade --second 134.5."))?;
     if !(t.is_finite() && t >= 0.0) {
         return Err(Souci::new(format!("Seconde refusée : {t}"), "Donne un nombre de secondes, zéro ou plus."));
     }

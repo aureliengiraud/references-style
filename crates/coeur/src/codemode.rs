@@ -4,6 +4,7 @@
 
 use crate::ajout::maintenant;
 use crate::api::{Commande, appeler, catalogue, commande, verifier_appel};
+use crate::mots::{self, OPTIONS, PRESENTATION, VERBES, ancien, entendus, officiel};
 use crate::{Lieux, Rendu, Souci, ecrire_json, lire_json, references};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
@@ -38,12 +39,18 @@ fn une_ligne(dit: &str) -> String {
 }
 
 impl Appelant {
-    /// Ce que l'appelant dit de lui, dans l'ordre --ia, --pour, --role, --raison : l'option de sa ligne d'abord, sinon la variable
-    /// SUITE_IA, SUITE_POUR, SUITE_ROLE, SUITE_RAISON. Les mêmes dans tous les outils de la suite.
+    /// Ce que l'appelant dit de lui, dans l'ordre --ai, --for, --role, --reason : l'option de sa ligne d'abord, sinon la variable
+    /// SUITE_AI, SUITE_FOR, SUITE_ROLE, SUITE_REASON, sinon l'ancienne (SUITE_IA, SUITE_POUR, SUITE_RAISON). Une variable vide ne dit rien.
+    /// Les mêmes dans tous les outils de la suite. Le rôle se garde sous son ancien nom, qu'il soit dit en anglais ou non.
     pub fn nouveau(porte: Porte, options: [Option<String>; 4]) -> Appelant {
         let mut options = options.into_iter();
-        let mut dit = |variable: &str| options.next().flatten().or_else(|| std::env::var(variable).ok()).map(|v| une_ligne(&v)).filter(|v| !v.is_empty()).unwrap_or_else(|| INCONNU.into());
-        Appelant { ia: dit("SUITE_IA"), pour: dit("SUITE_POUR"), role: dit("SUITE_ROLE"), raison: dit("SUITE_RAISON"), porte }
+        let variable = |mot: &str| std::env::var(format!("SUITE_{}", mot.to_uppercase())).ok().filter(|dit| !dit.trim().is_empty());
+        let mut dit = |mot: &str| {
+            let dit = options.next().flatten().or_else(|| variable(officiel(PRESENTATION, mot))).or_else(|| variable(mot));
+            dit.map(|v| une_ligne(&v)).filter(|v| !v.is_empty()).unwrap_or_else(|| INCONNU.into())
+        };
+        let (ia, pour, role, raison) = (dit("ia"), dit("pour"), dit("role"), dit("raison"));
+        Appelant { ia, pour, role: ancien(mots::ROLES, &role).to_string(), raison, porte }
     }
 
     /// Par la commande, qui ne dit rien de lui est la personne dans son terminal : rien ne lui est fermé, et ses appels ne sont pas notés.
@@ -101,31 +108,35 @@ pub fn commandes_ouvertes(qui: &Appelant) -> Vec<Commande> {
 pub(crate) fn demande(c: &Commande, arguments: &Value) -> (String, &'static str, bool) {
     // Un drapeau à faux ne demande rien.
     let donne = |cle: &&&str| arguments.get(**cle).is_some_and(|v| !v.is_null() && *v != false);
-    let nomme = |argument: &str| format!("{} --{}", c.nom, argument.replace('_', "-"));
+    // On le nomme par les mots qu'une IA tape : le verbe et l'option en anglais.
+    let nomme = |argument: &str| format!("{} --{}", officiel(VERBES, c.nom), officiel(OPTIONS, argument).replace('_', "-"));
     if let Some(geste) = c.gestes.iter().find(donne) {
         return (nomme(geste), c.categorie, true);
     }
     match c.reserves.iter().find(donne) {
         Some(reserve) => (nomme(reserve), "monter", false),
-        None => (c.nom.to_string(), c.categorie, false),
+        None => (officiel(VERBES, c.nom).to_string(), c.categorie, false),
     }
 }
 
 /// Le refus, si le rôle de l'appelant n'ouvre pas cet appel : ce qu'on lui dit, et ce qu'en garde le journal.
+/// Les rôles et les catégories s'y disent en anglais : ce sont les mots que l'appelant tape.
 fn refus(qui: &Appelant, quoi: &str, categorie: &str, geste: bool) -> Option<(Souci, String)> {
     let role = role_de(qui)?;
+    let en_anglais = |table, mots: &[&str]| mots.iter().map(|mot| officiel(table, mot)).collect::<Vec<_>>().join(", ");
     let Some(ouvertes) = ouvertes(role) else {
-        return Some((Souci::ferme(format!("Rôle inconnu : {role}"), format!("Rôles : {}.", ROLES.join(", "))), "rien : rôle inconnu".into()));
+        return Some((Souci::ferme(format!("Rôle inconnu : {role}"), format!("Rôles : {}.", en_anglais(mots::ROLES, &ROLES))), "rien : rôle inconnu".into()));
     };
+    let role = officiel(mots::ROLES, role);
     if geste {
         return Some((Souci::ferme(format!("« {quoi} » reste le geste de la personne : aucun rôle ne l'ouvre."), "Elle le fait elle-même, dans la page ou par la commande."), "rien : geste de la personne".into()));
     }
     if ouvertes.contains(&categorie) {
         return None;
     }
-    let il_faut = format!("« {quoi} » est dans « {categorie} » : il faut le rôle {}. La personne choisit le rôle en branchant l'outil.", if categorie == "monter" { "pilote" } else { "assistant ou pilote" });
+    let il_faut = format!("« {quoi} » est dans « {} » : il faut le rôle {}. La personne choisit le rôle en branchant l'outil.", officiel(mots::CATEGORIES, categorie), if categorie == "monter" { "pilot" } else { "assistant ou pilot" });
     let sans_le_dire = if qui.role == INCONNU { ", celui d'un appelant qui ne dit pas son rôle" } else { "" };
-    Some((Souci::ferme(format!("« {quoi} » est fermé au rôle « {role} »{sans_le_dire}."), format!("Ce rôle ouvre : {}. {il_faut}", ouvertes.join(", "))), format!("rien : fermé au rôle {role}")))
+    Some((Souci::ferme(format!("« {quoi} » est fermé au rôle « {role} »{sans_le_dire}."), format!("Ce rôle ouvre : {}. {il_faut}", en_anglais(mots::CATEGORIES, ouvertes))), format!("rien : fermé au rôle {role}")))
 }
 
 /// « 2 références », « 1 image déposée » : le nombre d'abord, c'est lui que le tableau de bord additionne.
@@ -281,10 +292,10 @@ pub(crate) fn sans_codes(lieux: &Lieux, arguments: &Value) -> Rendu<Value> {
     let traduit = |texte: &str| -> Rendu<Option<String>> {
         let (tete, suite) = texte.split_once('/').map_or((texte, None), |(tete, suite)| (tete, Some(suite)));
         let nom = if est_un_code(tete) {
-            nom_du_code(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), "« reference liste --json » donne le code de chaque référence."))?
+            nom_du_code(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), "« reference list --json » donne le code de chaque référence."))?
         } else if code_d_ailleurs(tete) {
             // Le code que l'outil d'où vient le film a donné au projet : chaque outil le reprend tel quel.
-            nom_de_l_origine(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), format!("Aucune planche ne porte ce code. Pour le lui donner : reference planche \"<titre>\" --origine {tete}")))?
+            nom_de_l_origine(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), format!("Aucune planche ne porte ce code. Pour le lui donner : reference board \"<titre>\" --origin {tete}")))?
         } else {
             return Ok(None);
         };
@@ -364,8 +375,9 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
     let nombre: u64 = appel.pris.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
     let ligne = json!({
         "id": format!("{OUTIL}-{:06}", dernier_numero(&mut journal)? + 1), "quand": quand, "outil": OUTIL, "projet": appel.projet,
-        "ia": qui.ia, "pour": qui.pour, "role": qui.role, "raison": qui.raison,
-        "commande": appel.commande, "categorie": appel.categorie, "resultat": appel.resultat, "pris": appel.pris, "nombre": nombre, "ms": appel.ms, "t": t,
+        "ia": qui.ia, "pour": qui.pour, "role": officiel(mots::ROLES, &qui.role), "raison": qui.raison,
+        // Le verbe, la catégorie et le rôle s'écrivent en anglais, quel que soit le mot que l'appelant a tapé. Les champs ne bougent pas.
+        "commande": officiel(VERBES, appel.commande), "categorie": officiel(mots::CATEGORIES, appel.categorie), "resultat": appel.resultat, "pris": appel.pris, "nombre": nombre, "ms": appel.ms, "t": t,
     });
     let ligne = format!("{ligne}\n");
     journal.write_all(ligne.as_bytes())?;
@@ -377,7 +389,20 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
 // Le tableau de bord « Code mode » : le journal relu. Qui est venu, pour quel outil, sur quelle référence, et ce qu'il a pris.
 
 /// Les appels qui ne prennent rien : l'aide, le tableau de bord lui-même, et de quoi brancher un outil.
-const AIDES: [&str; 4] = ["schema", "aide", "appels", "roles"];
+const AIDES: [&str; 4] = ["schema", "help", "calls", "roles"];
+
+/// Une ligne du journal sous les mots officiels. Le journal n'est jamais réécrit : ses lignes d'avant le 30 novembre 2026 gardent
+/// leurs mots français dans le fichier, et se lisent ici comme les nouvelles.
+fn en_mots_officiels(mut appel: Value) -> Value {
+    if let Some(champs) = appel.as_object_mut() {
+        for (champ, table) in [("commande", VERBES), ("categorie", mots::CATEGORIES), ("role", mots::ROLES)] {
+            if let Some(mot) = champs.get(champ).and_then(Value::as_str).map(|mot| officiel(table, mot).to_string()) {
+                champs.insert(champ.into(), mot.into());
+            }
+        }
+    }
+    appel
+}
 /// Le fil ne montre que les derniers appels.
 const FIL: usize = 50;
 
@@ -390,9 +415,9 @@ fn apport(appel: &Value) -> [u64; 4] {
         _ if appel["resultat"] == "refuse" => [0, 0, 0, 1],
         _ if AIDES.contains(&commande) => [0; 4],
         // Chercher des photos sur Commons, c'est regarder ce qui existe : rien n'est proposé tant que la personne n'a pas choisi.
-        _ if categorie == "lire" || commande == "commons" => [n, 0, 0, 0],
-        "deposer" => [0, n, 0, 0],
-        "proposer" => [0, 0, n, 0],
+        _ if categorie == "read" || commande == "commons" => [n, 0, 0, 0],
+        "deposit" => [0, n, 0, 0],
+        "propose" => [0, 0, n, 0],
         // Un changement se lit dans le fil.
         _ => [0; 4],
     }
@@ -403,7 +428,7 @@ pub(crate) fn tableau(lieux: &Lieux, depuis: u64) -> Value {
     // ponytail: le journal entier est relu à chaque fois ; garder un résumé par jour quand il passera quelques dizaines de milliers de lignes.
     let journal = fs::read_to_string(lieux.journal.join("appels.jsonl")).unwrap_or_default();
     // Une ligne abîmée est sautée : le reste se lit quand même.
-    let tous: Vec<Value> = journal.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let tous: Vec<Value> = journal.lines().filter_map(|l| serde_json::from_str(l).ok()).map(en_mots_officiels).collect();
     let total = tous.len();
     let appels: Vec<Value> = tous.into_iter().filter(|a| a["t"].as_u64().is_some_and(|t| t >= depuis)).collect();
     let dit = |a: &Value, cle: &str| a[cle].as_str().unwrap_or(INCONNU).to_string();
@@ -470,10 +495,14 @@ pub(crate) fn brancher() -> Value {
     let catalogue = catalogue();
     json!({
         "outil": OUTIL,
-        "outils": OUTILS.map(|[code, nom, emoji, role]| json!({ "code": code, "nom": nom, "emoji": emoji, "role": role })),
-        "roles": ROLES.map(|role| json!({ "nom": role, "ouvre": ouvertes(role) })),
-        "categories": CATEGORIES.map(|categorie| json!({ "nom": categorie, "commandes": catalogue.iter().filter(|c| c.categorie == categorie).map(|c| c.nom).collect::<Vec<_>>() })),
-        "sans_role": SANS_ROLE,
+        // Les rôles, les catégories et les verbes sous les mots que l'outil branché tapera : en anglais.
+        "outils": OUTILS.map(|[code, nom, emoji, role]| json!({ "code": code, "nom": nom, "emoji": emoji, "role": officiel(mots::ROLES, role) })),
+        "roles": ROLES.map(|role| json!({ "nom": officiel(mots::ROLES, role), "ouvre": ouvertes(role).unwrap_or_default().iter().map(|c| officiel(mots::CATEGORIES, c)).collect::<Vec<_>>() })),
+        "categories": CATEGORIES.map(|categorie| json!({
+            "nom": officiel(mots::CATEGORIES, categorie),
+            "commandes": catalogue.iter().filter(|c| c.categorie == categorie).map(|c| officiel(VERBES, c.nom)).collect::<Vec<_>>(),
+        })),
+        "sans_role": officiel(mots::ROLES, SANS_ROLE),
         "commande": std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
     })
 }
@@ -496,6 +525,8 @@ fn juger(qui: &Appelant, nom: &str, arguments: &Value) -> (&'static str, bool, O
 
 /// Avant de rien lancer : l'appel est-il bien écrit, et le rôle de l'appelant l'ouvre-t-il ? Ce qui ne passe pas est noté dans le journal.
 pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value) -> Rendu<()> {
+    // Les arguments tapés, en anglais ou non, redeviennent ceux du programme ; le verbe, chaque étape le retrouve sous ses deux mots.
+    let arguments = &entendus(arguments);
     if let Err(souci) = verifier_appel(nom, arguments) {
         noter_la_panne(lieux, qui, nom);
         return Err(souci);
@@ -514,6 +545,8 @@ pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value
 /// Lance une commande pour le compte d'un appelant, si son rôle l'ouvre, et note l'appel dans le journal : réussi, refusé ou en panne.
 /// La page n'entre pas par ici : les gestes de la personne dans son écran ne sont pas notés.
 pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value) -> Rendu<Value> {
+    // Le verbe et les arguments tapés, en anglais ou non, redeviennent ceux du programme.
+    let (nom, arguments) = (ancien(VERBES, nom), &entendus(arguments));
     let debut = Instant::now();
     let (categorie, change, ferme) = juger(qui, nom, arguments);
     // Le projet se lit avant de lancer : un nouveau titre peut changer le nom de la référence. La personne n'est pas notée : inutile de chercher.

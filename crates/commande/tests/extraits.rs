@@ -214,18 +214,18 @@ fn extraire_refuse_ce_qui_est_mal_dit_avant_de_lancer_ffmpeg() {
         sans_ffmpeg(&args)
     };
 
-    assert_eq!(sans_ffmpeg(&["extraire", "inconnue", "--element", "Le meunier", "--debut", "0", "--fin", "1"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « liste ».\n");
-    assert_eq!(sans_ffmpeg(&["extraire", "--element", "Le meunier", "--debut", "0", "--fin", "1"]), "Il manque le nom de la référence.\nPar exemple : reference extraire une-balade. Les noms sont ceux de la commande « liste ».\n");
+    assert_eq!(sans_ffmpeg(&["extraire", "inconnue", "--element", "Le meunier", "--debut", "0", "--fin", "1"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « list ».\n");
+    assert_eq!(sans_ffmpeg(&["extraire", "--element", "Le meunier", "--debut", "0", "--fin", "1"]), "Il manque le nom de la référence.\nPar exemple : reference extract une-balade. Les noms sont ceux de la commande « list ».\n");
     for vide in [vec!["--element", " "], vec![]] {
         assert_eq!(sans_ffmpeg(&[&["extraire", REF, "--debut", "0", "--fin", "1"], &vide[..]].concat()), "Il manque le nom de l'élément.\nDonne un nom court, par exemple « L'ouvrier à la pioche ».\n");
     }
     // Un nom trop long est refusé : rien n'est coupé en silence.
     assert_eq!(avec(&["--element", &"é".repeat(81)]), "Ce nom fait 81 caractères : c'est 80 au plus.\nRaccourcis-le.\n");
     assert_eq!(avec(&["--genre", "danse"]), "Genre inconnu : danse\nChoisis parmi : boucle, rotation, deplacement, effet.\n");
-    let passage = "Donne un début et une fin en secondes, la fin après le début : --debut 134 --fin 136.5.\n";
+    let passage = "Donne un début et une fin en secondes, la fin après le début : --start 134 --end 136.5.\n";
     assert_eq!(avec(&["--fin", "0"]), format!("Passage refusé : de 0 à 0.\n{passage}"));
     assert_eq!(avec(&["--debut", "-1"]), format!("Passage refusé : de -1 à 2.6.\n{passage}"));
-    assert_eq!(avec(&["--debut", "x"]), "L'argument « debut » de « extraire » doit être un nombre.\n");
+    assert_eq!(avec(&["--debut", "x"]), "L'argument « start » de « extract » doit être un nombre.\n");
     assert_eq!(sans_ffmpeg(&["extraire", REF, "--element", "Le meunier", "--debut", "0"]), format!("Il manque le début ou la fin du passage.\n{passage}"));
     assert_eq!(sans_ffmpeg(&["extraire", REF, "--element", "Le meunier", "--fin", "2"]), format!("Il manque le début ou la fin du passage.\n{passage}"));
     assert_eq!(avec(&["--fin", "25"]), "Un extrait dure 20 secondes au plus ; celui-ci en ferait 25.\nRapproche le début et la fin.\n");
@@ -234,12 +234,12 @@ fn extraire_refuse_ce_qui_est_mal_dit_avant_de_lancer_ffmpeg() {
     for tordu in ["0,0,8,80", "0,0,80,8", "-4,0,80,80", "0,-4,80,80", "20,80", "20,80,240,80,5", "0,0,17,80000000000"] {
         assert_eq!(avec(&["--cadre", tordu]), cadre, "{tordu}");
     }
-    assert_eq!(avec(&["--cadre", "a,b,c,d"]), "L'argument « cadre » de « extraire » doit être une liste de nombres entiers.\n");
-    assert_eq!(avec(&["--cadre", "1.5,0,80,80"]), "L'argument « cadre » de « extraire » doit être une liste de nombres entiers.\n");
+    assert_eq!(avec(&["--cadre", "a,b,c,d"]), "L'argument « crop » de « extract » doit être une liste de nombres entiers.\n");
+    assert_eq!(avec(&["--cadre", "1.5,0,80,80"]), "L'argument « crop » de « extract » doit être une liste de nombres entiers.\n");
     // Une référence qui n'a que ses textes : pas de vidéo à découper. Une collection d'images non plus.
     b.fiche("textes-seuls", r#"{ "url": "https://youtu.be/textes00001", "titre": "Textes" }"#);
     b.fiche("jamie-jones", r#"{ "plateforme": "images", "titre": "Jamie Jones" }"#);
-    assert_eq!(sans_ffmpeg(&["extraire", "textes-seuls", "--element", "Le meunier", "--debut", "0", "--fin", "1"]), "La vidéo de textes-seuls n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « ajouter », avec son lien.\n");
+    assert_eq!(sans_ffmpeg(&["extraire", "textes-seuls", "--element", "Le meunier", "--debut", "0", "--fin", "1"]), "La vidéo de textes-seuls n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « add », avec son lien.\n");
     assert_eq!(sans_ffmpeg(&["extraire", "jamie-jones", "--element", "Le meunier", "--debut", "0", "--fin", "1"]), "Jamie Jones est une collection d'images : elle n'a pas de vidéo.\n");
 
     assert!(!b.videos.join(REF).join("extraits").exists(), "un refus ne laisse rien");
@@ -341,15 +341,15 @@ fn regler_refuse_ce_qui_est_mal_dit_et_ne_change_rien() {
     // Une bonne demande à côté d'une mauvaise : rien n'est écrit à moitié.
     regle(&["--cadence", "6", "--sens", "zigzag"]);
     regle(&["--poses", "1", "--cadence", "0"]);
-    let inconnu = "Les extraits d'une vidéo sont listés par la commande « extraits ».\n";
+    let inconnu = "Les extraits d'une vidéo sont listés par la commande « clips ».\n";
     // Un chemin tordu qui mène à un vrai extrait est refusé comme un nom inconnu.
     let tordu = format!("../extraits/{NOM}");
     for absent in ["absent", "../ailleurs", "Le-Meunier-Et-Son-Sac", "", &tordu] {
         assert_eq!(refus(&b, &["regler", REF, "--extrait", absent, "--cadence", "4"]), format!("Extrait inconnu : {absent}\n{inconnu}"), "{absent}");
         assert_eq!(refus(&b, &["extraits", REF, "--extrait", absent]), format!("Extrait inconnu : {absent}\n{inconnu}"), "{absent}");
     }
-    assert_eq!(refus(&b, &["regler", REF, "--cadence", "4"]), "Il manque l'extrait.\nPar exemple : reference regler une-balade --extrait le-meunier --cadence 4. Les extraits d'une vidéo sont listés par la commande « extraits ».\n");
-    assert_eq!(refus(&b, &["regler", "inconnue", "--extrait", NOM]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(refus(&b, &["regler", REF, "--cadence", "4"]), "Il manque l'extrait.\nPar exemple : reference tune une-balade --clip le-meunier --rate 4. Les extraits d'une vidéo sont listés par la commande « clips ».\n");
+    assert_eq!(refus(&b, &["regler", "inconnue", "--extrait", NOM]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « list ».\n");
 
     assert_eq!(std::fs::read(dossier(&b, NOM).join("extrait.json")).unwrap(), avant);
 }
@@ -376,7 +376,7 @@ fn une_fiche_d_extrait_retouchee_a_la_main_garde_ses_champs_et_une_fiche_illisib
     assert_eq!(dit(&b, &["regler", REF, "--extrait", NOM, "--sens", "rond"])["ordre"], json!([1, 2, 3]));
     assert_eq!(dit(&b, &["regler", REF, "--extrait", NOM, "--poses", "3,2"])["ordre"], json!([2, 3]));
     // Une fiche qui ne se lit plus : on le dit, on ne la réécrit pas, et on peut toujours retirer l'extrait ou le refaire.
-    let illisible = format!("L'extrait {NOM} est illisible.\nOuvre {} et répare-le, ou refais l'extrait : « extraire » avec --remplacer.\n", fichier.display());
+    let illisible = format!("L'extrait {NOM} est illisible.\nOuvre {} et répare-le, ou refais l'extrait : « extract » avec --replace.\n", fichier.display());
     for cassee in ["{ pas du json", r#"{ "element": "Le meunier", "poses": "aucune" }"#, r#"{ "poses": [{ "fichier": 3 }], "debut": 0, "fin": 1 }"#, r#"{ "poses": [], "debut": "zéro", "fin": 1 }"#, r#"{ "poses": [], "debut": 0 }"#, r#"{ "poses": "aucune", "debut": 0, "fin": 1 }"#, "[]"] {
         std::fs::write(&fichier, cassee).unwrap();
         assert_eq!(refus(&b, &["regler", REF, "--extrait", NOM, "--cadence", "4"]), illisible, "{cassee}");
@@ -439,9 +439,9 @@ fn les_extraits_d_une_video_se_lisent_dans_l_ordre_du_film_avec_leurs_demandes_p
     assert!(e["demandes"]["image"].as_str().unwrap().starts_with("Dessine ma version de « Le meunier et son sac » en 1 image, une par pose, sur fond uni. Même taille et même cadrage dans chaque image. Suis les poses des modèles 02. "));
     assert!(e["demandes"]["motion"].as_str().unwrap().starts_with("Pose mes 1 dessin de « Le meunier et son sac » au même endroit sur mon fond. Fais-les défiler en rond (ordre 2), 1 dessin par seconde, pendant 2,6 secondes, puis recommence."));
 
-    assert_eq!(refus(&b, &["extraits", REF, "--extrait", "absent"]), "Extrait inconnu : absent\nLes extraits d'une vidéo sont listés par la commande « extraits ».\n");
-    assert_eq!(refus(&b, &["extraits", "inconnue"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « liste ».\n");
-    assert_eq!(refus(&b, &["extraits"]), "Il manque le nom de la référence.\nPar exemple : reference extraits une-balade. Les noms sont ceux de la commande « liste ».\n");
+    assert_eq!(refus(&b, &["extraits", REF, "--extrait", "absent"]), "Extrait inconnu : absent\nLes extraits d'une vidéo sont listés par la commande « clips ».\n");
+    assert_eq!(refus(&b, &["extraits", "inconnue"]), "Référence inconnue : inconnue\nLes noms sont ceux de la commande « list ».\n");
+    assert_eq!(refus(&b, &["extraits"]), "Il manque le nom de la référence.\nPar exemple : reference clips une-balade. Les noms sont ceux de la commande « list ».\n");
     // Une référence sans vidéo sur ce PC n'a pas d'extrait : la liste est vide, ce n'est pas une panne.
     b.fiche("textes-seuls", r#"{ "url": "https://youtu.be/textes00001", "titre": "Textes" }"#);
     assert_eq!(dit(&b, &["extraits", "textes-seuls"]), json!({ "extraits": [] }));
@@ -458,7 +458,7 @@ fn retirer_un_extrait_emporte_son_dossier_et_laisse_la_video() {
     assert_eq!(reste["extraits"].as_array().unwrap().iter().map(|e| e["nom"].as_str().unwrap()).collect::<Vec<_>>(), ["plein-cadre"]);
     assert!(!dossier(&b, NOM).exists());
     assert_eq!(Banc::noms(&b.videos.join(REF)), ["extraits", "video.mkv"]);
-    let inconnu = "Les extraits d'une vidéo sont listés par la commande « extraits ».\n";
+    let inconnu = "Les extraits d'une vidéo sont listés par la commande « clips ».\n";
     for absent in [NOM, "..", "../../les-moulins", "", "../extraits/plein-cadre"] {
         assert_eq!(refus(&b, &["extraits", REF, "--retirer", absent]), format!("Extrait inconnu : {absent}\n{inconnu}"), "{absent}");
     }
@@ -488,7 +488,7 @@ fn en_lignes_un_extrait_se_fait_se_regle_se_lit_et_se_retire() {
     assert_eq!(lignes(&["extraits", REF, "--retirer", NOM]), format!("Extrait retiré : {NOM}\n"));
     assert_eq!(lignes(&["extraits", REF]), "Aucun extrait.\n");
     let mode_d_emploi = lignes(&[]);
-    for commande in ["reference extraire <nom> --element", "reference regler <nom> --extrait", "reference extraits <nom>"] {
+    for commande in ["reference extract <nom> --element", "reference tune <nom> --clip", "reference clips <nom>"] {
         assert!(mode_d_emploi.contains(commande), "{commande}");
     }
     assert!(mode_d_emploi.contains("\nLes écrans de la page pas encore refaits sont dans : node outil/reference.mjs ui"), "{mode_d_emploi}");

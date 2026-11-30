@@ -130,7 +130,7 @@ fn regler_avec(lieux: &Lieux, mut fiche: Fiche, changement: Changement, deplacer
     }
     if let Some(titre) = titre {
         if titre.is_empty() {
-            return Err(Souci::new("Il manque le nouveau titre.", "Par exemple : reference fiche vox-cartes --titre \"Vox · cartes animées\"."));
+            return Err(Souci::new("Il manque le nouveau titre.", "Par exemple : reference show vox-cartes --title \"Vox · cartes animées\"."));
         }
         let (ancien, nouveau) = (fiche.nom.clone(), slug(titre));
         if nouveau != ancien {

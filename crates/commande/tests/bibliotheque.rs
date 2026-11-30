@@ -65,12 +65,12 @@ fn decrire_ecrit_le_texte_d_une_image_en_quatre_parties_une_retouche_garde_le_re
 #[test]
 fn decrire_refuse_une_image_inconnue_une_categorie_un_usage_ou_un_lien_qui_ne_vont_pas() {
     let b = bibliotheque();
-    let inconnue = |image: &str| format!("Image inconnue : {image}\nUne image se désigne par « reference/image.jpg » ; la commande « chercher » les liste.\n");
+    let inconnue = |image: &str| format!("Image inconnue : {image}\nUne image se désigne par « reference/image.jpg » ; la commande « search » les liste.\n");
 
     for image in ["essai/absente.jpg", "essai/../../etc.jpg", "essai/digue.jpg/autre", "essai", "ailleurs/digue.jpg", "../essai/digue.jpg"] {
         assert_eq!(refus(&b, &["decrire", image, "--sujet", "x"]), inconnue(image), "{image}");
     }
-    assert_eq!(refus(&b, &["decrire", "--sujet", "x"]), "Il manque l'image.\nPar exemple : reference decrire une-balade/000m04s.jpg --sujet \"Un pont dans la brume\".\n");
+    assert_eq!(refus(&b, &["decrire", "--sujet", "x"]), "Il manque l'image.\nPar exemple : reference describe une-balade/000m04s.jpg --subject \"Un pont dans la brume\".\n");
     assert_eq!(refus(&b, &["decrire", "essai/digue.jpg", "--categories", "style,couleur"]), "Catégorie inconnue : couleur\nChoisis parmi : style, composition, art-digital.\n");
     assert_eq!(refus(&b, &["decrire", "essai/digue.jpg", "--pour", "affiche"]), "Usage inconnu : affiche\nChoisis parmi : storyboard, parallaxe, texte-video.\n");
     // Le lien sera cliquable dans la page : seule une adresse du web passe.
@@ -87,7 +87,7 @@ fn un_texte_relu_ne_se_change_pas_sans_le_dire() {
 
     // Une IA qui réécrit des textes par lot ne passe pas sur ceux qu'il a relus.
     assert_eq!(refus(&b, &["decrire", "essai/digue.jpg", "--sujet", "Autre chose"]),
-        "Le texte de essai/digue.jpg est relu : il ne se change pas par mégarde.\nPour le changer quand même, ajoute --relu : il reste relu.\n");
+        "Le texte de essai/digue.jpg est relu : il ne se change pas par mégarde.\nPour le changer quand même, ajoute --reviewed : il reste relu.\n");
     assert_eq!(refus(&b, &["decrire", "essai/digue.jpg", "--categories", "style"]).lines().next(), Some("Le texte de essai/digue.jpg est relu : il ne se change pas par mégarde."));
     assert_eq!(b.json("references/essai/textes.json")["digue.jpg"]["sujet"], "Un cycliste");
 
@@ -161,7 +161,7 @@ fn un_groupe_peut_n_etre_qu_un_texte_un_titre_une_image_une_categorie_ou_un_usag
 fn retirer_un_groupe_le_fait_disparaitre_ses_images_restent() {
     let b = bibliotheque();
     b.commande(&["grouper", "Brume", "--images", "essai/digue.jpg"]);
-    let inconnu = |nom: &str| format!("Groupe inconnu : {nom}\nLes groupes sont listés par la commande « groupes ».\n");
+    let inconnu = |nom: &str| format!("Groupe inconnu : {nom}\nLes groupes sont listés par la commande « groups ».\n");
 
     // Par son nom ou par son titre.
     assert_eq!(b.commande(&["retirer", "--groupe", "Brume"]).sortie, "Groupe retiré : brume\n");
@@ -264,10 +264,10 @@ fn retirer_une_image_la_sort_de_sa_reference_de_son_texte_et_de_ses_groupes_l_or
     assert_eq!(b.json("references/essai/textes.json").as_object().unwrap().keys().collect::<Vec<_>>(), ["craie.jpg"]);
     assert_eq!(b.json("groupes/contre-jour-dore.json")["images"], json!(["essai/canal.jpg"]));
     assert!(b.videos.join("essai/originaux/digue.png").is_file());
-    let inconnue = |image: &str| format!("Image inconnue : {image}\nUne image se désigne par « reference/image.jpg » ; la commande « chercher » les liste.\n");
+    let inconnue = |image: &str| format!("Image inconnue : {image}\nUne image se désigne par « reference/image.jpg » ; la commande « search » les liste.\n");
     assert_eq!(refus(&b, &["retirer", "essai/digue.jpg"]), inconnue("essai/digue.jpg"));
     assert_eq!(refus(&b, &["retirer", "essai/../reference.json"]), inconnue("essai/../reference.json"));
-    assert_eq!(refus(&b, &["retirer"]), "Il manque ce qu'il faut retirer.\nDonne une image (une-balade/pont.jpg) ou un groupe (--groupe contre-jour).\n");
+    assert_eq!(refus(&b, &["retirer"]), "Il manque ce qu'il faut retirer.\nDonne une image (une-balade/pont.jpg) ou un groupe (--group contre-jour).\n");
     assert!(b.depot.join("references/essai/reference.json").is_file());
 }
 

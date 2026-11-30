@@ -155,7 +155,7 @@ fn un_souci_garde_son_statut_et_son_geste() {
 
     let mal_dit = page.appeler("liste", json!({ "dan": "Maps" }));
     assert_eq!(mal_dit.statut, 400);
-    assert_eq!(mal_dit.json()["erreur"], "Argument inconnu pour « liste » : dan");
+    assert_eq!(mal_dit.json()["erreur"], "Argument inconnu pour « list » : dan");
 
     let pas_du_json = page.demander("POST", "/api/liste", &[("Content-Type", "application/json")], b"{ pas du json");
     assert_eq!(pas_du_json.statut, 400);

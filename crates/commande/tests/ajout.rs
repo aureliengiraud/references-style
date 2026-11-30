@@ -107,7 +107,7 @@ fn ajouter_refuse_la_meme_video_une_deuxieme_fois_avant_tout_telechargement() {
 fn deja_la(erreur: &str) -> String {
     erreur.rsplit_once("Déjà").map(|(_, fin)| format!("Déjà{fin}")).unwrap_or_default()
 }
-const DEJA: &str = "Déjà dans la bibliothèque : comment-les-cartes-mentent\nPour refaire ses images : la commande « decouper ».\n";
+const DEJA: &str = "Déjà dans la bibliothèque : comment-les-cartes-mentent\nPour refaire ses images : la commande « cut ».\n";
 
 #[test]
 fn ajouter_refuse_le_meme_reel_instagram_par_un_autre_lien_et_laisse_entrer_un_autre_reel() {
@@ -273,7 +273,7 @@ fn ajouter_refuse_une_chaine_ou_une_liste_un_lien_youtube_doit_designer_une_seul
 
     for lien in pas_une_video {
         assert_eq!(e.commande(&[], &["ajouter", lien]).erreur,
-            format!("Ce lien ne désigne pas une vidéo : {lien}\nDonne le lien d'une seule vidéo. Pour les vidéos d'une chaîne : la commande « lot ».\n"), "{lien}");
+            format!("Ce lien ne désigne pas une vidéo : {lien}\nDonne le lien d'une seule vidéo. Pour les vidéos d'une chaîne : la commande « batch ».\n"), "{lien}");
     }
     assert_eq!(e.appels(), [] as [&str; 0], "yt-dlp n'a jamais été lancé");
     // Une vidéo ouverte depuis une liste reste une vidéo : yt-dlp la prend seule (--no-playlist).

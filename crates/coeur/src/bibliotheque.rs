@@ -90,7 +90,7 @@ pub(crate) fn textes_de(valeur: &Value) -> Vec<String> {
 fn image_de<'a>(depot: &Path, id: &'a str) -> Rendu<(&'a str, &'a str)> {
     chemin_d_image(depot, id).and_then(|_| id.split_once('/')).ok_or_else(|| Souci::inconnu(
         format!("Image inconnue : {id}"),
-        "Une image se désigne par « reference/image.jpg » ; la commande « chercher » les liste.",
+        "Une image se désigne par « reference/image.jpg » ; la commande « search » les liste.",
     ))
 }
 
@@ -125,7 +125,7 @@ pub fn decrire(depot: &Path, id: &str, donne: Texte) -> Rendu<Map<String, Value>
     let change = donne.parties.iter().any(Option::is_some) || donne.categories.is_some() || donne.pour.is_some();
     // Une IA qui réécrit des textes par lot ne passe pas sur ceux qu'il a relus.
     if change && texte["relu"] == true && donne.relu.is_none() {
-        return Err(Souci::new(format!("Le texte de {id} est relu : il ne se change pas par mégarde."), "Pour le changer quand même, ajoute --relu : il reste relu."));
+        return Err(Souci::new(format!("Le texte de {id} est relu : il ne se change pas par mégarde."), "Pour le changer quand même, ajoute --reviewed : il reste relu."));
     }
     for (partie, mots) in PARTIES.iter().zip(donne.parties) {
         if let Some(mots) = mots {
@@ -294,7 +294,7 @@ fn sans(porteur: &mut Value, image: &str) -> bool {
 /// Rend ce qui a été retiré : l'image, le nom du groupe.
 pub fn retirer(depot: &Path, image: Option<&str>, groupe: Option<&str>) -> Rendu<(Option<String>, Option<String>)> {
     if image.is_none() && groupe.is_none() {
-        return Err(Souci::new("Il manque ce qu'il faut retirer.", "Donne une image (une-balade/pont.jpg) ou un groupe (--groupe contre-jour)."));
+        return Err(Souci::new("Il manque ce qu'il faut retirer.", "Donne une image (une-balade/pont.jpg) ou un groupe (--group contre-jour)."));
     }
     if let Some(id) = image {
         image_de(depot, id)?;
@@ -303,7 +303,7 @@ pub fn retirer(depot: &Path, image: Option<&str>, groupe: Option<&str>) -> Rendu
     let groupe = groupe.map(|donne| {
         let nom = slug(donne);
         let fichier = depot.join("groupes").join(format!("{nom}.json"));
-        if fichier.is_file() { Ok((nom, fichier)) } else { Err(Souci::inconnu(format!("Groupe inconnu : {donne}"), "Les groupes sont listés par la commande « groupes ».")) }
+        if fichier.is_file() { Ok((nom, fichier)) } else { Err(Souci::inconnu(format!("Groupe inconnu : {donne}"), "Les groupes sont listés par la commande « groups ».")) }
     }).transpose()?;
     if let Some(id) = image {
         retirer_image(depot, id)?;

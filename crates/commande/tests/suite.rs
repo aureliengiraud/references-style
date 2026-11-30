@@ -104,11 +104,11 @@ fn la_notice_pour_une_ia_range_chaque_commande_sous_sa_categorie_sans_rien_de_ce
 
     let notice = fs::read_to_string(rs(&b).join("notice.md")).unwrap();
 
-    // Une catégorie ouvre son paragraphe (« lire (…) »), puis une ligne par commande, en retrait : son nom d'abord.
+    // Une catégorie ouvre son paragraphe (« read (…) »), puis une ligne par commande, en retrait : son nom d'abord.
     let mut rangees: Vec<(String, String)> = Vec::new();
     let mut categorie = "";
     for ligne in notice.lines() {
-        if let Some(nom) = ["lire", "proposer", "deposer", "monter"].into_iter().find(|c| ligne.starts_with(&format!("{c} ("))) {
+        if let Some(nom) = ["read", "propose", "deposit", "edit"].into_iter().find(|c| ligne.starts_with(&format!("{c} ("))) {
             categorie = nom;
         } else if let Some(commande) = ligne.strip_prefix("  ").filter(|l| !l.starts_with(' ')) {
             rangees.push((categorie.to_string(), commande.split(' ').next().unwrap().to_string()));
@@ -119,7 +119,7 @@ fn la_notice_pour_une_ia_range_chaque_commande_sous_sa_categorie_sans_rien_de_ce
     assert_eq!(rangees, attendues, "{notice}");
 
     // Elle dit les rôles, et le rôle de qui n'en dit pas.
-    for role in ["lecture", "parallaxe", "animation", "carte", "images", "assistant", "pilote"] {
+    for role in ["read", "parallax", "animation", "map", "images", "assistant", "pilot"] {
         assert!(notice.contains(role), "{role} : {notice}");
     }
     // Pas plus de 150 lignes, en anglais, sans titre (le lanceur met le sien), la même pour tous : ni chemin, ni nom de projet.

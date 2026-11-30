@@ -63,9 +63,9 @@ fn ce_qui_n_est_pas_l_adresse_d_un_tableau_pinterest_est_refuse_et_rien_n_est_ec
 
     let inconnue = b.commande(&["lier", "absente", "--tableau", TABLEAU]);
     assert!(!inconnue.reussie);
-    assert_eq!(inconnue.erreur, "Référence inconnue : absente\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(inconnue.erreur, "Référence inconnue : absente\nLes noms sont ceux de la commande « list ».\n");
     assert!(!b.depot.join("references/absente").exists());
-    assert!(b.commande(&[]).sortie.contains("reference lier <nom> --tableau"));
+    assert!(b.commande(&[]).sortie.contains("reference link <nom> --pinterest"));
 }
 
 #[test]
@@ -225,7 +225,7 @@ mod avec_gallery_dl {
         b.ecrire("references/une-balade/pinterest.json", r#"{ "tableau": "--config=/tmp/x", "epingles": [] }"#);
         let r = synchroniser(&b, &[("FAUX_EPINGLES", &lu)], &[NOM]);
         assert!(!r.reussie);
-        assert_eq!(r.erreur, "Ce qui est noté pour une-balade n'est pas l'adresse d'un tableau Pinterest : --config=/tmp/x\nLie-le de nouveau : reference lier une-balade --tableau https://www.pinterest.com/<compte>/<tableau>/\n");
+        assert_eq!(r.erreur, "Ce qui est noté pour une-balade n'est pas l'adresse d'un tableau Pinterest : --config=/tmp/x\nLie-le de nouveau : reference link une-balade --pinterest https://www.pinterest.com/<compte>/<tableau>/\n");
         assert!(site.vues().is_empty());
 
         // Une adresse de tableau écrite un peu autrement est lue, rangée proprement.
@@ -258,12 +258,12 @@ mod avec_gallery_dl {
         let neuve = json!([epingle(&format!("{}/images/neuve.png", site.adresse), "888", "")]).to_string();
         let r = synchroniser(&b, &[("FAUX_EPINGLES", &neuve)], &[NOM, "absente"]);
         assert!(!r.reussie);
-        assert_eq!(r.erreur, "Référence inconnue : absente\nLes noms sont ceux de la commande « liste ».\n");
+        assert_eq!(r.erreur, "Référence inconnue : absente\nLes noms sont ceux de la commande « list ».\n");
         let r = synchroniser(&b, &[("FAUX_EPINGLES", &neuve)], &[NOM, "sans-tableau"]);
         assert!(!r.reussie);
-        assert_eq!(r.erreur, "Aucun tableau Pinterest n'est lié à sans-tableau.\nLie-le d'abord : reference lier sans-tableau --tableau https://www.pinterest.com/<compte>/<tableau>/\n");
+        assert_eq!(r.erreur, "Aucun tableau Pinterest n'est lié à sans-tableau.\nLie-le d'abord : reference link sans-tableau --pinterest https://www.pinterest.com/<compte>/<tableau>/\n");
         assert!(!site.vues().contains(&"/images/neuve.png".to_string()));
-        assert!(b.commande(&[]).sortie.contains("reference synchroniser [nom…]"));
+        assert!(b.commande(&[]).sortie.contains("reference sync [nom…]"));
     }
 
     #[test]

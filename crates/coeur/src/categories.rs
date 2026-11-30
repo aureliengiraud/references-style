@@ -154,16 +154,16 @@ fn ouvrir(liste: &mut Vec<Value>, chemin: &str, creations: &mut Vec<String>) -> 
 /// Range des références, par leurs noms ou toute une série, dans une catégorie ou un dossier, créés au besoin.
 /// Une destination vide les remet à ranger. Tout est vérifié avant la première écriture.
 pub fn ranger(depot: &Path, noms: &[String], serie: Option<&str>, dans: Option<&str>) -> Rendu<Range> {
-    let dans = dans.ok_or_else(|| Souci::new("Il manque la destination.", "Ajoute --dans \"Catégorie\" ou --dans \"Catégorie/Dossier\"."))?;
+    let dans = dans.ok_or_else(|| Souci::new("Il manque la destination.", "Ajoute --in \"Catégorie\" ou --in \"Catégorie/Dossier\"."))?;
     if noms.is_empty() && serie.is_none() {
-        return Err(Souci::new("Il manque les références à ranger.", "Donne leurs noms, ou --serie \"<série>\" pour tout un lot."));
+        return Err(Souci::new("Il manque les références à ranger.", "Donne leurs noms, ou --series \"<série>\" pour tout un lot."));
     }
     let toutes = references(depot)?;
     if let Some(inconnu) = noms.iter().find(|n| !toutes.iter().any(|f| &f.nom == *n)) {
-        return Err(Souci::inconnu(format!("Référence inconnue : {inconnu}"), "Les noms sont ceux de la commande « liste »."));
+        return Err(Souci::inconnu(format!("Référence inconnue : {inconnu}"), "Les noms sont ceux de la commande « list »."));
     }
     if let Some(s) = serie && !toutes.iter().any(|f| f.texte("serie") == s) {
-        return Err(Souci::inconnu(format!("Aucune référence dans la série « {s} »."), "Les séries se lisent dans la cinquième colonne de la commande « liste »."));
+        return Err(Souci::inconnu(format!("Aucune référence dans la série « {s} »."), "Les séries se lisent dans la cinquième colonne de la commande « list »."));
     }
     let mut choisies: Vec<Fiche> = toutes.into_iter().filter(|f| noms.contains(&f.nom) || serie.is_some_and(|s| f.texte("serie") == s)).collect();
     if let Some(abimee) = choisies.iter().find(|f| !f.lisible) {
@@ -275,7 +275,7 @@ pub fn regler_categorie(depot: &Path, chemin: &str, reglage: Reglage) -> Rendu<R
         if nombre > 0 {
             return Err(Souci::new(
                 format!("{avant} n'est pas vide : {}.", pluriel(nombre, "référence")),
-                "Range d'abord ses références ailleurs, ou remets-les à ranger avec --dans \"\".",
+                "Range d'abord ses références ailleurs, ou remets-les à ranger avec --in \"\".",
             ));
         }
         match j {

@@ -101,10 +101,10 @@ fn decouper_refuse_ce_qui_ne_se_decoupe_pas() {
     assert_eq!(b.commande(&["decouper", "une-balade", "--seuil", "0"]).erreur, format!("Seuil refusé : 0\n{SEUIL}"));
     assert_eq!(b.commande(&["decouper", "une-balade", "--seuil=-1"]).erreur, format!("Seuil refusé : -1\n{SEUIL}"));
     // Le seuil entre dans une expression de ffmpeg : un nombre, rien d'autre.
-    assert_eq!(b.commande(&["decouper", "une-balade", "--seuil", "0.3)+1"]).erreur, "L'argument « seuil » de « decouper » doit être un nombre.\n");
+    assert_eq!(b.commande(&["decouper", "une-balade", "--seuil", "0.3)+1"]).erreur, "L'argument « threshold » de « cut » doit être un nombre.\n");
     assert_eq!(b.commande(&["decouper", "peintres"]).erreur, "Peintres est une collection d'images : elle n'a pas de vidéo.\n");
-    assert_eq!(b.commande(&["decouper", "sans-video"]).erreur, "La vidéo de sans-video n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « ajouter », avec son lien.\n");
-    assert_eq!(b.commande(&["decouper", "nulle-part"]).erreur, "Référence inconnue : nulle-part\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(b.commande(&["decouper", "sans-video"]).erreur, "La vidéo de sans-video n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « add », avec son lien.\n");
+    assert_eq!(b.commande(&["decouper", "nulle-part"]).erreur, "Référence inconnue : nulle-part\nLes noms sont ceux de la commande « list ».\n");
     // Rien n'a bougé.
     assert_eq!(Banc::noms(&sur_le_pc(&b)), ["009m59s.jpg"]);
     assert_eq!(Banc::noms(&gardees(&b)), ["009m59s.jpg", "pont.jpg"]);
@@ -149,10 +149,10 @@ fn capturer_refuse_une_seconde_qui_n_en_est_pas_une() {
     let Some(b) = balade(&TROIS_PLANS) else { return };
     b.fiche("sans-video", r#"{ "plateforme": "youtube", "titre": "Sans vidéo" }"#);
 
-    assert_eq!(b.commande(&["capturer", "une-balade"]).erreur, "Il manque la seconde à capturer.\nPar exemple : reference capturer une-balade --seconde 134.5.\n");
+    assert_eq!(b.commande(&["capturer", "une-balade"]).erreur, "Il manque la seconde à capturer.\nPar exemple : reference capture une-balade --second 134.5.\n");
     assert_eq!(b.commande(&["capturer", "une-balade", "--seconde=-1"]).erreur, "Seconde refusée : -1\nDonne un nombre de secondes, zéro ou plus.\n");
-    assert_eq!(b.commande(&["capturer", "une-balade", "--seconde", "bientôt"]).erreur, "L'argument « seconde » de « capturer » doit être un nombre.\n");
-    assert_eq!(b.commande(&["capturer", "sans-video", "--seconde", "1"]).erreur, "La vidéo de sans-video n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « ajouter », avec son lien.\n");
+    assert_eq!(b.commande(&["capturer", "une-balade", "--seconde", "bientôt"]).erreur, "L'argument « second » de « capture » doit être un nombre.\n");
+    assert_eq!(b.commande(&["capturer", "sans-video", "--seconde", "1"]).erreur, "La vidéo de sans-video n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « add », avec son lien.\n");
     // Après la fin du film, ffmpeg ne rend aucune image.
     let apres = b.commande(&["capturer", "une-balade", "--seconde", "600"]);
     assert_eq!(apres.erreur, "Aucune image à la seconde 600 : la vidéo est plus courte, ou ne se lit pas.\nChoisis une seconde dans la vidéo.\n");

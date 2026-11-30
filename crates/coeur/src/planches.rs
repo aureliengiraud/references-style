@@ -80,7 +80,7 @@ pub struct Prise {
 }
 
 fn pas_une_planche(nom: &str) -> Souci {
-    Souci::new(format!("{nom} n'est pas une planche."), "Une planche se crée avec la commande « planche ».")
+    Souci::new(format!("{nom} n'est pas une planche."), "Une planche se crée avec la commande « board ».")
 }
 
 /// Les éléments d'une fiche qui est une planche : une liste d'objets, rien d'autre.
@@ -152,7 +152,7 @@ pub(crate) fn ranger_dans(depot: &Path, planche: &str, element: &str, images: &[
 pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<&str>, element: Option<&str>, images: Option<&[String]>, projet: Projet) -> Rendu<Planche> {
     let titre = court(titre, MAX_TITRE, "titre")?;
     if titre.is_empty() {
-        return Err(Souci::new("Il manque le titre de la planche.", "Par exemple : reference planche \"Port de Brume\" --elements \"Le phare,Les barques\"."));
+        return Err(Souci::new("Il manque le titre de la planche.", "Par exemple : reference board \"Port de Brume\" --elements \"Le phare,Les barques\"."));
     }
     let nom = slug(titre);
     let dossier = lieux.depot.join("references").join(&nom);

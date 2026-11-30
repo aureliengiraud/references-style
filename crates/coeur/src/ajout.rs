@@ -95,7 +95,7 @@ pub(crate) fn meme_video(a: &str, b: &str) -> bool {
 }
 
 fn deja_la(nom: &str) -> Souci {
-    Souci::new(format!("Déjà dans la bibliothèque : {nom}"), "Pour refaire ses images : la commande « decouper ».")
+    Souci::new(format!("Déjà dans la bibliothèque : {nom}"), "Pour refaire ses images : la commande « cut ».")
 }
 
 /// La ligne de commande de yt-dlp : une seule vidéo, en MKV, ses sous-titres et sa fiche ; la configuration du PC est ignorée.
@@ -288,7 +288,7 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
     let site = plateforme(lien)?;
     // Une chaîne ou une liste : yt-dlp irait lire toutes ses vidéos, l'une écrasant l'autre.
     if site == "youtube" && id_youtube(lien).is_none() {
-        return Err(Souci::new(format!("Ce lien ne désigne pas une vidéo : {lien}"), "Donne le lien d'une seule vidéo. Pour les vidéos d'une chaîne : la commande « lot »."));
+        return Err(Souci::new(format!("Ce lien ne désigne pas une vidéo : {lien}"), "Donne le lien d'une seule vidéo. Pour les vidéos d'une chaîne : la commande « batch »."));
     }
     let pourquoi = court(demande.pourquoi.unwrap_or(""), MAX_POURQUOI, "texte")?;
     if let Some(deja) = references(&lieux.depot)?.into_iter().find(|r| !r.texte("url").is_empty() && meme_video(r.texte("url"), lien)) {

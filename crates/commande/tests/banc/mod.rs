@@ -243,7 +243,7 @@ impl Banc {
 
     fn avec_les_lieux<'a>(&self, commande: &'a mut Command) -> &'a mut Command {
         // Le banc ne se présente que si l'essai le demande : ce que la machine d'essai dit d'elle ne compte pas.
-        for variable in ["SUITE_IA", "SUITE_POUR", "SUITE_ROLE", "SUITE_RAISON"] {
+        for variable in ["SUITE_IA", "SUITE_POUR", "SUITE_ROLE", "SUITE_RAISON", "SUITE_AI", "SUITE_FOR", "SUITE_REASON"] {
             if !commande.get_envs().any(|(cle, _)| cle == variable) {
                 commande.env_remove(variable);
             }

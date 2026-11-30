@@ -141,7 +141,7 @@ pub fn changer_provenance(depot: &Path, cibles: &[String], source: Option<&str>)
         let (nom, image) = match cible.split_once('/') { Some((n, i)) => (n, Some(i)), None => (cible.as_str(), None) };
         let trouvee = fiches.iter().position(|f| f.nom == nom);
         let Some(image) = image else {
-            let i = trouvee.ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {cible}"), "Les noms sont ceux de la commande « liste »."))?;
+            let i = trouvee.ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {cible}"), "Les noms sont ceux de la commande « list »."))?;
             if !est_collection(&fiches[i]) && fiches[i].lisible {
                 return Err(Souci::new(format!("{nom} est une vidéo."), format!("Désigne une de ses photos ajoutées : « {nom}/image.jpg ».")));
             }

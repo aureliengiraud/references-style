@@ -78,6 +78,8 @@ async fn api(State(etat): State<Arc<Etat>>, Morceaux(commande): Morceaux<String>
     let arguments = if corps.iter().all(u8::is_ascii_whitespace) { Ok(json!({})) } else { serde_json::from_slice(&corps) };
     let reponse = arguments.map_err(|e| Souci::new(format!("Ce n'est pas du JSON : {e}"), "")).and_then(|a| {
         // Aucun chemin de ce PC ne vient du navigateur : la page ne fait entrer que ce que l'outil trouve lui-même.
+        // Sous l'ancien mot comme sous le mot anglais : on regarde les arguments tels que le programme les entend.
+        let a = coeur::mots::entendus(&a);
         let chemin = coeur::commande(&commande).ok().and_then(|c| c.chemins.iter().find(|cle| a.get(**cle).is_some()).copied());
         match chemin {
             Some(cle) => Err(Souci::new(

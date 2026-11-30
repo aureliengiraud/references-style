@@ -5,96 +5,98 @@
 mod mcp;
 mod page;
 
-use coeur::{Appelant, Commande, Lieux, Porte, Rendu, Souci, appeler_note, catalogue, commande, commandes_ouvertes, compte, noter_l_aide, noter_la_panne};
+use coeur::mots::{OPTIONS, PRESENTATION, VERBES, ancien, officiel};
+use coeur::{Appelant, Commande, Lieux, Porte, Rendu, Souci, annonce, appeler_note, catalogue, commande, commandes_ouvertes, compte, noter_l_aide, noter_la_panne};
 use serde_json::{Map, Value, json};
 use std::process::ExitCode;
 
 const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déjà passées de l'outil Node.
+Les mots à taper sont en anglais. Les anciens mots français passent encore, en silence : ils ne sont plus montrés.
 
-  reference liste [--dans \"Catégorie[/Dossier]\" | --a-ranger]
+  reference list [--in \"Catégorie[/Dossier]\" | --unsorted]
       Une ligne par référence : nom, titre, auteur, lien, série.
-  reference ranger <nom…> [--serie \"<série>\"] --dans \"Catégorie[/Dossier]\"
+  reference sort <nom…> [--series \"<série>\"] --in \"Catégorie[/Dossier]\"
       Range des références, ou toute une série. La catégorie et le dossier sont créés au besoin.
-      --dans \"\" les remet à ranger. Aucun fichier ne bouge : la catégorie s'écrit dans la fiche.
+      --in \"\" les remet à ranger. Aucun fichier ne bouge : la catégorie s'écrit dans la fiche.
   reference categories
       Les catégories, leurs dossiers, leur nombre de références, leur miniature, et ce qui reste à ranger.
-  reference categorie \"Catégorie[/Dossier]\" [--titre \"<titre>\"] [--miniature <reference/image.jpg>] [--retirer]
+  reference category \"Catégorie[/Dossier]\" [--title \"<titre>\"] [--thumbnail <reference/image.jpg>] [--remove]
       Crée une catégorie ou un dossier, change son titre ou sa miniature, le retire s'il est vide.
-  reference images [--dans \"Catégorie[/Dossier]\"] [--source pinterest|video|moi|midjourney|web|fichier]
+  reference images [--in \"Catégorie[/Dossier]\"] [--source pinterest|video|moi|midjourney|web|fichier]
       Les images par provenance : Pinterest, autres vidéos, mon parcours. Avec --source : leurs noms, un par ligne.
   reference provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
       Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : tes propres photos.
-  reference fiche <nom> [--titre \"<nouveau titre>\"] [--pourquoi \"<ce que tu aimes dans ce style>\"] [--images 000m04s.jpg,002m14s.jpg]
+  reference show <nom> [--title \"<nouveau titre>\"] [--why \"<ce que tu aimes dans ce style>\"] [--images 000m04s.jpg,002m14s.jpg]
       La fiche d'une référence : ses images gardées, ses photos ajoutées, les images découpées sur ce PC, où lire son texte.
-      --titre la renomme : son dossier suit, dans le dépôt et sur le PC, avec les groupes et les miniatures qui citent ses images.
+      --title la renomme : son dossier suit, dans le dépôt et sur le PC, avec les groupes et les miniatures qui citent ses images.
       --images : ses images gardées deviennent exactement celles-ci (dix au plus), prises parmi les images découpées sur ce PC.
-  reference decouper <nom> [--seuil 0.3]
+  reference cut <nom> [--threshold 0.3]
       Redécoupe la vidéo en images sur ce PC (ffmpeg) et en garde dix au plus, réparties, dans le dépôt.
       Un seuil plus bas donne plus d'images, plus haut en donne moins.
-  reference capturer <nom> --seconde 134.5
-      Ajoute aux images découpées celle de cette seconde. Elle attend sur ce PC : « fiche --images » la garde.
-  reference transcrire <nom>
+  reference capture <nom> --second 134.5
+      Ajoute aux images découpées celle de cette seconde. Elle attend sur ce PC : « show --images » la garde.
+  reference transcribe <nom>
       Refait le texte de la vidéo (transcript.md) : ses sous-titres, sinon son audio transcrit par Whisper (dans ffmpeg).
-  reference ajouter <lien> [--nom <nom>] [--pourquoi \"<ce que tu aimes dans ce style>\"] [--serie \"<série>\"] [--textes]
+  reference add <lien> [--name <nom>] [--why \"<ce que tu aimes dans ce style>\"] [--series \"<série>\"] [--text-only]
       Un lien YouTube ou Instagram devient une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte
-      et dix images au plus vont dans le dépôt. --textes : la fiche et le texte seulement ; le même lien sans --textes fait venir la vidéo.
-  reference importer [fichiers, dossiers ou adresses https://…] --nom \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--auteur \"…\"] [--element \"Les barques\"]
+      et dix images au plus vont dans le dépôt. --text-only : la fiche et le texte seulement ; le même lien sans --text-only fait venir la vidéo.
+  reference import [fichiers, dossiers ou adresses https://…] --name \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--author \"…\"] [--element \"Les barques\"]
       Des images de ce PC entrent dans une collection, créée au besoin, ou dans la fiche d'une vidéo si c'est son nom :
       une copie légère dans le dépôt, l'original sur ce PC. Sans chemin : les images du dossier « _a-trier », qui le quittent.
       L'adresse d'une image choisie sur le web : elle est téléchargée (30 Mo au plus) et l'adresse devient son lien d'origine.
       Avec le nom d'une planche et --element, les images se rangent dans cet élément.
-  reference lot <lien d'une chaîne ou d'une liste de lecture YouTube> [--mots map,carte] [--max 20] [--textes] [--serie \"<série>\"] [--pause 10]
+  reference batch <lien d'une chaîne ou d'une liste de lecture YouTube> [--words map,carte] [--max 20] [--text-only] [--series \"<série>\"] [--pause 10]
       Les vidéos d'une chaîne, par passages : vingt au plus à la fois, dix secondes entre deux. Ce qui est déjà là n'est pas refait :
-      relancer la même commande reprend où le lot s'est arrêté. --max 0 compte sans rien prendre. --mots ne garde que les titres
-      qui portent un de ces mots. --textes : les fiches et les textes seulement ; le même lot sans --textes fait venir les vidéos.
+      relancer la même commande reprend où le lot s'est arrêté. --max 0 compte sans rien prendre. --words ne garde que les titres
+      qui portent un de ces mots. --text-only : les fiches et les textes seulement ; le même lot sans --text-only fait venir les vidéos.
       Une vidéo en panne est notée et le lot continue. Si la plateforme bloque, le lot s'arrête : on revient plus tard, on n'insiste pas.
-  reference decrire <reference/image.jpg> [--sujet \"…\"] [--composition \"…\"] [--style \"…\"] [--art \"…\"]
-        [--categories style,composition,art-digital] [--pour storyboard,parallaxe,texte-video] [--lien https://…] [--relu]
+  reference describe <reference/image.jpg> [--subject \"…\"] [--composition \"…\"] [--style \"…\"] [--art \"…\"]
+        [--categories style,composition,art-digital] [--use storyboard,parallaxe,texte-video] [--link https://…] [--reviewed]
       Écrit ou retouche le texte d'une image ; sans rien donner, le rend tel qu'il est (avec --json).
-      Un texte relu ne se change pas par mégarde : il faut redonner --relu.
-  reference grouper \"<titre>\" [--images reference/image.jpg,…] [--categorie style] [--pour parallaxe] [--texte \"…\"] [--remplacer]
+      Un texte relu ne se change pas par mégarde : il faut redonner --reviewed.
+  reference group \"<titre>\" [--images reference/image.jpg,…] [--category style] [--use parallaxe] [--text \"…\"] [--replace]
       Crée ou complète un groupe : des images et un texte qui vont ensemble (sans image, c'est un thème).
-      --remplacer : les images données deviennent la liste exacte du groupe.
-  reference chercher [mots…] [--categorie style|composition|art-digital] [--pour storyboard|parallaxe|texte-video] [--source video|pinterest|…]
+      --replace : les images données deviennent la liste exacte du groupe.
+  reference search [mots…] [--category style|composition|art-digital] [--use storyboard|parallaxe|texte-video] [--source video|pinterest|…]
       Une ligne par image ou par groupe trouvé. Tous les mots comptent ; les majuscules et les accents, non.
-  reference groupes
+  reference groups
       Une ligne par groupe.
-  reference retirer [reference/image.jpg] [--groupe <nom>]
+  reference remove [reference/image.jpg] [--group <nom>]
       Retire une image de sa référence, de ses textes et des groupes ; l'original reste sur ce PC.
-      --groupe retire un groupe ; ses images restent.
-  reference lier <nom> --tableau https://www.pinterest.com/<compte>/<tableau>/
+      --group retire un groupe ; ses images restent.
+  reference link <nom> --pinterest https://www.pinterest.com/<compte>/<tableau>/
       Lie un tableau Pinterest à la référence : seules ses épingles pas encore prises y entreront. Le tableau doit être public.
-  reference synchroniser [nom…]
+  reference sync [nom…]
       Prend les nouvelles images des tableaux liés (gallery-dl lit le tableau) ; une ligne par référence. Sans nom : tous les tableaux liés.
       Une épingle prise ne revient pas, même si son image est retirée. Si Pinterest refuse, on n'insiste pas : on revient plus tard.
-  reference planche \"<titre>\" [--elements \"Le phare=phare des Sablons,Les barques\"] [--retirer \"Élément\"] [--element \"Les barques\" --images coque.jpg,jetee.jpg]
-        [--styles un-trait-epais,RS-P07] [--origine SC-P03]
+  reference board \"<titre>\" [--elements \"Le phare=phare des Sablons,Les barques\"] [--remove \"Élément\"] [--element \"Les barques\" --images coque.jpg,jetee.jpg]
+        [--styles un-trait-epais,RS-P07] [--origin SC-P03]
       Crée ou complète une planche : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos.
       « Élément=mots » donne les mots cherchés de l'élément. --element et --images rangent des images de la planche dans un élément.
-      Un élément retiré laisse ses images dans la planche. « fiche <planche> » montre ses éléments.
-      --styles : les références dont la planche reproduit le style ; « fiche <planche> --json » les rend avec leurs mots et leurs images.
-      --origine : le code du projet chez l'outil d'où il vient ; la planche se trouve ensuite par lui (reference fiche SC-P03).
-  reference commons <planche> --element \"Le phare\" [--mots \"lanterne rouge\"]
+      Un élément retiré laisse ses images dans la planche. « show <planche> » montre ses éléments.
+      --styles : les références dont la planche reproduit le style ; « show <planche> --json » les rend avec leurs mots et leurs images.
+      --origin : le code du projet chez l'outil d'où il vient ; la planche se trouve ensuite par lui (reference show SC-P03).
+  reference commons <planche> --element \"Le phare\" [--words \"lanterne rouge\"]
       Cherche des photos libres sur Wikimedia Commons ; une ligne par photo : numéro, titre, auteur, licence, taille. Rien n'est téléchargé.
-  reference prendre <planche> --element \"Le phare\" --photos 123,456
+  reference take <planche> --element \"Le phare\" --photos 123,456
       Range ces photos de Commons dans l'élément, avec leur auteur, leur licence et leur page d'origine. Vingt au plus à la fois.
   reference credits <planche>
       Le texte des crédits à mettre sous la vidéo : une ligne par photo de Commons.
-  reference extraire <nom> --element \"L'ouvrier à la pioche\" --debut 134 --fin 136.5 [--cadre x,y,largeur,hauteur] [--genre boucle|rotation|deplacement|effet] [--seuil 14] [--remplacer]
+  reference extract <nom> --element \"L'ouvrier à la pioche\" --start 134 --end 136.5 [--crop x,y,largeur,hauteur] [--kind boucle|rotation|deplacement|effet] [--threshold 14] [--replace]
       Garde un passage animé de la vidéo comme modèle, vingt secondes au plus (ffmpeg) : clip.mkv, un dessin par pose, la cadence et le sens mesurés.
-      rotation, deplacement : un seul dessin. --seuil (0 à 255) : plus bas donne plus de poses, plus haut en donne moins.
-      Tout reste sur ce PC, à côté de la vidéo. --remplacer refait un extrait du même nom ; l'ancien reste si le nouveau rate.
-  reference regler <nom> --extrait <extrait> [--poses 1,3] [--cadence 4] [--sens allerRetour|rond] [--genre …] [--note \"…\"] [--element \"…\"]
+      rotation, deplacement : un seul dessin. --threshold (0 à 255) : plus bas donne plus de poses, plus haut en donne moins.
+      Tout reste sur ce PC, à côté de la vidéo. --replace refait un extrait du même nom ; l'ancien reste si le nouveau rate.
+  reference tune <nom> --clip <extrait> [--poses 1,3] [--rate 4] [--direction allerRetour|rond] [--kind …] [--note \"…\"] [--element \"…\"]
       Règle un extrait : les poses gardées, le nombre de dessins par seconde, le sens de la boucle, sa note, son nom affiché.
-  reference extraits <nom> [--extrait <extrait>] [--retirer <extrait>]
-      Une ligne par extrait : nom, genre, résumé, dossier. Avec --extrait : les demandes prêtes à coller dans Studio Image,
-      Studio Motion et la rotoscopie. --retirer : le dossier de l'extrait part, la vidéo reste.
-  reference etat
+  reference clips <nom> [--clip <extrait>] [--remove <extrait>]
+      Une ligne par extrait : nom, genre, résumé, dossier. Avec --clip : les demandes prêtes à coller dans Studio Image,
+      Studio Motion et la rotoscopie. --remove : le dossier de l'extrait part, la vidéo reste.
+  reference status
       Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer.
-  reference appels [--depuis 1764370800]
+  reference calls [--since 1764370800]
       Le tableau de bord du Code mode : les chiffres (appels, IA, outils servis, éléments pris, fichiers déposés, propositions, refus),
       puis une ligne par appel, le dernier d'abord, cinquante au plus. Avec --json : qui est venu, et les appels par référence.
-      --depuis : seulement les appels depuis cet instant, en secondes depuis 1970.
+      --since : seulement les appels depuis cet instant, en secondes depuis 1970.
   reference roles
       De quoi brancher un autre outil : ce que chaque rôle ouvre, les outils de la suite avec le rôle qui leur va d'habitude,
       et la ligne à donner à l'outil. Le programme trouve sa bibliothèque tout seul, d'où qu'on le lance.
@@ -111,20 +113,20 @@ const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déj
   --json, sur chaque commande : la réponse en JSON, toujours de la même forme.
   reference schema [commande]
       Ce que chaque commande attend et ce qu'elle rend, en JSON Schema.
-  reference mcp [--ia …] [--pour SM] [--role parallaxe] [--raison \"…\"]
-      Le serveur MCP, pour une appli sans terminal. Deux outils : chercher, appeler.
+  reference mcp [--ai …] [--for SM] [--role parallax] [--reason \"…\"]
+      Le serveur MCP, pour une appli sans terminal. Deux outils : search, call.
       Tout se commande par lui comme par la commande : c'est le rôle donné à l'outil qui ouvre ou ferme.
 
   Code mode : qui appelle, et par quel rôle. Les mêmes options dans tous les outils de la suite.
-  reference [--ia claude-code] [--pour SM] [--role parallaxe] [--raison \"…\"] <commande> …
+  reference [--ai claude-code] [--for SM] [--role parallax] [--reason \"…\"] <commande> …
       L'IA qui appelle, l'outil pour lequel elle travaille (son code : SM, SV…), son rôle, et pourquoi en une phrase.
-      Avant le nom de la commande (après aussi, sauf --pour dans decrire, grouper et chercher, où il dit l'usage),
-      ou par les variables SUITE_IA, SUITE_POUR, SUITE_ROLE, SUITE_RAISON ; l'option gagne sur la variable.
-      Rôles : lecture, parallaxe, animation, carte, images (lisent) ; assistant (lit, propose, dépose) ; pilote (tout).
+      Avant ou après le nom de la commande, ou par les variables SUITE_AI, SUITE_FOR, SUITE_ROLE, SUITE_REASON ;
+      l'option gagne sur la variable. --for dit toujours l'outil servi ; l'usage d'une image ou d'un groupe se dit --use.
+      Rôles : read, parallax, animation, map, images (lisent) ; assistant (lit, propose, dépose) ; pilot (tout).
       Sans rôle dit, c'est assistant. Sans rien dire de soi, c'est toi dans ton terminal : rien n'est fermé, rien n'est noté.
-      Dire qu'un texte est relu (--relu) reste ton geste : aucun rôle ne l'ouvre.
+      Dire qu'un texte est relu (--reviewed) reste ton geste : aucun rôle ne l'ouvre.
       Chaque référence a un code, donné une fois (RS-P01) : il se donne à la place de son nom, et RS-P01/000m04s.jpg désigne une de ses images.
-      « reference liste --json » donne les codes. Ils sont gardés à côté du journal, dans projets.json.
+      « reference list --json » donne les codes. Ils sont gardés à côté du journal, dans projets.json.
       Chaque appel d'une IA ou d'un autre outil est noté dans appels.jsonl, dans le dossier des vidéos (ou celui de REFERENCES_JOURNAL) :
       qui, pour quel outil, quelle commande, combien de choses prises. Jamais un titre, un texte ni un chemin.
 
@@ -132,7 +134,9 @@ Les écrans de la page pas encore refaits sont dans : node outil/reference.mjs u
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
+/// Une option se dit en anglais ; l'ancien mot passe encore. Ce qu'on en dit en cas d'erreur, on le dit en anglais.
 fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
+    let nom = officiel(VERBES, c.nom);
     let proprietes = c.entree["properties"].as_object().expect("une entrée a des propriétés");
     let options: Vec<&String> = proprietes.keys().filter(|cle| c.cibles.is_none_or(|(cible, _)| cible != cle.as_str())).collect();
     let mut arguments = Map::new();
@@ -149,10 +153,10 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
             continue;
         }
         let (option, collee) = match option.split_once('=') { Some((o, v)) => (o, Some(v)), None => (option, None) };
-        let cle = option.replace('-', "_");
+        let cle = ancien(OPTIONS, &option.replace('-', "_")).to_string();
         if !options.iter().any(|o| **o == cle) {
-            let permises: Vec<String> = options.iter().map(|o| format!("--{}", o.replace('_', "-"))).collect();
-            return Err(Souci::new(format!("Option inconnue pour « {} » : --{option}", c.nom), format!("Options de « {} » : {}.", c.nom, permises.join(", "))));
+            let permises: Vec<String> = options.iter().map(|o| format!("--{}", officiel(OPTIONS, o).replace('_', "-"))).collect();
+            return Err(Souci::new(format!("Option inconnue pour « {nom} » : --{option}"), format!("Options de « {nom} » : {}.", permises.join(", "))));
         }
         let valeur = if proprietes[&cle]["type"] == "boolean" {
             json!(true)
@@ -174,30 +178,36 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
     match c.cibles {
         Some((cle, true)) => { arguments.insert(cle.into(), json!(cibles)); }
         Some((cle, false)) if cibles.len() == 1 => { arguments.insert(cle.into(), json!(cibles[0])); }
-        Some((_, false)) if cibles.len() > 1 => return Err(Souci::new(format!("« {} » prend un seul nom.", c.nom), "Mets-le entre guillemets s'il a plusieurs mots.")),
-        None if !cibles.is_empty() => return Err(Souci::new(format!("« {} » ne prend pas de nom : {}", c.nom, cibles[0]), "")),
+        Some((_, false)) if cibles.len() > 1 => return Err(Souci::new(format!("« {nom} » prend un seul nom."), "Mets-le entre guillemets s'il a plusieurs mots.")),
+        None if !cibles.is_empty() => return Err(Souci::new(format!("« {nom} » ne prend pas de nom : {}", cibles[0]), "")),
         _ => {}
     }
     Ok((Value::Object(arguments), en_json))
 }
 
-/// Ce que l'appelant dit de lui sur sa ligne, dans l'ordre que le cœur attend : les mêmes options dans toute la suite.
-const PRESENTATION: [&str; 4] = ["ia", "pour", "role", "raison"];
-
-/// Retire de la ligne ce que l'appelant dit de lui. Avant le nom de la commande, les quatre options sont toujours les siennes ;
-/// après aussi, sauf celle que la commande a déjà pour elle (--pour, l'usage, dans decrire, grouper et chercher).
+/// Retire de la ligne ce que l'appelant dit de lui, dans l'ordre que le cœur attend : --ai, --for, --role, --reason, les mêmes
+/// dans toute la suite, où qu'ils soient sur la ligne. Les anciens mots (--ia, --pour, --raison) passent encore : avant le nom de
+/// la commande ils sont toujours les siens ; après aussi, sauf celui que la commande a déjà pour elle (--pour, l'usage, dans
+/// describe, group et search). Dits ensemble, le mot anglais gagne.
 fn se_presenter(args: &[String]) -> Rendu<([Option<String>; 4], Vec<String>)> {
-    let mut dit = [None, None, None, None];
+    // Ce qui est dit par l'ancien mot, puis par le mot anglais.
+    let mut dit: [[Option<String>; 4]; 2] = Default::default();
     let mut reste = Vec::new();
     // Les options de la commande, une fois son nom passé.
     let mut propres: Option<Vec<String>> = None;
     let mut suite = args.iter();
     while let Some(arg) = suite.next() {
         let option = arg.strip_prefix("--").map(|o| o.split_once('=').map_or((o, None), |(o, v)| (o, Some(v))));
-        let rang = option.and_then(|(o, _)| PRESENTATION.iter().position(|p| *p == o)).filter(|rang| !propres.as_ref().is_some_and(|p| p.iter().any(|o| o == PRESENTATION[*rang])));
+        let rang = option.and_then(|(o, _)| {
+            let rang = PRESENTATION.iter().position(|(ancien, anglais)| o == *ancien || o == *anglais)?;
+            let anglais = o == PRESENTATION[rang].1;
+            // Ce que la commande a déjà pour elle porte son ancien nom : un mot anglais n'est donc jamais le sien.
+            let a_la_commande = propres.as_ref().is_some_and(|propres| propres.iter().any(|propre| propre == o));
+            (!a_la_commande).then_some((rang, anglais))
+        });
         match (rang, option) {
-            (Some(rang), Some((o, collee))) => {
-                dit[rang] = Some(collee.map(String::from).or_else(|| suite.next().cloned()).ok_or_else(|| Souci::new(format!("Il manque la valeur de --{o}."), ""))?);
+            (Some((rang, anglais)), Some((o, collee))) => {
+                dit[usize::from(anglais)][rang] = Some(collee.map(String::from).or_else(|| suite.next().cloned()).ok_or_else(|| Souci::new(format!("Il manque la valeur de --{o}."), ""))?);
             }
             _ => {
                 if propres.is_none() && option.is_none() {
@@ -207,7 +217,8 @@ fn se_presenter(args: &[String]) -> Rendu<([Option<String>; 4], Vec<String>)> {
             }
         }
     }
-    Ok((dit, reste))
+    let [mut anciens, mut anglais] = dit;
+    Ok((std::array::from_fn(|rang| anglais[rang].take().or_else(|| anciens[rang].take())), reste))
 }
 
 fn pluriel(n: u64, mot: &str) -> String {
@@ -411,7 +422,7 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             let mut lignes = vec![format!("Sans rôle dit : {}", texte(&r["sans_role"]))];
             lignes.extend(liste(&r["roles"]).iter().map(|role| format!("{}\t{}", texte(&role["nom"]), liste(&role["ouvre"]).iter().map(texte).collect::<Vec<_>>().join(", "))));
             lignes.extend(liste(&r["outils"]).iter().map(|o| [texte(&o["code"]), texte(&o["nom"]), texte(&o["role"])].join("\t")));
-            lignes.push(format!("Pour brancher un outil : \"{}\" mcp --role <rôle> --pour <code>", texte(&r["commande"])));
+            lignes.push(format!("Pour brancher un outil : \"{}\" mcp --role <rôle> --for <code>", texte(&r["commande"])));
             lignes
         }
         "etat" => liste(&r["lignes"]).iter().map(|l| {
@@ -447,7 +458,7 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     if nom == "schema" {
         // Un appelant qui se présente ne voit que les commandes que son rôle ouvre.
         let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => commandes_ouvertes(&qui) };
-        let commandes: Vec<Value> = choisies.iter().map(|c| json!({ "nom": c.nom, "resume": c.resume, "categorie": c.categorie, "entree": c.entree, "sortie": c.sortie })).collect();
+        let commandes: Vec<Value> = choisies.iter().map(|c| annonce(c, true)).collect();
         println!("{}", en_json(&json!({ "commandes": commandes })));
         noter_l_aide(lieux, &qui, "schema", compte(commandes.len() as u64, "commande", "commandes"));
         return Ok(true);
@@ -470,18 +481,19 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
         };
         return page::servir(lieux, port).map(|()| true);
     }
-    let Some(c) = catalogue().into_iter().find(|c| c.nom == nom) else {
+    // Le verbe se dit en anglais ; l'ancien mot passe encore. Tout autre mot, « help » compris, montre le mode d'emploi.
+    let Some(c) = catalogue().into_iter().find(|c| c.nom == ancien(VERBES, nom)) else {
         println!("{MODE_D_EMPLOI}");
         noter_l_aide(lieux, &qui, "aide", "1 mode d'emploi".into());
         return Ok(true);
     };
     // Une ligne de commande mal écrite est une panne : elle est notée elle aussi.
     let (arguments, json) = lire(&c, &args[1..]).inspect_err(|_| noter_la_panne(lieux, &qui, nom))?;
-    let reponse = appeler_note(lieux, &qui, nom, &arguments)?;
+    let reponse = appeler_note(lieux, &qui, c.nom, &arguments)?;
     if json {
         println!("{}", en_json(&reponse));
     } else {
-        for ligne in dire(nom, &arguments, &reponse) {
+        for ligne in dire(c.nom, &arguments, &reponse) {
             println!("{ligne}");
         }
     }

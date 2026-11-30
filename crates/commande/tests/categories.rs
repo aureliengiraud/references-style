@@ -94,7 +94,7 @@ fn ranger_refuse_un_nom_inconnu_sans_rien_ecrire() {
     let r = b.commande(&["ranger", "le-relief", "inconnue", "--dans", "Maps"]);
 
     assert!(!r.reussie);
-    assert_eq!(r.erreur, "Référence inconnue : inconnue\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(r.erreur, "Référence inconnue : inconnue\nLes noms sont ceux de la commande « list ».\n");
     assert_eq!(b.lire("references/le-relief/reference.json"), B);
     assert!(!b.depot.join("categories.json").exists());
 }
@@ -103,9 +103,9 @@ fn ranger_refuse_un_nom_inconnu_sans_rien_ecrire() {
 fn ranger_dit_ce_qui_manque() {
     let b = trois();
 
-    assert_eq!(b.commande(&["ranger", "le-relief"]).erreur, "Il manque la destination.\nAjoute --dans \"Catégorie\" ou --dans \"Catégorie/Dossier\".\n");
-    assert_eq!(b.commande(&["ranger", "--dans", "Maps"]).erreur, "Il manque les références à ranger.\nDonne leurs noms, ou --serie \"<série>\" pour tout un lot.\n");
-    assert_eq!(b.commande(&["ranger", "--serie", "Inconnue", "--dans", "Maps"]).erreur, "Aucune référence dans la série « Inconnue ».\nLes séries se lisent dans la cinquième colonne de la commande « liste ».\n");
+    assert_eq!(b.commande(&["ranger", "le-relief"]).erreur, "Il manque la destination.\nAjoute --in \"Catégorie\" ou --in \"Catégorie/Dossier\".\n");
+    assert_eq!(b.commande(&["ranger", "--dans", "Maps"]).erreur, "Il manque les références à ranger.\nDonne leurs noms, ou --series \"<série>\" pour tout un lot.\n");
+    assert_eq!(b.commande(&["ranger", "--serie", "Inconnue", "--dans", "Maps"]).erreur, "Aucune référence dans la série « Inconnue ».\nLes séries se lisent dans la cinquième colonne de la commande « list ».\n");
     assert_eq!(b.commande(&["ranger", "le-relief", "--dans", "Vidéo/Canal/Écluse"]).erreur, "Destination refusée : Vidéo/Canal/Écluse\nUne catégorie, ou une catégorie et un dossier : \"Catégorie/Dossier\".\n");
     assert_eq!(b.commande(&["ranger", "le-relief", "--dans", "!!!"]).erreur, "Destination refusée : !!!\nUne catégorie, ou une catégorie et un dossier : \"Catégorie/Dossier\".\n");
 }
@@ -210,7 +210,7 @@ fn categorie_se_retire_seulement_vide() {
     b.commande(&["categorie", "Brouillon"]);
 
     let pleine = b.commande(&["categorie", "Maps", "--retirer"]);
-    assert_eq!(pleine.erreur, "Maps n'est pas vide : 1 référence.\nRange d'abord ses références ailleurs, ou remets-les à ranger avec --dans \"\".\n");
+    assert_eq!(pleine.erreur, "Maps n'est pas vide : 1 référence.\nRange d'abord ses références ailleurs, ou remets-les à ranger avec --in \"\".\n");
     assert_eq!(b.commande(&["categorie", "Brouillon", "--retirer"]).sortie, "Catégorie retirée : Brouillon\n");
     assert_eq!(b.json("categories.json"), json!([{ "nom": "maps", "titre": "Maps" }]));
     assert_eq!(b.commande(&["categorie", "Inconnue", "--retirer"]).erreur, "Catégorie inconnue : Inconnue\nLes catégories sont listées par la commande « categories ».\n");
@@ -248,6 +248,6 @@ fn une_option_inconnue_est_refusee_au_lieu_d_etre_ignoree() {
 
     let r = b.commande(&["ranger", "le-relief", "--dan", "Maps"]);
 
-    assert_eq!(r.erreur, "Option inconnue pour « ranger » : --dan\nOptions de « ranger » : --dans, --serie.\n");
+    assert_eq!(r.erreur, "Option inconnue pour « sort » : --dan\nOptions de « sort » : --in, --series.\n");
     assert_eq!(b.commande(&["ranger", "le-relief", "--dans"]).erreur, "Il manque la valeur de --dans.\n");
 }

@@ -106,8 +106,8 @@ fn transcrire_sans_sous_titres_ni_modele_dit_quoi_faire() {
         Pose un modèle ggml de whisper.cpp (par exemple ggml-large-v3-turbo-q5_0.bin, environ 550 Mo, sur https://huggingface.co/ggerganov/whisper.cpp) dans {}, puis lance : transcrire une-balade\n", modeles.display()));
     assert_eq!(b.lire("references/une-balade/transcript.md"), "le texte d'avant", "un transcript raté ne remplace pas celui d'avant");
     assert_eq!(b.commande(&["transcrire", "peintres"]).erreur, "Peintres est une collection d'images : elle n'a pas de vidéo.\n");
-    assert_eq!(b.commande(&["transcrire", "sans-video"]).erreur, "La vidéo de sans-video n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « ajouter », avec son lien.\n");
-    assert_eq!(b.commande(&["transcrire", "nulle-part"]).erreur, "Référence inconnue : nulle-part\nLes noms sont ceux de la commande « liste ».\n");
+    assert_eq!(b.commande(&["transcrire", "sans-video"]).erreur, "La vidéo de sans-video n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « add », avec son lien.\n");
+    assert_eq!(b.commande(&["transcrire", "nulle-part"]).erreur, "Référence inconnue : nulle-part\nLes noms sont ceux de la commande « list ».\n");
 }
 
 /// Le faux ffmpeg est un script sh : cet essai tourne sous Linux (le cloud, la CI), pas sous Windows.

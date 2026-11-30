@@ -109,7 +109,7 @@ fn schema_decrit_chaque_commande_ce_qu_elle_attend_et_ce_qu_elle_rend() {
 
     let commandes = schema["commandes"].as_array().unwrap();
     let noms: Vec<&str> = commandes.iter().map(|c| c["nom"].as_str().unwrap()).collect();
-    assert_eq!(noms, ["liste", "ranger", "categories", "categorie", "images", "provenance", "fiche", "decouper", "capturer", "transcrire", "ajouter", "importer", "lot", "decrire", "grouper", "groupes", "chercher", "retirer", "lier", "synchroniser", "planche", "commons", "prendre", "credits", "extraire", "regler", "extraits", "etat", "appels", "roles"]);
+    assert_eq!(noms, ["list", "sort", "categories", "category", "images", "provenance", "show", "cut", "capture", "transcribe", "add", "import", "batch", "describe", "group", "groups", "search", "remove", "link", "sync", "board", "commons", "take", "credits", "extract", "tune", "clips", "status", "calls", "roles"]);
     for c in commandes {
         assert!(c["resume"].as_str().unwrap().len() > 10, "{c}");
         for partie in ["entree", "sortie"] {
@@ -120,8 +120,9 @@ fn schema_decrit_chaque_commande_ce_qu_elle_attend_et_ce_qu_elle_rend() {
         assert_eq!(c["entree"]["additionalProperties"], false, "{}", c["nom"]);
     }
     let ranger = &commandes[1];
-    assert_eq!(ranger["entree"]["properties"]["noms"], json!({ "type": "array", "items": { "type": "string" }, "description": "Les noms des références, ceux de « liste »." }));
-    assert_eq!(ranger["entree"]["required"], json!(["dans"]));
+    // Ce qu'elle attend se dit en anglais, comme son nom ; ce qu'elle rend garde ses clés.
+    assert_eq!(ranger["entree"]["properties"]["names"], json!({ "type": "array", "items": { "type": "string" }, "description": "Les noms des références, ceux de « list »." }));
+    assert_eq!(ranger["entree"]["required"], json!(["in"]));
     assert_eq!(ranger["sortie"]["properties"]["ou"]["type"], json!(["string", "null"]));
 }
 
@@ -133,7 +134,7 @@ fn schema_d_une_seule_commande() {
 
     assert_eq!(schema["commandes"].as_array().unwrap().len(), 1);
     assert_eq!(schema["commandes"][0]["nom"], "images");
-    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : liste, ranger, categories, categorie, images, provenance, fiche, decouper, capturer, transcrire, ajouter, importer, lot, decrire, grouper, groupes, chercher, retirer, lier, synchroniser, planche, commons, prendre, credits, extraire, regler, extraits, etat, appels, roles.\n");
+    assert_eq!(b.commande(&["schema", "inconnue"]).erreur, "Commande inconnue : inconnue\nCommandes : list, sort, categories, category, images, provenance, show, cut, capture, transcribe, add, import, batch, describe, group, groups, search, remove, link, sync, board, commons, take, credits, extract, tune, clips, status, calls, roles.\n");
 }
 
 #[test]
@@ -143,8 +144,9 @@ fn la_reponse_json_tient_ce_que_son_schema_annonce() {
     let schema = json_de(&b, &["schema"]);
     let sortie = |nom: &str| schema["commandes"].as_array().unwrap().iter().find(|c| c["nom"] == nom).unwrap()["sortie"].clone();
 
-    for (nom, args) in [("liste", vec!["liste"]), ("categories", vec!["categories"]), ("images", vec!["images"]), ("ranger", vec!["ranger", "le-relief", "--dans", "Maps"]),
-        ("categorie", vec!["categorie", "Maps"]), ("provenance", vec!["provenance", "une-balade/pont.jpg", "--source", "moi"]), ("fiche", vec!["fiche", "une-balade"])] {
+    // Le schéma nomme les commandes en anglais ; les anciens mots, tapés ici, mènent aux mêmes.
+    for (nom, args) in [("list", vec!["liste"]), ("categories", vec!["categories"]), ("images", vec!["images"]), ("sort", vec!["ranger", "le-relief", "--dans", "Maps"]),
+        ("category", vec!["categorie", "Maps"]), ("provenance", vec!["provenance", "une-balade/pont.jpg", "--source", "moi"]), ("show", vec!["fiche", "une-balade"])] {
         let reponse = json_de(&b, &[args.as_slice(), &["--json"]].concat());
         let annonce = sortie(nom);
         let proprietes = annonce["properties"].as_object().unwrap();

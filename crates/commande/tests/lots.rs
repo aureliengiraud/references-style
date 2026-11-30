@@ -87,8 +87,8 @@ fn lot_refuse_un_nombre_de_videos_qui_n_en_est_pas_un() {
     let erreur = |max: &str| e.commande(&[LISTE], &["lot", CHAINE, "--textes", "--max", max]).erreur;
 
     assert_eq!(erreur("-1"), "Nombre refusé : -1\nDonne le nombre de vidéos à prendre dans ce passage, par exemple 20 ; 0 compte sans rien prendre.\n");
-    assert_eq!(erreur("deux"), "L'argument « max » de « lot » doit être un nombre entier.\n");
-    assert_eq!(erreur("2.5"), "L'argument « max » de « lot » doit être un nombre entier.\n");
+    assert_eq!(erreur("deux"), "L'argument « max » de « batch » doit être un nombre entier.\n");
+    assert_eq!(erreur("2.5"), "L'argument « max » de « batch » doit être un nombre entier.\n");
     assert_eq!(e.appels(), [] as [&str; 0], "yt-dlp n'a jamais été lancé");
 }
 

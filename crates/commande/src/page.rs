@@ -177,20 +177,13 @@ pub fn ouvrir(port: u16) -> Rendu<()> {
         let pas_demarree = |pourquoi: &dyn std::fmt::Display| Souci::new(format!("La page n'a pas démarré : {pourquoi}"), "Lance « reference ui » dans un terminal pour lire ce qu'elle dit.");
         let moi = std::env::current_exe().map_err(|e| pas_demarree(&e))?;
         let page = ["ui".to_string(), "--port".into(), port.to_string()];
-        let mut demarrage = if cfg!(windows) {
-            // « start » lui donne sa fenêtre noire, comme ouvrir-la-nouvelle-page.cmd : la fermer arrête la page.
-            let mut start = Command::new("cmd");
-            start.args(["/c", "start", "References de style"]).arg(&moi).args(&page);
-            start
-        } else {
-            let mut seule = Command::new(&moi);
-            seule.args(&page).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            seule
-        };
-        let mut lancee = demarrage.spawn().map_err(|e| pas_demarree(&e))?;
+        // Sous Windows, elle a sa fenêtre noire, comme avec ouvrir-la-nouvelle-page.cmd : la fermer arrête la page.
+        let mut demarrage = if cfg!(windows) { par_l_explorateur(&moi.display().to_string(), &page) } else { avec(moi.into(), &page) };
+        // Elle ne tient ni l'entrée ni la sortie de « open » : qui lit ce que « open » écrit n'attend pas la fin de la page.
+        let mut lancee = demarrage.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| pas_demarree(&e))?;
         let debut = Instant::now();
         while !repond() {
-            // Sous Windows c'est « start » qui finit, tout de suite : seul le délai dit que la page n'est pas venue.
+            // Sous Windows c'est PowerShell qui finit, tout de suite : seul le délai dit que la page n'est pas venue.
             if !cfg!(windows) && lancee.try_wait().is_ok_and(|fin| fin.is_some()) {
                 return Err(pas_demarree(&"elle s'est arrêtée aussitôt"));
             }
@@ -202,14 +195,50 @@ pub fn ouvrir(port: u16) -> Rendu<()> {
     }
     let adresse = format!("http://127.0.0.1:{port}/");
     let mut navigateur = match std::env::var_os("REFERENCES_NAVIGATEUR") {
-        Some(programme) => Command::new(programme),
-        None if cfg!(windows) => {
-            let mut start = Command::new("cmd");
-            start.args(["/c", "start", ""]);
-            start
-        }
-        None => Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }),
+        Some(programme) => avec(programme, std::slice::from_ref(&adresse)),
+        None if cfg!(windows) => par_l_explorateur(&adresse, &[]),
+        None => avec(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }.into(), std::slice::from_ref(&adresse)),
     };
-    let ouvert = navigateur.arg(&adresse).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|fin| fin.success());
+    let ouvert = navigateur.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|fin| fin.success());
     if ouvert { Ok(()) } else { Err(Souci::new("Le navigateur ne s'est pas ouvert.", format!("La page est là : {adresse}"))) }
+}
+
+fn avec(programme: std::ffi::OsString, arguments: &[String]) -> Command {
+    let mut commande = Command::new(programme);
+    commande.args(arguments);
+    commande
+}
+
+/// Sous Windows, lance un programme ou ouvre une adresse comme le fait l'Explorateur (« Start-Process » de PowerShell).
+/// Ce qui est lancé ainsi n'hérite d'aucune poignée de ce programme : « cmd /c start » transmettait sa sortie à la page, et qui lisait
+/// la sortie de « open » attendait alors la fin de la page (vu sur le PC le 30 novembre 2026).
+// ponytail: PowerShell met une demi-seconde à démarrer ; l'appli Windows (C263 à C265) aura sa propre fenêtre et n'en aura plus besoin.
+fn par_l_explorateur(quoi: &str, arguments: &[String]) -> Command {
+    let entre_apostrophes = |texte: &str| format!("'{}'", texte.replace('\'', "''"));
+    let mut ligne = format!("Start-Process -FilePath {}", entre_apostrophes(quoi));
+    if !arguments.is_empty() {
+        ligne += &format!(" -ArgumentList {}", arguments.iter().map(|a| entre_apostrophes(a)).collect::<Vec<_>>().join(","));
+    }
+    let mut powershell = Command::new("powershell");
+    powershell.args(["-NoProfile", "-NonInteractive", "-Command", &ligne]);
+    powershell
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn sous_windows_le_programme_et_ses_arguments_partent_entre_apostrophes() {
+        let ligne = |quoi: &str, arguments: &[&str]| {
+            let commande = par_l_explorateur(quoi, &arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+            assert_eq!(commande.get_program(), "powershell");
+            commande.get_args().map(|a| a.to_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(ligne(r"C:\Mes outils\reference.exe", &["ui", "--port", "5200"]),
+            ["-NoProfile", "-NonInteractive", "-Command", r"Start-Process -FilePath 'C:\Mes outils\reference.exe' -ArgumentList 'ui','--port','5200'"]);
+        // Une apostrophe dans un chemin ne ferme pas le texte : elle est doublée. Sans argument, pas de liste.
+        assert_eq!(ligne(r"C:\Chez l'ami\reference.exe", &[])[3], r"Start-Process -FilePath 'C:\Chez l''ami\reference.exe'");
+        assert_eq!(ligne("http://127.0.0.1:5200/", &[])[3], "Start-Process -FilePath 'http://127.0.0.1:5200/'");
+    }
 }

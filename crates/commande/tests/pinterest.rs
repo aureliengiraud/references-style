@@ -274,7 +274,7 @@ mod avec_gallery_dl {
         let r = synchroniser(&b, &[], &[]);
 
         assert!(r.reussie, "{}", r.erreur);
-        assert_eq!(r.sortie, "Aucun tableau Pinterest n'est lié : « reference lier <nom> --tableau https://www.pinterest.com/<compte>/<tableau>/ » en lie un.\n");
+        assert_eq!(r.sortie, "Aucun tableau Pinterest n'est lié : « reference link <nom> --pinterest https://www.pinterest.com/<compte>/<tableau>/ » en lie un.\n");
         assert_eq!(json_de(synchroniser(&b, &[], &["--json"])), json!({ "tableaux": [] }));
     }
 
@@ -313,4 +313,15 @@ mod avec_gallery_dl {
             memes(fichier);
         }
     }
+}
+
+/// C283 : lier et synchroniser, en anglais.
+#[test]
+fn pinterest_repond_en_anglais() {
+    let b = Banc::nouveau();
+    b.fiche("essai", r#"{ "plateforme": "images", "titre": "Essai" }"#);
+    assert_eq!(b.anglais(&["sync"]).sortie, "No Pinterest board is linked: “reference link <name> --pinterest https://www.pinterest.com/<account>/<board>/” links one.\n");
+    assert_eq!(b.anglais(&["sync", "essai"]).erreur, "No Pinterest board is linked to essai.\nLink it first: reference link essai --pinterest https://www.pinterest.com/<account>/<board>/\n");
+    assert_eq!(b.anglais(&["link", "essai", "--pinterest", "https://example.org/x"]).erreur, "This is not the address of a Pinterest board: https://example.org/x\nIt looks like https://www.pinterest.com/<account>/<board>/\n");
+    assert_eq!(b.anglais(&["link", "essai", "--pinterest", "https://www.pinterest.com/lina/canal/"]).sortie, "Pinterest board linked to essai: https://www.pinterest.com/lina/canal/\n");
 }

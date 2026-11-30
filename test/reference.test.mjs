@@ -512,6 +512,16 @@ test('ajouter après des textes seuls sans sous-titres : le transcript est refai
   assert.match(lire(r.dossier, 'transcript.md'), /hello everyone/);
 });
 
+test('ajouter après des textes seuls pris en anglais par la commande Rust : sa phrase « No transcript yet » dit aussi que le texte manque', UNIX, async () => {
+  const b = banc({ FAUX_SANS_SOUS_TITRES: '1' });
+  await outil.ajouter(LIEN, { ...b, textes: true });
+  writeFileSync(join(b.depot, 'references', NOM, 'transcript.md'), '# Transcript : Comment les cartes mentent\n\nNo transcript yet: this video has no subtitles.\n');
+  delete process.env.FAUX_SANS_SOUS_TITRES;
+  const r = await outil.ajouter(LIEN, b);
+  assert.equal(r.lignes, 2);
+  assert.match(lire(r.dossier, 'transcript.md'), /hello everyone/);
+});
+
 test('ajouter : la même vidéo par un autre lien est refusée avant tout téléchargement', UNIX, async () => {
   const b = banc();
   await outil.ajouter(LIEN, b);

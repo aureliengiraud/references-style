@@ -120,6 +120,7 @@ const ADRESSE: &str = "references-style:";
 /// « lancer » seulement quand l'adresse est inscrite : le lanceur ne reçoit pas une adresse qui ne mène nulle part.
 fn fiche(inscrite: bool) -> String {
     let mut fiche = json!({
+        // fr: le nom de l'outil, publié tel quel pour le lanceur
         "v": 1, "code": OUTIL, "nom": "Références de style", "quoi": "Library of style references", "version": env!("CARGO_PKG_VERSION"),
         "region": "video", "commande": "reference", "mcp": "reference mcp",
     });
@@ -138,6 +139,7 @@ pub fn inscrire(lieux: &Lieux) {
     let Ok(programme) = env::current_exe() else { return };
     let cle = r"HKCU\Software\Classes\references-style";
     let (lancement, commande) = (format!(r"{cle}\shell\open\command"), format!("\"{}\" open \"%1\"", programme.display()));
+    // fr: le nom de l'outil, tel que Windows le montre pour son adresse
     let ecritures: [&[&str]; 3] = [&[cle, "/ve", "/d", "URL:Références de style"], &[cle, "/v", "URL Protocol", "/d", ""], &[&lancement, "/ve", "/d", &commande]];
     let ecrite = |ecriture: &&[&str]| Command::new(&reg).arg("add").args(*ecriture).arg("/f").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|fin| fin.success());
     if ecritures.iter().all(ecrite) {

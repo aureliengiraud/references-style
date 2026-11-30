@@ -337,7 +337,7 @@ fn rien_de_coche_plus_de_vingt_photos_ou_un_element_inconnu_sont_refuses_sans_ri
     assert_eq!(prendre(&["--element", "Le phare", "--photos", ""]), "Aucune photo cochée.\nCoche des photos dans la grille, ou donne leurs numéros : --photos 123,456.\n");
     assert_eq!(prendre(&["--element", "Le phare", "--photos", &vingt_et_une]), "21 photos cochées : c'est 20 photos au plus à la fois.\nAjoute-les en deux fois.\n");
     assert_eq!(prendre(&["--element", "La halle", "--photos", "11"]), "Élément inconnu : La halle\nLes éléments de port-de-brume : Le phare.\n");
-    assert_eq!(prendre(&["--photos", "11"]), "Il manque l'élément.\nPar exemple : reference prendre port-de-brume --element \"Le phare\" --photos 123,456.\n");
+    assert_eq!(prendre(&["--photos", "11"]), "Il manque l'élément.\nPar exemple : reference take port-de-brume --element \"Le phare\" --photos 123,456.\n");
     assert_eq!(c.demandes().len(), 0);
     // Des numéros qui n'en sont pas : chacun est refusé, et Commons n'est pas dérangé pour rien.
     let r = dit_avec(&b, &[("COMMONS", &c.api)], &["prendre", "port-de-brume", "--element", "Le phare", "--photos", "abc,1234567890123"]);
@@ -556,4 +556,22 @@ fn une_planche_garde_le_code_que_lui_donne_un_autre_outil_et_se_trouve_par_lui()
     assert_eq!(dit(&b, &["planche", "Port de Brume", "--origine", ""])["origine"], "");
     assert_eq!(fiche_de_la_planche(&b).get("origine"), None);
     assert!(refus(&b, &[], &["fiche", "SC-P03"]).starts_with("Code inconnu : SC-P03\n"));
+}
+
+/// C283 : une planche se crée, se complète et se lit en anglais.
+#[test]
+fn la_planche_repond_en_anglais() {
+    let b = Banc::nouveau();
+    assert_eq!(b.anglais(&["board", "Port de Brume", "--elements", "Le phare,Les barques"]).sortie, "port-de-brume: 2 elements (Le phare, Les barques)\n");
+    assert_eq!(b.anglais(&["board", "Port de Brume", "--remove", "les barques"]).sortie, "port-de-brume: 1 element (Le phare)\n");
+    assert_eq!(b.anglais(&["board", "Port de Brume", "--origin", "SC-P03"]).sortie, "port-de-brume: 1 element (Le phare) · origin project SC-P03\n");
+    assert_eq!(b.anglais(&["credits", "port-de-brume"]).sortie, "No Commons photo on this board: nothing to credit.\n");
+    assert_eq!(b.anglais(&["show", "port-de-brume"]).sortie.lines().filter(|l| l.starts_with("Elements") || l.starts_with("Origin")).collect::<Vec<_>>(), ["Elements: Le phare (0 images)", "Origin project: SC-P03"]);
+
+    assert_eq!(b.anglais(&["board"]).erreur, "The board title is missing.\nFor example: reference board \"Misty Harbour\" --elements \"The lighthouse,The boats\".\n");
+    assert_eq!(b.anglais(&["board", "Port de Brume", "--remove", "La jetée"]).erreur, "Unknown element: La jetée\nThe elements of port-de-brume: Le phare.\n");
+    assert_eq!(b.anglais(&["board", "Port de Brume", "--element", "Le phare"]).erreur, "The images to put away are missing.\nTo put images into an element: --element \"The boats\" --images coque.jpg,jetee.jpg.\n");
+    assert_eq!(b.anglais(&["board", "Port de Brume", "--origin", "x"]).erreur, "This is not the project code of another tool: x\nFor example SC-P03: the tool code, then -P and the project number.\n");
+    assert_eq!(b.anglais(&["take", "port-de-brume", "--element", "Le phare"]).erreur, "No photo ticked.\nTick photos in the grid, or give their numbers: --photos 123,456.\n");
+    assert_eq!(b.anglais(&["credits", "nope"]).erreur, "nope is not a board.\nA board is created with the “board” command.\n");
 }

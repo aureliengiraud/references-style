@@ -55,7 +55,7 @@ pub(crate) fn plateforme(lien: &str) -> Rendu<&'static str> {
     match site {
         Some(site) if YOUTUBE.contains(&site) => Ok("youtube"),
         Some(site) if INSTAGRAM.contains(&site) => Ok("instagram"),
-        _ => Err(Souci::new(format!("Lien refusé : {lien}"), "Donne un seul lien https vers une vidéo YouTube (youtube.com, youtu.be) ou Instagram (instagram.com).")),
+        _ => Err(Souci::new(dire!("Link refused: {lien}", "Lien refusé : {lien}"), mot!("Give a single https link to a YouTube video (youtube.com, youtu.be) or an Instagram one (instagram.com).", "Donne un seul lien https vers une vidéo YouTube (youtube.com, youtu.be) ou Instagram (instagram.com)."))),
     }
 }
 
@@ -95,7 +95,7 @@ pub(crate) fn meme_video(a: &str, b: &str) -> bool {
 }
 
 fn deja_la(nom: &str) -> Souci {
-    Souci::new(format!("Déjà dans la bibliothèque : {nom}"), "Pour refaire ses images : la commande « cut ».")
+    Souci::new(dire!("Already in the library: {nom}", "Déjà dans la bibliothèque : {nom}"), mot!("To redo its images: the “cut” command.", "Pour refaire ses images : la commande « cut »."))
 }
 
 /// La ligne de commande de yt-dlp : une seule vidéo, en MKV, ses sous-titres et sa fiche ; la configuration du PC est ignorée.
@@ -137,8 +137,8 @@ fn suivre(flux: impl Read) -> Vec<String> {
 pub(crate) fn lancer_yt_dlp(args: &[String]) -> Rendu<(Option<i32>, Vec<String>, Vec<String>)> {
     let programme = env::var_os("YT_DLP").unwrap_or_else(|| "yt-dlp".into());
     let mut yt_dlp = Command::new(&programme).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| Souci::new(
-        format!("yt-dlp introuvable ({}).", programme.to_string_lossy()),
-        "Installe yt-dlp et Deno : winget install yt-dlp.yt-dlp puis winget install DenoLand.Deno, et rouvre le terminal.",
+        dire!("yt-dlp not found ({}).", "yt-dlp introuvable ({}).", programme.to_string_lossy()),
+        mot!("Install yt-dlp and Deno: winget install yt-dlp.yt-dlp then winget install DenoLand.Deno, and reopen the terminal.", "Installe yt-dlp et Deno : winget install yt-dlp.yt-dlp puis winget install DenoLand.Deno, et rouvre le terminal."),
     ))?;
     let (sortie, erreurs) = (yt_dlp.stdout.take().expect("la sortie est suivie"), yt_dlp.stderr.take().expect("les erreurs sont suivies"));
     // Les deux se lisent en même temps : un programme qui remplit l'une pendant qu'on attend l'autre resterait bloqué.
@@ -153,32 +153,32 @@ pub(crate) fn erreur_yt_dlp(code: Option<i32>, lignes: &[String]) -> Souci {
     let tout = lignes.join("\n").to_lowercase();
     let dit = |mots: &[&str]| mots.iter().any(|mot| tout.contains(mot));
     if dit(&["no supported javascript runtime"]) {
-        return Souci::new("yt-dlp n'a pas trouvé Deno, le petit moteur JavaScript dont YouTube a besoin.", "Installe-le : winget install DenoLand.Deno, puis rouvre le terminal.");
+        return Souci::new(mot!("yt-dlp did not find Deno, the small JavaScript engine YouTube needs.", "yt-dlp n'a pas trouvé Deno, le petit moteur JavaScript dont YouTube a besoin."), mot!("Install it: winget install DenoLand.Deno, then reopen the terminal.", "Installe-le : winget install DenoLand.Deno, puis rouvre le terminal."));
     }
     if dit(&["ffmpeg is not installed", "ffmpeg is not found", "ffmpeg not installed", "ffmpeg not found"]) {
-        return Souci::new("yt-dlp n'a pas trouvé ffmpeg pour assembler la vidéo.", "Installe-le : winget install Gyan.FFmpeg, puis rouvre le terminal.");
+        return Souci::new(mot!("yt-dlp did not find ffmpeg to assemble the video.", "yt-dlp n'a pas trouvé ffmpeg pour assembler la vidéo."), mot!("Install it: winget install Gyan.FFmpeg, then reopen the terminal.", "Installe-le : winget install Gyan.FFmpeg, puis rouvre le terminal."));
     }
     if dit(&["private video", "video is private"]) {
-        return Souci::new("La vidéo est privée : seuls son auteur et ses invités peuvent la lire.", "Choisis une autre vidéo.");
+        return Souci::new(mot!("The video is private: only its author and guests can play it.", "La vidéo est privée : seuls son auteur et ses invités peuvent la lire."), mot!("Choose another video.", "Choisis une autre vidéo."));
     }
     // Avant le blocage : une vidéo réservée le restera, réessayer plus tard n'y change rien.
     if dit(&["members-only", "join this channel", "confirm your age", "age-restricted"]) {
-        return Souci::new("La vidéo est réservée aux membres de la chaîne ou à un public connecté.", "Choisis une autre vidéo.");
+        return Souci::new(mot!("The video is reserved for channel members or a signed-in audience.", "La vidéo est réservée aux membres de la chaîne ou à un public connecté."), mot!("Choose another video.", "Choisis une autre vidéo."));
     }
     if dit(&["sign in to confirm", "http error 429", "too many requests", "rate-limit", "login required", "http error 403"]) {
         // 429 : c'est ce qui arrête un lot.
         return Souci { statut: 429, ..Souci::new(
-            "La plateforme bloque le téléchargement : elle demande une connexion ou limite les robots.",
-            "Réessaie dans une heure. En attendant, l'extension « Transcript YouTube en un clic » copie le transcript sans rien télécharger.",
+            mot!("The platform blocks the download: it asks for a sign-in or limits robots.", "La plateforme bloque le téléchargement : elle demande une connexion ou limite les robots."),
+            mot!("Try again in an hour. Meanwhile, the “Transcript YouTube en un clic” extension copies the transcript without downloading anything.", "Réessaie dans une heure. En attendant, l'extension « Transcript YouTube en un clic » copie le transcript sans rien télécharger."),
         ) };
     }
     if dit(&["video unavailable", "has been removed", "does not exist", "http error 404"]) {
-        return Souci::new("Vidéo introuvable ou retirée par son auteur.", "Vérifie le lien dans le navigateur.");
+        return Souci::new(mot!("Video not found or removed by its author.", "Vidéo introuvable ou retirée par son auteur."), mot!("Check the link in the browser.", "Vérifie le lien dans le navigateur."));
     }
-    let derniere = lignes.iter().rev().find(|l| l.starts_with("ERROR")).or(lignes.last()).map_or("aucun message", String::as_str);
+    let derniere = lignes.iter().rev().find(|l| l.starts_with("ERROR")).or(lignes.last()).map_or(mot!("no message", "aucun message"), String::as_str);
     Souci::new(
-        format!("yt-dlp a échoué (code {}) : {derniere}", code.map_or("inconnu".into(), |c| c.to_string())),
-        "Mets yt-dlp à jour (winget upgrade yt-dlp.yt-dlp) : YouTube change souvent et une ancienne version casse.",
+        dire!("yt-dlp failed (code {}): {derniere}", "yt-dlp a échoué (code {}) : {derniere}", code.map_or("inconnu".into(), |c| c.to_string())),
+        mot!("Update yt-dlp (winget upgrade yt-dlp.yt-dlp): YouTube changes often and an old version breaks.", "Mets yt-dlp à jour (winget upgrade yt-dlp.yt-dlp) : YouTube change souvent et une ancienne version casse."),
     )
 }
 
@@ -258,12 +258,12 @@ pub(crate) fn aujourd_hui() -> String {
 }
 
 fn panne(e: io::Error) -> Souci {
-    Souci::new(format!("La référence n'a pas pu être rangée : {e}"), "")
+    Souci::new(dire!("The reference could not be stored: {e}", "La référence n'a pas pu être rangée : {e}"), "")
 }
 
 /// Le transcript qui dit pourquoi il manque et quoi faire.
 fn pas_encore(lieux: &Lieux, fiche: &Fiche, message: &str, geste: &str) -> Rendu<usize> {
-    let phrase = format!("Pas encore de transcript : {message} {geste}");
+    let phrase = dire!("No transcript yet: {message} {geste}", "Pas encore de transcript : {message} {geste}");
     ecrire_transcript(lieux, fiche, &phrase)?;
     dire(&phrase);
     Ok(0)
@@ -276,7 +276,7 @@ fn transcrit_ou_dit(lieux: &Lieux, fiche: &Fiche) -> Rendu<usize> {
 
 /// Découpe la vidéo qui vient d'arriver, et rend ce qui a été fait.
 fn avec_ses_images(lieux: &Lieux, fiche: Fiche, lignes: Option<usize>) -> Rendu<Ajout> {
-    dire("Je découpe la vidéo en images (ffmpeg)…");
+    dire(mot!("Cutting the video into images (ffmpeg)…", "Je découpe la vidéo en images (ffmpeg)…"));
     let d = decouper(lieux, &fiche, None)?;
     Ok(Ajout { titre: fiche.texte("titre").into(), nom: fiche.nom, video: true, lignes, decoupees: d.decoupees, images: d.images })
 }
@@ -288,7 +288,7 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
     let site = plateforme(lien)?;
     // Une chaîne ou une liste : yt-dlp irait lire toutes ses vidéos, l'une écrasant l'autre.
     if site == "youtube" && id_youtube(lien).is_none() {
-        return Err(Souci::new(format!("Ce lien ne désigne pas une vidéo : {lien}"), "Donne le lien d'une seule vidéo. Pour les vidéos d'une chaîne : la commande « batch »."));
+        return Err(Souci::new(dire!("This link does not point to a video: {lien}", "Ce lien ne désigne pas une vidéo : {lien}"), mot!("Give the link of a single video. For the videos of a channel: the “batch” command.", "Donne le lien d'une seule vidéo. Pour les vidéos d'une chaîne : la commande « batch ».")));
     }
     let pourquoi = court(demande.pourquoi.unwrap_or(""), MAX_POURQUOI, "texte")?;
     if let Some(deja) = references(&lieux.depot)?.into_iter().find(|r| !r.texte("url").is_empty() && meme_video(r.texte("url"), lien)) {
@@ -297,7 +297,7 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
         }
         // Elle n'avait que ses textes : la vidéo vient, la fiche reste, un texte déjà écrit aussi.
         fs::create_dir_all(lieux.videos.join(&deja.nom)).map_err(panne)?;
-        dire("Je récupère la vidéo (yt-dlp)…");
+        dire(mot!("Fetching the video (yt-dlp)…", "Je récupère la vidéo (yt-dlp)…"));
         // Par le lien qui vient d'être vérifié, pas par celui de la fiche : c'est la même vidéo.
         telecharger(lien, &lieux.videos.join(&deja.nom), false)?;
         let lignes = if texte_pret(&lieux.depot, &deja.nom) { None } else { Some(transcrit_ou_dit(lieux, &deja)?) };
@@ -306,14 +306,14 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
     let pris = |nom: &str| lieux.depot.join("references").join(nom).exists() || lieux.videos.join(nom).exists();
     let voulu = demande.nom.filter(|nom| !nom.trim().is_empty()).map(slug);
     if let Some(nom) = voulu.as_deref().filter(|nom| pris(nom)) {
-        return Err(Souci::new(format!("Une référence porte déjà ce nom : {nom}"), "Donne un autre nom."));
+        return Err(Souci::new(dire!("A reference already has this name: {nom}", "Une référence porte déjà ce nom : {nom}"), mot!("Give another name.", "Donne un autre nom.")));
     }
 
     // La vidéo arrive dans un dossier provisoire : son titre, qui peut donner le nom, n'est connu qu'après.
     fs::create_dir_all(&lieux.videos).map_err(panne)?;
     let provisoire = lieux.videos.join(format!(".en-cours-{}-{}", process::id(), depuis_1970().subsec_nanos()));
     fs::create_dir(&provisoire).map_err(panne)?;
-    dire(if demande.textes { "Je récupère les textes de la vidéo (yt-dlp)…" } else { "Je récupère la vidéo (yt-dlp)…" });
+    dire(if demande.textes { mot!("Fetching the texts of the video (yt-dlp)…", "Je récupère les textes de la vidéo (yt-dlp)…") } else { mot!("Fetching the video (yt-dlp)…", "Je récupère la vidéo (yt-dlp)…") });
     let rangee = telecharger(lien, &provisoire, demande.textes).and_then(|arrivee| {
         // La plateforme dit de quelle vidéo il s'agit : un lien d'une forme que l'outil ne sait pas lire, ou un deuxième ajout
         // lancé pendant que le premier téléchargeait encore, s'arrête ici, et rien ne reste de cet essai.
@@ -353,13 +353,14 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
     let fiche = Fiche { nom, champs, lisible: true };
     ecrire_fiche(&lieux.depot, &fiche)?;
     if let Ok(modele) = fs::read_to_string(lieux.depot.join("references").join("_modele").join("style.md")) {
+        // fr: les mots du modèle references/_modele/style.md, un fichier du dépôt.
         fs::write(dossier.join("style.md"), modele.replacen("Titre de la vidéo", &titre, 1)).map_err(panne)?;
     }
-    dire(&format!("Fiche écrite : references/{}", fiche.nom));
+    dire(&dire!("Sheet written: references/{}", "Fiche écrite : references/{}", fiche.nom));
 
     // Sans la vidéo, il n'y a pas d'audio à écouter : seuls les sous-titres peuvent donner le texte.
     let lignes = if demande.textes && sous_titres(&lieux.videos.join(&fiche.nom)).is_none() {
-        pas_encore(lieux, &fiche, "cette vidéo n'a pas de sous-titres.", &format!("Pour transcrire son audio, fais venir la vidéo : ajouter {lien}"))?
+        pas_encore(lieux, &fiche, mot!("this video has no subtitles.", "cette vidéo n'a pas de sous-titres."), &dire!("To transcribe its audio, bring the video here: add {lien}", "Pour transcrire son audio, fais venir la vidéo : add {lien}"))?
     } else {
         transcrit_ou_dit(lieux, &fiche)?
     };

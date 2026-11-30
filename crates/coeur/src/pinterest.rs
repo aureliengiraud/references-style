@@ -54,14 +54,14 @@ fn tableau_de(adresse: &str) -> Option<String> {
 
 /// Ce que « pinterest.json » dit d'une référence : rien s'il n'existe pas encore, un refus s'il ne se lit pas.
 fn etat(depot: &Path, nom: &str) -> Rendu<Map<String, Value>> {
-    a_completer(depot, &format!("references/{nom}/pinterest.json"), &format!("Le tableau Pinterest de {nom} est illisible."))
+    a_completer(depot, &format!("references/{nom}/pinterest.json"), &dire!("The Pinterest board of {nom} cannot be read.", "Le tableau Pinterest de {nom} est illisible."))
 }
 
 /// Lie un tableau Pinterest à une référence : c'est de lui que viendront ses épingles. Les épingles déjà prises restent notées.
 pub fn lier(depot: &Path, nom: &str, adresse: &str) -> Rendu<String> {
     reference_nommee(depot, nom)?;
     let tableau = tableau_de(adresse)
-        .ok_or_else(|| Souci::new(format!("Ce n'est pas l'adresse d'un tableau Pinterest : {adresse}"), "Elle ressemble à https://www.pinterest.com/<compte>/<tableau>/"))?;
+        .ok_or_else(|| Souci::new(dire!("This is not the address of a Pinterest board: {adresse}", "Ce n'est pas l'adresse d'un tableau Pinterest : {adresse}"), dire!("It looks like https://www.pinterest.com/<account>/<board>/", "Elle ressemble à https://www.pinterest.com/<compte>/<tableau>/")))?;
     let epingles = etat(depot, nom)?.get("epingles").cloned().unwrap_or_else(|| json!([]));
     ecrire_json(&depot.join(format!("references/{nom}/pinterest.json")), &json!({ "tableau": tableau, "epingles": epingles }))?;
     Ok(tableau)
@@ -80,7 +80,7 @@ fn epingler(lieux: &Lieux, mut bilan: Prises, mut etat: Map<String, Value>, epin
         let id = &epingle.0;
         // Le numéro vient de ce que gallery-dl a lu sur le web : seuls des lettres, des chiffres, « _ » et « - » sont notés.
         if !(1..=80).contains(&id.len()) || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
-            bilan.refusees.push((id.clone(), "ce n'est pas un numéro d'épingle".into()));
+            bilan.refusees.push((id.clone(), dire!("it is not a pin number", "ce n'est pas un numéro d'épingle")));
         } else if prises.contains(id) {
             if !deja.contains(&id) {
                 deja.push(id);
@@ -122,8 +122,8 @@ fn lire_tableau(tableau: &str) -> Rendu<Vec<Value>> {
     let programme = env::var_os("GALLERY_DL").unwrap_or_else(|| "gallery-dl".into());
     // ponytail: gallery-dl est attendu sans limite de temps, comme dans l'outil Node ; lui donner un délai si un tableau reste un jour sans réponse.
     let r = Command::new(&programme).args(["-J", tableau]).stdin(Stdio::null()).output().map_err(|_| Souci::new(
-        format!("gallery-dl introuvable ({}).", programme.to_string_lossy()),
-        "Installe-le : winget install mikf.gallery-dl, puis rouvre le terminal.",
+        dire!("gallery-dl not found ({}).", "gallery-dl introuvable ({}).", programme.to_string_lossy()),
+        dire!("Install it: winget install mikf.gallery-dl, then reopen the terminal.", "Installe-le : winget install mikf.gallery-dl, puis rouvre le terminal."),
     ))?;
     let lus = serde_json::from_slice::<Vec<Value>>(&r.stdout).ok();
     // -1 : gallery-dl dit lui-même ce qui a cassé.
@@ -132,10 +132,10 @@ fn lire_tableau(tableau: &str) -> Rendu<Vec<Value>> {
         Some(lus) if r.status.success() && panne.is_none() => Ok(lus),
         _ => {
             let derniere = |ecrit: &[u8]| String::from_utf8_lossy(ecrit).lines().map(str::trim).rfind(|ligne| !ligne.is_empty()).map(String::from);
-            let dit = panne.or_else(|| derniere(&r.stderr)).or_else(|| derniere(&r.stdout)).unwrap_or_else(|| "aucun message".into());
+            let dit = panne.or_else(|| derniere(&r.stderr)).or_else(|| derniere(&r.stdout)).unwrap_or_else(|| dire!("no message", "aucun message"));
             Err(Souci::new(
-                format!("gallery-dl n'a pas pu lire le tableau {tableau} : {dit}"),
-                "Le tableau doit être public (visible sans être connecté à Pinterest). S'il l'est, mets gallery-dl à jour.",
+                dire!("gallery-dl could not read the board {tableau}: {dit}", "gallery-dl n'a pas pu lire le tableau {tableau} : {dit}"),
+                dire!("The board must be public (visible without being signed in to Pinterest). If it is, update gallery-dl.", "Le tableau doit être public (visible sans être connecté à Pinterest). S'il l'est, mets gallery-dl à jour."),
             ))
         }
     }
@@ -165,12 +165,12 @@ pub fn synchroniser(lieux: &Lieux, noms: &[String]) -> Rendu<Vec<Prises>> {
         reference_nommee(&lieux.depot, nom)?;
         let lu = etat(&lieux.depot, nom)?;
         let note = lu.get("tableau").and_then(Value::as_str).unwrap_or("");
-        let lier = format!("reference link {nom} --pinterest https://www.pinterest.com/<compte>/<tableau>/");
+        let lier = dire!("reference link {nom} --pinterest https://www.pinterest.com/<account>/<board>/", "reference link {nom} --pinterest https://www.pinterest.com/<compte>/<tableau>/");
         if note.is_empty() {
-            return Err(Souci::new(format!("Aucun tableau Pinterest n'est lié à {nom}."), format!("Lie-le d'abord : {lier}")));
+            return Err(Souci::new(dire!("No Pinterest board is linked to {nom}.", "Aucun tableau Pinterest n'est lié à {nom}."), dire!("Link it first: {lier}", "Lie-le d'abord : {lier}")));
         }
         // Ce qui est noté dans le fichier part vers un programme : seule l'adresse d'un tableau y va.
-        let tableau = tableau_de(note).ok_or_else(|| Souci::new(format!("Ce qui est noté pour {nom} n'est pas l'adresse d'un tableau Pinterest : {note}"), format!("Lie-le de nouveau : {lier}")))?;
+        let tableau = tableau_de(note).ok_or_else(|| Souci::new(dire!("What is noted for {nom} is not the address of a Pinterest board: {note}", "Ce qui est noté pour {nom} n'est pas l'adresse d'un tableau Pinterest : {note}"), dire!("Link it again: {lier}", "Lie-le de nouveau : {lier}")))?;
         lies.push((nom, tableau, lu));
     }
 

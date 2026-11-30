@@ -7,12 +7,12 @@
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path as Morceaux, Request, State};
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
-use coeur::{Lieux, Rendu, Souci};
+use coeur::{Lieux, Rendu, Souci, dire, mot};
 use serde_json::{Value, json};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -29,6 +29,8 @@ const REGLES_DU_NAVIGATEUR: &str = "default-src 'self'; style-src 'self' 'unsafe
 struct Etat {
     lieux: Lieux,
     page: PathBuf,
+    /// La langue des phrases quand l'écran ne dit pas la sienne : celle du lancement (« ui --fr »).
+    francais: bool,
 }
 
 fn hote_permis(hote: &str) -> bool {
@@ -74,17 +76,21 @@ fn en_souci(souci: &Souci) -> Response {
     en_json(StatusCode::from_u16(souci.statut).unwrap_or(StatusCode::BAD_REQUEST), &json!({ "erreur": souci.message, "geste": souci.geste }))
 }
 
-async fn api(State(etat): State<Arc<Etat>>, Morceaux(commande): Morceaux<String>, corps: Bytes) -> Response {
+async fn api(State(etat): State<Arc<Etat>>, Morceaux(commande): Morceaux<String>, entetes: HeaderMap, corps: Bytes) -> Response {
+    // L'écran dit sa langue à chaque appel (X-Langue : fr ou en) ; sans elle, c'est celle du lancement. Posée pour cet appel seulement :
+    // la page n'a qu'un fil, et rien n'attend entre ici et la réponse.
+    coeur::langue::parler(entetes.get("x-langue").map_or(etat.francais, |langue| langue == "fr"));
     let arguments = if corps.iter().all(u8::is_ascii_whitespace) { Ok(json!({})) } else { serde_json::from_slice(&corps) };
-    let reponse = arguments.map_err(|e| Souci::new(format!("Ce n'est pas du JSON : {e}"), "")).and_then(|a| {
+    let reponse = arguments.map_err(|e| Souci::new(dire!("This is not JSON: {e}", "Ce n'est pas du JSON : {e}"), "")).and_then(|a| {
         // Aucun chemin de ce PC ne vient du navigateur : la page ne fait entrer que ce que l'outil trouve lui-même.
         // Sous l'ancien mot comme sous le mot anglais : on regarde les arguments tels que le programme les entend.
         let a = coeur::mots::entendus(&a);
         let chemin = coeur::commande(&commande).ok().and_then(|c| c.chemins.iter().find(|cle| a.get(**cle).is_some()).copied());
         match chemin {
+            // L'argument se montre sous son mot officiel, comme partout.
             Some(cle) => Err(Souci::new(
-                format!("« {cle} » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur."),
-                "Pose les images dans le dossier à trier, ou passe par la commande.",
+                dire!("“{cle}” cannot be given from the page: no path of this PC comes from the browser.", "« {cle} » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur.", cle = coeur::mots::officiel(coeur::mots::OPTIONS, cle)),
+                mot!("Put the images in the folder to sort, or use the command.", "Pose les images dans le dossier à trier, ou passe par la commande."),
             )),
             None => coeur::appeler(&etat.lieux, &commande, &a),
         }
@@ -141,7 +147,7 @@ pub fn servir(lieux: &Lieux, port: u16) -> Rendu<()> {
     // ponytail: la page est lue dans web/dist ; elle sera rangée dans le programme quand il partira sur le PC (C247).
     let page = std::env::var_os("REFERENCES_PAGE").map(PathBuf::from).unwrap_or_else(|| lieux.depot.join("web").join("dist"));
     if !page.join("index.html").is_file() {
-        return Err(Souci::new(format!("La page n'est pas construite : {}", page.display()), "Dans le dossier web : npm install, puis npm run build."));
+        return Err(Souci::new(dire!("The page is not built: {}", "La page n'est pas construite : {}", page.display()), mot!("In the web folder: npm install, then npm run build.", "Dans le dossier web : npm install, puis npm run build.")));
     }
     let routes = Router::new()
         .route("/api/{commande}", post(api))
@@ -149,7 +155,7 @@ pub fn servir(lieux: &Lieux, port: u16) -> Rendu<()> {
         .fallback(get(de_la_page))
         .layer(DefaultBodyLimit::max(CORPS_MAX))
         .layer(middleware::from_fn(garde))
-        .with_state(Arc::new(Etat { lieux: lieux.clone(), page }));
+        .with_state(Arc::new(Etat { lieux: lieux.clone(), page, francais: coeur::langue::francais() }));
     // ponytail: un seul fil, des lectures de fichiers sans attente ; assez pour une personne sur sa machine.
     tokio::runtime::Builder::new_current_thread().enable_io().build()
         .and_then(|moteur| moteur.block_on(async {
@@ -165,7 +171,7 @@ pub fn servir(lieux: &Lieux, port: u16) -> Rendu<()> {
             coeur::suite::eteint(lieux);
             servie
         }))
-        .map_err(|e| Souci::new(format!("La page n'a pas pu s'ouvrir sur le port {port} : {e}"), "Un autre programme tient peut-être ce port : essaie --port avec un autre numéro."))
+        .map_err(|e| Souci::new(dire!("The page could not open on port {port}: {e}", "La page n'a pas pu s'ouvrir sur le port {port} : {e}"), mot!("Another program may hold this port: try --port with another number.", "Un autre programme tient peut-être ce port : essaie --port avec un autre numéro.")))
 }
 
 /// Ouvre la page dans le navigateur de la personne, et la démarre d'abord si elle ne tourne pas : jamais deux pages.
@@ -176,7 +182,7 @@ pub fn ouvrir(port: u16) -> Rendu<()> {
     // ponytail: ce qui répond sur ce port est pris pour la page ; lui demander son nom si un autre programme prend un jour ce port.
     let repond = || TcpStream::connect_timeout(&ici, Duration::from_millis(300)).is_ok();
     if !repond() {
-        let pas_demarree = |pourquoi: &dyn std::fmt::Display| Souci::new(format!("La page n'a pas démarré : {pourquoi}"), "Lance « reference ui » dans un terminal pour lire ce qu'elle dit.");
+        let pas_demarree = |pourquoi: &dyn std::fmt::Display| Souci::new(dire!("The page did not start: {pourquoi}", "La page n'a pas démarré : {pourquoi}"), mot!("Run “reference ui” in a terminal to read what it says.", "Lance « reference ui » dans un terminal pour lire ce qu'elle dit."));
         let moi = std::env::current_exe().map_err(|e| pas_demarree(&e))?;
         let page = ["ui".to_string(), "--port".into(), port.to_string()];
         // Sous Windows, elle a sa fenêtre noire, comme avec ouvrir-la-nouvelle-page.cmd : la fermer arrête la page.
@@ -187,10 +193,10 @@ pub fn ouvrir(port: u16) -> Rendu<()> {
         while !repond() {
             // Sous Windows c'est PowerShell qui finit, tout de suite : seul le délai dit que la page n'est pas venue.
             if !cfg!(windows) && lancee.try_wait().is_ok_and(|fin| fin.is_some()) {
-                return Err(pas_demarree(&"elle s'est arrêtée aussitôt"));
+                return Err(pas_demarree(&mot!("it stopped at once", "elle s'est arrêtée aussitôt")));
             }
             if debut.elapsed() > Duration::from_secs(10) {
-                return Err(pas_demarree(&"elle ne répond pas après dix secondes"));
+                return Err(pas_demarree(&mot!("it does not answer after ten seconds", "elle ne répond pas après dix secondes")));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -202,7 +208,7 @@ pub fn ouvrir(port: u16) -> Rendu<()> {
         None => avec(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }.into(), std::slice::from_ref(&adresse)),
     };
     let ouvert = navigateur.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|fin| fin.success());
-    if ouvert { Ok(()) } else { Err(Souci::new("Le navigateur ne s'est pas ouvert.", format!("La page est là : {adresse}"))) }
+    if ouvert { Ok(()) } else { Err(Souci::new(mot!("The browser did not open.", "Le navigateur ne s'est pas ouvert."), dire!("The page is here: {adresse}", "La page est là : {adresse}"))) }
 }
 
 fn avec(programme: std::ffi::OsString, arguments: &[String]) -> Command {

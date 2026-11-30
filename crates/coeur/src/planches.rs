@@ -80,7 +80,7 @@ pub struct Prise {
 }
 
 fn pas_une_planche(nom: &str) -> Souci {
-    Souci::new(format!("{nom} n'est pas une planche."), "Une planche se crée avec la commande « board ».")
+    Souci::new(dire!("{nom} is not a board.", "{nom} n'est pas une planche."), mot!("A board is created with the “board” command.", "Une planche se crée avec la commande « board »."))
 }
 
 /// Les éléments d'une fiche qui est une planche : une liste d'objets, rien d'autre.
@@ -100,13 +100,13 @@ fn planche_lue(depot: &Path, nom: &str) -> Rendu<(Fiche, Vec<Value>)> {
 
 /// Le rang d'un élément dans la planche, par son nom : les accents et les majuscules ne comptent pas.
 fn rang_de(elements: &[Value], nom: &str) -> Rendu<usize> {
-    elements.iter().position(|e| slug(e["nom"].as_str().unwrap_or("")) == slug(nom)).ok_or_else(|| Souci::inconnu(format!("Élément inconnu : {nom}"), ""))
+    elements.iter().position(|e| slug(e["nom"].as_str().unwrap_or("")) == slug(nom)).ok_or_else(|| Souci::inconnu(dire!("Unknown element: {nom}", "Élément inconnu : {nom}"), ""))
 }
 
 /// Le refus d'un élément inconnu, avec ceux qui existent.
 fn avec_les_noms(souci: Souci, planche: &str, elements: &[Value]) -> Souci {
     let noms: Vec<&str> = elements.iter().filter_map(|e| e["nom"].as_str()).collect();
-    Souci { geste: format!("Les éléments de {planche} : {}.", if noms.is_empty() { "aucun pour le moment".into() } else { noms.join(", ") }), ..souci }
+    Souci { geste: dire!("The elements of {planche}: {}.", "Les éléments de {planche} : {}.", if noms.is_empty() { mot!("none yet", "aucun pour le moment").into() } else { noms.join(", ") }), ..souci }
 }
 
 /// Le vrai nom d'un élément de la planche. Refusé si ce n'est pas une planche, ou si elle n'a pas cet élément.
@@ -120,7 +120,7 @@ pub(crate) fn element_de(depot: &Path, planche: &str, element: &str) -> Rendu<St
 fn ranger(depot: &Path, planche: &str, elements: &mut [Value], element: &str, images: &[String]) -> Rendu<()> {
     let rang = rang_de(elements, element).map_err(|souci| avec_les_noms(souci, planche, elements))?;
     if let Some(inconnue) = images.iter().find(|image| chemin_d_image(depot, &format!("{planche}/{image}")).is_none()) {
-        return Err(Souci::inconnu(format!("Image inconnue : {inconnue}"), "Choisis parmi les images de la planche."));
+        return Err(Souci::inconnu(dire!("Unknown image: {inconnue}", "Image inconnue : {inconnue}"), mot!("Choose among the images of the board.", "Choisis parmi les images de la planche.")));
     }
     for (i, e) in elements.iter_mut().enumerate() {
         let mut siennes = textes_de(&e["images"]);
@@ -152,14 +152,14 @@ pub(crate) fn ranger_dans(depot: &Path, planche: &str, element: &str, images: &[
 pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<&str>, element: Option<&str>, images: Option<&[String]>, projet: Projet) -> Rendu<Planche> {
     let titre = court(titre, MAX_TITRE, "titre")?;
     if titre.is_empty() {
-        return Err(Souci::new("Il manque le titre de la planche.", "Par exemple : reference board \"Port de Brume\" --elements \"Le phare,Les barques\"."));
+        return Err(Souci::new(mot!("The board title is missing.", "Il manque le titre de la planche."), mot!("For example: reference board \"Misty Harbour\" --elements \"The lighthouse,The boats\".", "Par exemple : reference board \"Port de Brume\" --elements \"Le phare,Les barques\".")));
     }
     let nom = slug(titre);
     let dossier = lieux.depot.join("references").join(&nom);
     let mut fiche = match references(&lieux.depot)?.into_iter().find(|f| f.nom == nom && dossier.join("reference.json").is_file()) {
         // Une fiche qu'on n'a pas su lire n'est jamais réécrite.
-        Some(f) if !f.lisible => return Err(illisible(&nom, "compléter la planche")),
-        Some(f) if !est_collection(&f) => return Err(Souci::new(format!("{nom} est une vidéo, pas une planche."), "Donne un autre titre à la planche.")),
+        Some(f) if !f.lisible => return Err(illisible(&nom, mot!("completing the board", "compléter la planche"))),
+        Some(f) if !est_collection(&f) => return Err(Souci::new(dire!("{nom} is a video, not a board.", "{nom} est une vidéo, pas une planche."), mot!("Give the board another title.", "Donne un autre titre à la planche."))),
         Some(f) => f,
         None => {
             let Value::Object(champs) = json!({ "plateforme": "images", "titre": titre, "auteur": "", "source": "web", "ajoute_le": aujourd_hui(), "pourquoi": "" }) else { unreachable!("un objet JSON") };
@@ -168,13 +168,13 @@ pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<
     };
     let mut liste = match fiche.champs.get("elements") {
         None => Vec::new(),
-        Some(_) => elements_de(&fiche).ok_or_else(|| illisible(&nom, "compléter la planche"))?,
+        Some(_) => elements_de(&fiche).ok_or_else(|| illisible(&nom, mot!("completing the board", "compléter la planche")))?,
     };
     for donne in elements {
         let (n, mots) = donne.split_once('=').unwrap_or((donne, ""));
         let (n, mots) = (court(n, MAX_NOM, "nom")?, court(mots, MAX_MOTS, "texte")?);
         if n.is_empty() {
-            return Err(Souci::new("Il manque le nom d'un élément.", "Un élément est un lieu, un bâtiment ou un objet de la vidéo : « Le phare », « Les barques »."));
+            return Err(Souci::new(mot!("The name of an element is missing.", "Il manque le nom d'un élément."), mot!("An element is a place, a building or an object of the video: “The lighthouse”, “The boats”.", "Un élément est un lieu, un bâtiment ou un objet de la vidéo : « Le phare », « Les barques ».")));
         }
         match rang_de(&liste, n) {
             Err(_) => liste.push(json!({ "nom": n, "mots": if mots.is_empty() { n } else { mots }, "images": [] })),
@@ -186,17 +186,17 @@ pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<
         let rang = rang_de(&liste, retire).map_err(|souci| avec_les_noms(souci, &nom, &liste))?;
         liste.remove(rang);
     }
-    let geste = "Pour ranger des images dans un élément : --element \"Les barques\" --images coque.jpg,jetee.jpg.";
+    let geste = mot!("To put images into an element: --element \"The boats\" --images coque.jpg,jetee.jpg.", "Pour ranger des images dans un élément : --element \"Les barques\" --images coque.jpg,jetee.jpg.");
     match (element, images) {
         (None, None) => {}
-        (Some(_), None | Some([])) => return Err(Souci::new("Il manque les images à ranger.", geste)),
-        (None, Some(_)) => return Err(Souci::new("Il manque l'élément où ranger ces images.", geste)),
+        (Some(_), None | Some([])) => return Err(Souci::new(mot!("The images to put away are missing.", "Il manque les images à ranger."), geste)),
+        (None, Some(_)) => return Err(Souci::new(mot!("The element to put these images into is missing.", "Il manque l'élément où ranger ces images."), geste)),
         (Some(element), Some(images)) => ranger(&lieux.depot, &nom, &mut liste, element, images)?,
     }
     if let Some(styles) = projet.styles {
         for style in styles {
             if *style == nom {
-                return Err(Souci::new("Une planche n'est pas son propre style.", "Donne les références dont elle reproduit le style."));
+                return Err(Souci::new(mot!("A board is not its own style.", "Une planche n'est pas son propre style."), mot!("Give the references whose style it reproduces.", "Donne les références dont elle reproduit le style.")));
             }
             reference_nommee(&lieux.depot, style)?;
         }
@@ -207,17 +207,17 @@ pub fn planche(lieux: &Lieux, titre: &str, elements: &[String], retirer: Option<
         Some("") => { fiche.champs.remove("origine"); }
         Some(code) => {
             if !code_d_ailleurs(code) {
-                return Err(Souci::new(format!("Ce n'est pas le code d'un projet d'un autre outil : {code}"), "Par exemple SC-P03 : le code de l'outil, puis -P et le numéro du projet."));
+                return Err(Souci::new(dire!("This is not the project code of another tool: {code}", "Ce n'est pas le code d'un projet d'un autre outil : {code}"), mot!("For example SC-P03: the tool code, then -P and the project number.", "Par exemple SC-P03 : le code de l'outil, puis -P et le numéro du projet.")));
             }
             // ponytail: un code mène à une seule planche ; une liste « par projet d'origine » si un film a un jour plusieurs planches.
             if let Some(autre) = references(&lieux.depot)?.iter().find(|f| f.nom != nom && f.texte("origine") == code) {
-                return Err(Souci::new(format!("{code} est déjà le projet d'origine de {}.", autre.nom), "Un code de projet mène à une seule planche."));
+                return Err(Souci::new(dire!("{code} is already the origin project of {}.", "{code} est déjà le projet d'origine de {}.", autre.nom), mot!("A project code leads to a single board.", "Un code de projet mène à une seule planche.")));
             }
             fiche.champs.insert("origine".into(), code.into());
         }
     }
     let pret = fs::create_dir_all(dossier.join("images")).and_then(|()| fs::create_dir_all(lieux.videos.join(&nom).join("originaux")));
-    pret.map_err(|e| Souci::new(format!("Les dossiers de la planche n'ont pas pu être créés : {e}"), ""))?;
+    pret.map_err(|e| Souci::new(dire!("The folders of the board could not be created: {e}", "Les dossiers de la planche n'ont pas pu être créés : {e}"), ""))?;
     fiche.champs.insert("elements".into(), Value::Array(liste.clone()));
     ecrire_fiche(&lieux.depot, &fiche)?;
     Ok(Planche { nom, titre: fiche.texte("titre").to_string(), elements: liste, styles: textes_de(&fiche.champs.get("styles").cloned().unwrap_or_default()), origine: fiche.texte("origine").to_string() })
@@ -266,8 +266,8 @@ fn commons(reglages: &[(&str, &str)], largeur: u32) -> Rendu<Vec<Photo>> {
                 (None, Some(code)) => format!(" (code {code})"),
                 (None, None) => String::new(),
             };
-            let geste = if code == Some(403) { "Commons refuse l'outil : il réclame sans doute un contact dans son nom. On peut lui en donner un avec la variable REFERENCES_AGENT." } else { "Réessaie dans un moment." };
-            return Err(Souci::new(format!("Wikimedia Commons ne répond pas{detail}."), geste));
+            let geste = if code == Some(403) { mot!("Commons refuses the tool: it probably wants a contact in its name. You can give it one with the REFERENCES_AGENT variable.", "Commons refuse l'outil : il réclame sans doute un contact dans son nom. On peut lui en donner un avec la variable REFERENCES_AGENT.") } else { mot!("Try again in a moment.", "Réessaie dans un moment.") };
+            return Err(Souci::new(dire!("Wikimedia Commons does not answer{detail}.", "Wikimedia Commons ne répond pas{detail}."), geste));
         }
     };
     let mut pages: Vec<&Value> = lu["query"]["pages"].as_array().map(|pages| pages.iter().collect()).unwrap_or_default();
@@ -275,16 +275,17 @@ fn commons(reglages: &[(&str, &str)], largeur: u32) -> Rendu<Vec<Photo>> {
     Ok(pages.into_iter().map(|page| {
         let id = page["pageid"].as_u64().map(|id| id.to_string()).unwrap_or_default();
         let vide = |id: String, titre: String, raison| Photo { id, titre, auteur: String::new(), licence: String::new(), largeur: 0, hauteur: 0, vignette: String::new(), page: String::new(), deja: false, raison: Some(raison) };
-        let Some(image) = page["imageinfo"].get(0) else { return vide(id.clone(), id, "introuvable sur Commons") };
+        let Some(image) = page["imageinfo"].get(0) else { return vide(id.clone(), id, mot!("not found on Commons", "introuvable sur Commons")) };
         let titre = page["title"].as_str().unwrap_or(&id);
         let titre: String = sans_extension(titre.strip_prefix("File:").unwrap_or(titre)).chars().take(MAX_TITRE).collect();
         let adresse = |cle: &str| image[cle].as_str().filter(|adresse| du_web(adresse)).map(String::from);
-        let (Some(vignette), Some(origine)) = (adresse("thumburl"), adresse("descriptionurl")) else { return vide(id, titre, "ce n'est pas une image") };
+        let (Some(vignette), Some(origine)) = (adresse("thumburl"), adresse("descriptionurl")) else { return vide(id, titre, mot!("it is not an image", "ce n'est pas une image")) };
         if !image["mime"].as_str().is_some_and(|genre| genre.starts_with("image/")) {
-            return vide(id, titre, "ce n'est pas une image");
+            return vide(id, titre, mot!("it is not an image", "ce n'est pas une image"));
         }
         let dit = |cle: &str, sinon: &str| Some(propre(&image["extmetadata"][cle]["value"])).filter(|texte| !texte.is_empty()).unwrap_or_else(|| sinon.into());
         Photo {
+            // fr: rangés avec la photo dans textes.json : une donnée rangée ne change pas avec la langue de qui appelle.
             id, titre, auteur: dit("Artist", "auteur inconnu"), licence: dit("LicenseShortName", "licence à vérifier"),
             largeur: image["width"].as_u64().unwrap_or(0), hauteur: image["height"].as_u64().unwrap_or(0), vignette, page: origine, deja: false, raison: None,
         }
@@ -324,10 +325,10 @@ pub fn prendre_commons(lieux: &Lieux, planche: &str, element: &str, numeros: &[S
     let depot = &lieux.depot;
     let element = element_de(depot, planche, element)?;
     if numeros.is_empty() {
-        return Err(Souci::new("Aucune photo cochée.", "Coche des photos dans la grille, ou donne leurs numéros : --photos 123,456."));
+        return Err(Souci::new(mot!("No photo ticked.", "Aucune photo cochée."), mot!("Tick photos in the grid, or give their numbers: --photos 123,456.", "Coche des photos dans la grille, ou donne leurs numéros : --photos 123,456.")));
     }
     if numeros.len() > MAX_PHOTOS {
-        return Err(Souci::new(format!("{} photos cochées : c'est {MAX_PHOTOS} photos au plus à la fois.", numeros.len()), "Ajoute-les en deux fois."));
+        return Err(Souci::new(dire!("{} photos ticked: {MAX_PHOTOS} photos at most at a time.", "{} photos cochées : c'est {MAX_PHOTOS} photos au plus à la fois.", numeros.len()), mot!("Add them in two passes.", "Ajoute-les en deux fois.")));
     }
     // Seul ce qui ressemble à un numéro part vers Commons.
     let vrais: Vec<&str> = numeros.iter().map(String::as_str).filter(|n| (1..=12).contains(&n.len()) && n.bytes().all(|c| c.is_ascii_digit())).collect();
@@ -338,7 +339,7 @@ pub fn prendre_commons(lieux: &Lieux, planche: &str, element: &str, numeros: &[S
     // les ranger avant de rendre la panne si cela arrive.
     for (rang, numero) in numeros.iter().enumerate() {
         let Some(photo) = fiches.iter().find(|photo| photo.id == *numero) else {
-            prise.refusees.push((numero.clone(), if vrais.contains(&numero.as_str()) { "introuvable sur Commons" } else { "ce n'est pas un numéro de Commons" }.into()));
+            prise.refusees.push((numero.clone(), if vrais.contains(&numero.as_str()) { mot!("not found on Commons", "introuvable sur Commons") } else { mot!("it is not a Commons number", "ce n'est pas un numéro de Commons") }.into()));
             continue;
         };
         if let Some(raison) = photo.raison {
@@ -384,8 +385,8 @@ pub fn credits(depot: &Path, planche: &str) -> Rendu<(usize, String)> {
     let lignes: Vec<String> = rangees.iter().chain(textes.keys().filter(|image| !rangees.contains(image))).filter_map(|image| {
         let texte = textes.get(image)?;
         let dit = |cle: &str| texte[cle].as_str().unwrap_or("");
-        (!dit("licence").is_empty()).then(|| format!("« {} », {}, {}, {}", dit("sujet"), dit("auteur"), dit("licence"), dit("lien")))
+        (!dit("licence").is_empty()).then(|| dire!("“{}”, {}, {}, {}", "« {} », {}, {}, {}", dit("sujet"), dit("auteur"), dit("licence"), dit("lien")))
     }).collect();
-    let texte = if lignes.is_empty() { String::new() } else { format!("Photos : Wikimedia Commons\n{}", lignes.join("\n")) };
+    let texte = if lignes.is_empty() { String::new() } else { dire!("Photos: Wikimedia Commons\n{}", "Photos : Wikimedia Commons\n{}", lignes.join("\n")) };
     Ok((lignes.len(), texte))
 }

@@ -343,7 +343,7 @@ async function completer(r, { depot, videos, outils, dire }) {
   mkdirSync(dir, { recursive: true });
   dire('Je récupère la vidéo (yt-dlp)…');
   await telecharger(r.url, dir, { ytDlp: outils.ytDlp, ffmpeg: outils.ffmpeg, dire });
-  const manque = !existsSync(join(ref, 'transcript.md')) || /Pas encore de transcript/.test(readFileSync(join(ref, 'transcript.md'), 'utf8'));
+  const manque = !existsSync(join(ref, 'transcript.md')) || /Pas encore de transcript|No transcript yet/.test(readFileSync(join(ref, 'transcript.md'), 'utf8'));
   const lignes = manque ? await transcritOuDit(r.nom, ref, { depot, videos, outils, dire }) : undefined;
   const { plans, images } = await decoupe(r.nom, { depot, videos, outils, dire });
   return { nom: r.nom, titre: r.titre, video: join(dir, 'video.mkv'), dossier: ref, plans, images, lignes };

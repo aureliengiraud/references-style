@@ -2,6 +2,9 @@
 //! La commande, le MCP et la page appellent ces fonctions, donc ils ne peuvent pas se contredire.
 //! Il lit et écrit les mêmes fichiers que l'outil Node qu'il remplace.
 
+// D'abord : la phrase en deux langues, dire!(…), sert à tous les autres.
+#[macro_use]
+pub mod langue;
 mod ajout;
 mod api;
 mod bibliotheque;
@@ -22,7 +25,7 @@ mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
 pub use api::{Commande, annonce, appeler, catalogue, commande, verifier_appel};
 pub use bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, Trouvailles, chercher, decrire, groupes, grouper, retirer};
-pub use codemode::{Appelant, OUTIL, Porte, ROLES, appeler_note, commandes_ouvertes, compte, noter_l_aide, noter_la_panne, verifier_note};
+pub use codemode::{Appelant, OUTIL, Porte, ROLES, appeler_note, commandes_ouvertes, compte, note, noter_l_aide, noter_la_panne, verifier_note};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};
 pub use etat::etat;
 pub use extraits::{Extraction, GENRES, Retouche, extraire, extraits, regler_extrait, retirer_extrait};
@@ -128,7 +131,7 @@ pub(crate) fn lire_json(fichier: &Path) -> Option<Value> {
 /// Écrit comme l'outil Node : deux espaces, une fin de ligne. Un fichier écrit par l'un se relit sans différence par l'autre.
 pub(crate) fn ecrire_json(fichier: &Path, valeur: &Value) -> Rendu<()> {
     let texte = format!("{}\n", serde_json::to_string_pretty(valeur).expect("une valeur JSON s'écrit toujours"));
-    fs::write(fichier, texte).map_err(|e| Souci::new(format!("Impossible d'écrire {} : {e}", fichier.display()), ""))
+    fs::write(fichier, texte).map_err(|e| Souci::new(dire!("Cannot write {}: {e}", "Impossible d'écrire {} : {e}", fichier.display()), ""))
 }
 
 /// Réécrit la fiche d'une référence, avec tous ses champs.
@@ -139,8 +142,8 @@ pub(crate) fn ecrire_fiche(depot: &Path, fiche: &Fiche) -> Rendu<()> {
 /// Le refus de réécrire une fiche qu'on n'a pas su lire : ce serait effacer ce qu'elle contient.
 pub(crate) fn illisible(nom: &str, geste: &str) -> Souci {
     Souci::new(
-        format!("La fiche de {nom} est illisible."),
-        format!("Ouvre references/{nom}/reference.json et répare-la : {geste} maintenant effacerait ce qu'elle contient."),
+        dire!("The sheet of {nom} cannot be read.", "La fiche de {nom} est illisible."),
+        dire!("Open references/{nom}/reference.json and repair it: {geste} now would erase what it holds.", "Ouvre references/{nom}/reference.json et répare-la : {geste} maintenant effacerait ce qu'elle contient."),
     )
 }
 
@@ -150,16 +153,18 @@ pub(crate) fn dire(ligne: &str) {
     eprintln!("{ligne}");
 }
 
-pub(crate) fn pluriel(n: usize, mot: &str) -> String {
-    format!("{n} {mot}{}", if n > 1 { "s" } else { "" })
+/// « 3 références », « 3 references » : un nombre et son nom, donné par dire!(…). En anglais, zéro prend le pluriel.
+pub(crate) fn pluriel(n: usize, mot: impl AsRef<str>) -> String {
+    let seul = if langue::francais() { n <= 1 } else { n == 1 };
+    format!("{n} {}{}", mot.as_ref(), if seul { "" } else { "s" })
 }
 
 /// Les références du dépôt, par nom, avec leur fiche ; le modèle n'en est pas une. Une fiche illisible reste listée, vide.
 pub fn references(depot: &Path) -> Rendu<Vec<Fiche>> {
     let dir = depot.join("references");
     let dossiers = fs::read_dir(&dir).map_err(|_| Souci::new(
-        format!("Pas de bibliothèque ici : {}", depot.display()),
-        "Lance la commande depuis le dépôt references-style, ou donne son dossier dans REFERENCES_DEPOT.",
+        dire!("No library here: {}", "Pas de bibliothèque ici : {}", depot.display()),
+        dire!("Run the command from the references-style repository, or give its folder in REFERENCES_DEPOT.", "Lance la commande depuis le dépôt references-style, ou donne son dossier dans REFERENCES_DEPOT."),
     ))?;
     let mut fiches: Vec<Fiche> = dossiers.flatten()
         .filter(|d| d.path().is_dir())
@@ -180,9 +185,9 @@ pub fn references(depot: &Path) -> Rendu<Vec<Fiche>> {
 pub(crate) fn reference_nommee(depot: &Path, nom: &str) -> Rendu<Fiche> {
     // ponytail: toutes les fiches sont relues pour en trouver une ; lire la seule demandée si la bibliothèque dépasse quelques milliers de références.
     let fiche = references(depot)?.into_iter().find(|f| f.nom == nom && depot.join("references").join(nom).join("reference.json").is_file())
-        .ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {nom}"), "Les noms sont ceux de la commande « list »."))?;
+        .ok_or_else(|| Souci::inconnu(dire!("Unknown reference: {nom}", "Référence inconnue : {nom}"), dire!("Names are those of the “list” command.", "Les noms sont ceux de la commande « list ».")))?;
     if !fiche.lisible {
-        return Err(Souci::new(format!("La fiche de {nom} est illisible."), format!("Ouvre references/{nom}/reference.json et répare-la.")));
+        return Err(Souci::new(dire!("The sheet of {nom} cannot be read.", "La fiche de {nom} est illisible."), dire!("Open references/{nom}/reference.json and repair it.", "Ouvre references/{nom}/reference.json et répare-la.")));
     }
     Ok(fiche)
 }

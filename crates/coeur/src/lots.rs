@@ -53,7 +53,7 @@ fn arguments_de_liste(adresse: &str) -> Vec<String> {
 /// L'adresse à lire. D'une chaîne, c'est son onglet « Vidéos » : sans les Shorts ni les directs.
 /// Une liste de lecture, ou un onglet déjà choisi, reste tel quel.
 fn adresse(lien: &str) -> Rendu<String> {
-    let refus = || Souci::new(format!("Lien refusé : {lien}"), "Donne le lien d'une chaîne ou d'une liste de lecture YouTube.");
+    let refus = || Souci::new(dire!("Link refused: {lien}", "Lien refusé : {lien}"), dire!("Give the link of a YouTube channel or playlist.", "Donne le lien d'une chaîne ou d'une liste de lecture YouTube."));
     if plateforme(lien).ok() != Some("youtube") {
         return Err(refus());
     }
@@ -82,7 +82,7 @@ fn lister(lien: &str, mots: &[String]) -> Rendu<Vec<Vue>> {
         return Err(erreur_yt_dlp(code, &[sortie, erreurs].concat()));
     }
     if videos.is_empty() {
-        return Err(Souci::new("Aucune vidéo trouvée à cette adresse.", "Vérifie le lien de la chaîne dans le navigateur."));
+        return Err(Souci::new(dire!("No video found at this address.", "Aucune vidéo trouvée à cette adresse."), dire!("Check the channel's link in the browser.", "Vérifie le lien de la chaîne dans le navigateur.")));
     }
     let cherches: Vec<String> = mots.iter().map(|mot| sans_accent(mot)).filter(|mot| !mot.is_empty()).collect();
     Ok(videos.into_iter().filter(|v| cherches.is_empty() || cherches.iter().any(|mot| sans_accent(&v.titre).contains(mot))).collect())
@@ -91,8 +91,8 @@ fn lister(lien: &str, mots: &[String]) -> Rendu<Vec<Vue>> {
 /// Un passage sur une chaîne : les vidéos qui manquent encore, « max » au plus, deviennent des références.
 pub fn lot(lieux: &Lieux, lien: &str, passage: Passage) -> Rendu<Lot> {
     let max = usize::try_from(passage.max).map_err(|_| Souci::new(
-        format!("Nombre refusé : {}", passage.max),
-        "Donne le nombre de vidéos à prendre dans ce passage, par exemple 20 ; 0 compte sans rien prendre.",
+        dire!("Number refused: {}", "Nombre refusé : {}", passage.max),
+        dire!("Give the number of videos to take in this pass, for example 20; 0 counts without taking anything.", "Donne le nombre de vidéos à prendre dans ce passage, par exemple 20 ; 0 compte sans rien prendre."),
     ))?;
     let trouvees = lister(lien.trim(), passage.mots)?;
     let la: Vec<Fiche> = references(&lieux.depot)?.into_iter().filter(|r| !r.texte("url").is_empty()).collect();
@@ -113,11 +113,11 @@ pub fn lot(lieux: &Lieux, lien: &str, passage: Passage) -> Rendu<Lot> {
             }
             // ponytail: une vidéo que la plateforme bloque à chaque fois arrête chaque passage au même endroit ; ajouter « --sauter » si ça arrive.
             Err(souci) if souci.statut == 429 => {
-                lot.arret = Some(format!("{} : {} {}", v.titre, souci.message, souci.geste));
+                lot.arret = Some(dire!("{}: {} {}", "{} : {} {}", v.titre, souci.message, souci.geste));
                 break;
             }
             Err(souci) => {
-                dire(&format!("{rang} en panne : {} ({})", v.titre, souci.message));
+                dire(&dire!("{rang} failed: {} ({})", "{rang} en panne : {} ({})", v.titre, souci.message));
                 lot.erreurs.push(Panne { lien: v.lien.clone(), titre: v.titre.clone(), raison: souci.message });
             }
         }

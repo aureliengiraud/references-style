@@ -103,7 +103,7 @@ fn transcrire_sans_sous_titres_ni_modele_dit_quoi_faire() {
 
     assert!(!r.reussie);
     assert_eq!(r.erreur, format!("la vidéo n'a pas de sous-titres, et il n'y a pas de modèle Whisper pour transcrire l'audio.\n\
-        Pose un modèle ggml de whisper.cpp (par exemple ggml-large-v3-turbo-q5_0.bin, environ 550 Mo, sur https://huggingface.co/ggerganov/whisper.cpp) dans {}, puis lance : transcrire une-balade\n", modeles.display()));
+        Pose un modèle ggml de whisper.cpp (par exemple ggml-large-v3-turbo-q5_0.bin, environ 550 Mo, sur https://huggingface.co/ggerganov/whisper.cpp) dans {}, puis lance : transcribe une-balade\n", modeles.display()));
     assert_eq!(b.lire("references/une-balade/transcript.md"), "le texte d'avant", "un transcript raté ne remplace pas celui d'avant");
     assert_eq!(b.commande(&["transcrire", "peintres"]).erreur, "Peintres est une collection d'images : elle n'a pas de vidéo.\n");
     assert_eq!(b.commande(&["transcrire", "sans-video"]).erreur, "La vidéo de sans-video n'est pas sur ce PC.\nFais-la d'abord venir ici : commande « add », avec son lien.\n");
@@ -132,4 +132,23 @@ fn sans_sous_titres_l_audio_est_transcrit_par_whisper() {
     // Dans un filtre ffmpeg, « : » et « \ » ont un sens : le modèle est donné par un chemin relatif au dossier de la vidéo.
     let recue = std::fs::read_to_string(b.videos.join("une-balade/commande-whisper.txt")).unwrap();
     assert!(recue.lines().any(|a| a == "whisper=model='../../modeles/ggml-essai.bin':language=en:queue=20:destination='video.whisper.srt':format=srt"), "{recue}");
+}
+
+/// C283 : les mêmes réponses en anglais. Le fichier transcript.md, lui, ne change pas avec la langue.
+#[test]
+fn transcrire_repond_en_anglais_et_ecrit_le_meme_fichier() {
+    let b = balade();
+    sur_le_pc(&b, "video.mkv", "vidéo");
+    b.fiche("peintres", r#"{ "plateforme": "images", "titre": "Peintres" }"#);
+    let modeles = b.videos.parent().unwrap().join("modeles");
+    assert_eq!(b.anglais(&["transcribe", "une-balade"]).erreur, format!("the video has no subtitles, and there is no Whisper model to transcribe the audio.\n\
+        Put a ggml model of whisper.cpp (for example ggml-large-v3-turbo-q5_0.bin, about 550 MB, on https://huggingface.co/ggerganov/whisper.cpp) in {}, then run: transcribe une-balade\n", modeles.display()));
+    assert_eq!(b.anglais(&["transcribe", "peintres"]).erreur, "Peintres is an image collection: it has no video.\n");
+
+    sur_le_pc(&b, "video.fr.vtt", SOUS_TITRES);
+    let en_francais = { b.commande(&["transcrire", "une-balade"]); b.lire("references/une-balade/transcript.md") };
+    let r = b.anglais(&["transcribe", "une-balade"]);
+    assert!(r.sortie.starts_with("Transcript written (") && r.sortie.contains(" lines): references/une-balade/transcript.md"), "{}", r.sortie);
+    assert_eq!(b.lire("references/une-balade/transcript.md"), en_francais);
+    assert!(en_francais.starts_with("# Transcript : "), "{en_francais}");
 }

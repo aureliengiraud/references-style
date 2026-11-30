@@ -91,7 +91,7 @@ fn se_presenter_en_anglais_ou_par_les_anciens_mots_laisse_la_meme_ligne_au_journ
         // Les champs et la valeur « ok » ne bougent pas ; dans « role », « commande » et « categorie », c'est le mot anglais.
         assert_eq!(stable(l), json!({
             "outil": "RS", "projet": null, "ia": "claude-code", "pour": "SI", "role": "read", "raison": "Pick a style",
-            "commande": "list", "categorie": "read", "resultat": "ok", "pris": "2 références", "nombre": 2,
+            "commande": "list", "categorie": "read", "resultat": "ok", "pris": "2 references", "nombre": 2,
         }));
     }
 
@@ -117,7 +117,7 @@ fn for_dit_toujours_l_outil_servi_et_use_dit_l_usage() {
     let texte = b.json("references/une-balade/textes.json")["000m04s.jpg"].clone();
     assert_eq!((&texte["sujet"], &texte["pour"]), (&json!("A bridge"), &json!(["parallaxe"])), "les données gardent leurs noms");
     let l = b.appels().pop().unwrap();
-    assert_eq!(json!([l["pour"], l["role"], l["commande"], l["categorie"], l["pris"]]), json!(["SM", "assistant", "describe", "propose", "1 proposition"]));
+    assert_eq!(json!([l["pour"], l["role"], l["commande"], l["categorie"], l["pris"]]), json!(["SM", "assistant", "describe", "propose", "1 proposal"]));
 
     assert_eq!(b.commande(&["search", "--use", "parallaxe", "--for", "SM", "--ai", "codex"]).sortie, "image\tune-balade/000m04s.jpg\tA bridge\n");
     assert_eq!(b.appels().pop().unwrap()["pour"], "SM");
@@ -168,7 +168,7 @@ fn les_options_anglaises_et_les_anciennes_font_la_meme_chose() {
     assert!(liste(&["list", "--unsorted"]).is_empty());
     // Au journal, le même verbe anglais pour les deux.
     let notes: Vec<Value> = b.appels().iter().map(|l| json!([l["role"], l["commande"], l["categorie"], l["pris"]])).collect();
-    assert_eq!(notes, [json!(["pilot", "sort", "edit", "1 référence rangée"]), json!(["pilot", "sort", "edit", "1 référence rangée"])]);
+    assert_eq!(notes, [json!(["pilot", "sort", "edit", "1 reference sorted"]), json!(["pilot", "sort", "edit", "1 reference sorted"])]);
 
     // Une option qui n'existe pas : celles qu'on montre sont les mots anglais.
     let r = b.commande(&["list", "--dedans", "Voyages"]);
@@ -293,11 +293,11 @@ fn un_refus_dit_le_role_la_categorie_et_le_verbe_en_anglais() {
     assert!(avec("pilote", &["show", "une-balade", "--title", "Une balade au port"]).reussie);
 
     let notes: Vec<Value> = b.appels().iter().map(|l| json!([l["role"], l["commande"], l["categorie"], l["resultat"], l["pris"]])).collect();
-    assert_eq!(notes[..2], [json!(["read", "sort", "edit", "refuse", "rien : fermé au rôle read"]), json!(["read", "sort", "edit", "refuse", "rien : fermé au rôle read"])]);
+    assert_eq!(notes[..2], [json!(["read", "sort", "edit", "refuse", "nothing: closed to role read"]), json!(["read", "sort", "edit", "refuse", "nothing: closed to role read"])]);
     assert_eq!(notes[notes.len() - 3..], [
-        json!(["pilote2", "list", "read", "refuse", "rien : rôle inconnu"]),
-        json!(["pilot", "sort", "edit", "ok", "1 référence rangée"]),
-        json!(["pilot", "show", "edit", "ok", "1 changement"]),
+        json!(["pilote2", "list", "read", "refuse", "nothing: unknown role"]),
+        json!(["pilot", "sort", "edit", "ok", "1 reference sorted"]),
+        json!(["pilot", "show", "edit", "ok", "1 change"]),
     ]);
 }
 

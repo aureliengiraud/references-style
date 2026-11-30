@@ -7,7 +7,9 @@ use crate::{Fiche, Rendu, Souci, ecrire_fiche, ecrire_json, illisible, lire_json
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-const LISTEES: &str = "Les catégories sont listées par la commande « categories ».";
+fn listees() -> String {
+    dire!("Categories are listed by the “categories” command.", "Les catégories sont listées par la commande « categories ».")
+}
 
 /// Ce qu'une catégorie ou un dossier contient : ses références (vidéos et collections d'images) et leurs images.
 #[derive(Clone, Copy)]
@@ -100,17 +102,17 @@ fn destination(chemin: &str) -> Rendu<(&str, Option<&str>)> {
     match parts.as_slice() {
         [c] if dicible(c) => Ok((c, None)),
         [c, d] if dicible(c) && dicible(d) => Ok((c, Some(d))),
-        _ => Err(Souci::new(format!("Destination refusée : {chemin}"), "Une catégorie, ou une catégorie et un dossier : \"Catégorie/Dossier\".")),
+        _ => Err(Souci::new(dire!("Destination refused: {chemin}", "Destination refusée : {chemin}"), dire!("A category, or a category and a folder: \"Category/Folder\".", "Une catégorie, ou une catégorie et un dossier : \"Catégorie/Dossier\"."))),
     }
 }
 
 /// Où mène un chemin dans les catégories connues : la place de la catégorie, et celle du dossier.
 fn resoudre(liste: &[Value], chemin: &str) -> Rendu<(usize, Option<usize>)> {
     let (c, d) = destination(chemin)?;
-    let i = trouver(liste, c).ok_or_else(|| Souci::inconnu(format!("Catégorie inconnue : {c}"), LISTEES))?;
+    let i = trouver(liste, c).ok_or_else(|| Souci::inconnu(dire!("Unknown category: {c}", "Catégorie inconnue : {c}"), listees()))?;
     let j = match d {
         None => None,
-        Some(d) => Some(trouver(dossiers(&liste[i]), d).ok_or_else(|| Souci::inconnu(format!("Dossier inconnu : {c}/{d}"), LISTEES))?),
+        Some(d) => Some(trouver(dossiers(&liste[i]), d).ok_or_else(|| Souci::inconnu(dire!("Unknown folder: {c}/{d}", "Dossier inconnu : {c}/{d}"), listees()))?),
     };
     Ok((i, j))
 }
@@ -136,7 +138,7 @@ fn ouvrir(liste: &mut Vec<Value>, chemin: &str, creations: &mut Vec<String>) -> 
     let (c, d) = destination(chemin)?;
     let i = trouver(liste, c).unwrap_or_else(|| {
         liste.push(json!({ "nom": slug(c), "titre": c }));
-        creations.push(format!("Catégorie créée : {c}"));
+        creations.push(dire!("Category created: {c}", "Catégorie créée : {c}"));
         liste.len() - 1
     });
     let Some(d) = d else { return Ok((i, None)) };
@@ -147,27 +149,27 @@ fn ouvrir(liste: &mut Vec<Value>, chemin: &str, creations: &mut Vec<String>) -> 
     let siens = categorie.entry("dossiers").or_insert_with(|| json!([])).as_array_mut().expect("les dossiers sont une liste");
     siens.push(json!({ "nom": slug(d), "titre": d }));
     let j = siens.len() - 1;
-    creations.push(format!("Dossier créé : {}", dit(liste, i, Some(j))));
+    creations.push(dire!("Folder created: {}", "Dossier créé : {}", dit(liste, i, Some(j))));
     Ok((i, Some(j)))
 }
 
 /// Range des références, par leurs noms ou toute une série, dans une catégorie ou un dossier, créés au besoin.
 /// Une destination vide les remet à ranger. Tout est vérifié avant la première écriture.
 pub fn ranger(depot: &Path, noms: &[String], serie: Option<&str>, dans: Option<&str>) -> Rendu<Range> {
-    let dans = dans.ok_or_else(|| Souci::new("Il manque la destination.", "Ajoute --in \"Catégorie\" ou --in \"Catégorie/Dossier\"."))?;
+    let dans = dans.ok_or_else(|| Souci::new(dire!("The destination is missing.", "Il manque la destination."), dire!("Add --in \"Category\" or --in \"Category/Folder\".", "Ajoute --in \"Catégorie\" ou --in \"Catégorie/Dossier\".")))?;
     if noms.is_empty() && serie.is_none() {
-        return Err(Souci::new("Il manque les références à ranger.", "Donne leurs noms, ou --series \"<série>\" pour tout un lot."));
+        return Err(Souci::new(dire!("The references to sort are missing.", "Il manque les références à ranger."), dire!("Give their names, or --series \"<series>\" for a whole batch.", "Donne leurs noms, ou --series \"<série>\" pour tout un lot.")));
     }
     let toutes = references(depot)?;
     if let Some(inconnu) = noms.iter().find(|n| !toutes.iter().any(|f| &f.nom == *n)) {
-        return Err(Souci::inconnu(format!("Référence inconnue : {inconnu}"), "Les noms sont ceux de la commande « list »."));
+        return Err(Souci::inconnu(dire!("Unknown reference: {inconnu}", "Référence inconnue : {inconnu}"), dire!("Names are those of the “list” command.", "Les noms sont ceux de la commande « list ».")));
     }
     if let Some(s) = serie && !toutes.iter().any(|f| f.texte("serie") == s) {
-        return Err(Souci::inconnu(format!("Aucune référence dans la série « {s} »."), "Les séries se lisent dans la cinquième colonne de la commande « list »."));
+        return Err(Souci::inconnu(dire!("No reference in the series “{s}”.", "Aucune référence dans la série « {s} »."), dire!("Series are read in the fifth column of the “list” command.", "Les séries se lisent dans la cinquième colonne de la commande « list ».")));
     }
     let mut choisies: Vec<Fiche> = toutes.into_iter().filter(|f| noms.contains(&f.nom) || serie.is_some_and(|s| f.texte("serie") == s)).collect();
     if let Some(abimee) = choisies.iter().find(|f| !f.lisible) {
-        return Err(illisible(&abimee.nom, "la ranger"));
+        return Err(illisible(&abimee.nom, &dire!("sorting it", "la ranger")));
     }
 
     let mut liste = lire(depot);
@@ -270,31 +272,31 @@ pub fn regler_categorie(depot: &Path, chemin: &str, reglage: Reglage) -> Rendu<R
     let nombre = selection(depot, Ou::Dans(chemin)).map(|f| f.len()).unwrap_or(0);
 
     let phrase = if cree {
-        if creations.is_empty() { format!("{avant} : {}", pluriel(nombre, "référence")) } else { creations.join("\n") }
+        if creations.is_empty() { dire!("{avant}: {}", "{avant} : {}", pluriel(nombre, dire!("reference", "référence"))) } else { creations.join("\n") }
     } else if reglage.retirer {
         if nombre > 0 {
             return Err(Souci::new(
-                format!("{avant} n'est pas vide : {}.", pluriel(nombre, "référence")),
-                "Range d'abord ses références ailleurs, ou remets-les à ranger avec --in \"\".",
+                dire!("{avant} is not empty: {}.", "{avant} n'est pas vide : {}.", pluriel(nombre, dire!("reference", "référence"))),
+                dire!("First sort its references elsewhere, or put them back to unsorted with --in \"\".", "Range d'abord ses références ailleurs, ou remets-les à ranger avec --in \"\"."),
             ));
         }
         match j {
-            Some(j) => { liste[i]["dossiers"].as_array_mut().expect("les dossiers sont une liste").remove(j); format!("Dossier retiré : {avant}") }
-            None => { liste.remove(i); format!("Catégorie retirée : {avant}") }
+            Some(j) => { liste[i]["dossiers"].as_array_mut().expect("les dossiers sont une liste").remove(j); dire!("Folder removed: {avant}", "Dossier retiré : {avant}") }
+            None => { liste.remove(i); dire!("Category removed: {avant}", "Catégorie retirée : {avant}") }
         }
     } else {
         let mut phrases = Vec::new();
         if let Some(image) = reglage.miniature {
             if !image_du_depot(depot, image) {
-                return Err(Souci::inconnu(format!("Image inconnue : {image}"), "Une miniature est une image d'une référence, écrite « nom-de-la-reference/image.jpg »."));
+                return Err(Souci::inconnu(dire!("Unknown image: {image}", "Image inconnue : {image}"), dire!("A thumbnail is an image of a reference, written “reference-name/image.jpg”.", "Une miniature est une image d'une référence, écrite « nom-de-la-reference/image.jpg ».")));
             }
-            phrases.push(format!("{avant} : miniature {image}"));
+            phrases.push(dire!("{avant}: thumbnail {image}", "{avant} : miniature {image}"));
         }
         if let Some(titre) = reglage.titre {
             let voisines: &[Value] = match j { Some(_) => dossiers(&liste[i]), None => &liste };
             let place = j.unwrap_or(i);
             if !titre.chars().any(|c| c.is_alphanumeric()) || trouver(voisines, titre).is_some_and(|k| k != place) {
-                return Err(Souci::new(format!("Titre refusé : {titre}"), "Il est vide, ou une autre catégorie porte déjà ce nom."));
+                return Err(Souci::new(dire!("Title refused: {titre}", "Titre refusé : {titre}"), dire!("It is empty, or another category already has this name.", "Il est vide, ou une autre catégorie porte déjà ce nom.")));
             }
             phrases.push(format!("{} devient {}", texte(&voisines[place], "titre"), titre.trim()));
         }

@@ -25,26 +25,26 @@ pub fn etat(lieux: &Lieux) -> Value {
     let (modeles, modele) = modele_whisper(lieux);
     // ponytail: les programmes sont interrogés l'un après l'autre (une à deux secondes en tout) ; en parallèle si un écran l'affiche à chaque ouverture.
     let lignes = [
-        ("yt-dlp (récupérer la vidéo)", version("YT_DLP", "yt-dlp"), "winget install yt-dlp.yt-dlp".to_string(), false),
-        ("Deno (demandé par YouTube)", version("DENO", "deno"), "winget install DenoLand.Deno".into(), false),
-        ("ffmpeg (découper les images)", dit(ffmpeg(), &["-version"]), "winget install Gyan.FFmpeg".into(), false),
+        (dire!("yt-dlp (fetch the video)", "yt-dlp (récupérer la vidéo)"), version("YT_DLP", "yt-dlp"), "winget install yt-dlp.yt-dlp".to_string(), false),
+        (dire!("Deno (required by YouTube)", "Deno (demandé par YouTube)"), version("DENO", "deno"), "winget install DenoLand.Deno".into(), false),
+        (dire!("ffmpeg (cut the frames)", "ffmpeg (découper les images)"), dit(ffmpeg(), &["-version"]), "winget install Gyan.FFmpeg".into(), false),
         (
-            "Whisper dans ffmpeg (transcrire sans sous-titres)",
-            dit(ffmpeg(), &["-hide_banner", "-filters"]).filter(|filtres| filtres.contains(" whisper ")).map(|_| "présent".into()),
-            "winget install Gyan.FFmpeg (version complète, 8 ou plus)".into(),
+            dire!("Whisper in ffmpeg (transcribe without subtitles)", "Whisper dans ffmpeg (transcrire sans sous-titres)"),
+            dit(ffmpeg(), &["-hide_banner", "-filters"]).filter(|filtres| filtres.contains(" whisper ")).map(|_| dire!("present", "présent")),
+            dire!("winget install Gyan.FFmpeg (full build, 8 or later)", "winget install Gyan.FFmpeg (version complète, 8 ou plus)"),
             true,
         ),
         (
-            "Modèle Whisper",
+            dire!("Whisper model", "Modèle Whisper"),
             modele.filter(|m| m.exists()).map(|m| m.display().to_string()),
-            format!("poser un fichier ggml-*.bin de whisper.cpp dans {}", modeles.display()),
+            dire!("put a ggml-*.bin file from whisper.cpp in {}", "poser un fichier ggml-*.bin de whisper.cpp dans {}", modeles.display()),
             true,
         ),
-        ("gallery-dl (lire un tableau Pinterest lié)", version("GALLERY_DL", "gallery-dl"), "winget install mikf.gallery-dl".into(), true),
+        (dire!("gallery-dl (read a linked Pinterest board)", "gallery-dl (lire un tableau Pinterest lié)"), version("GALLERY_DL", "gallery-dl"), "winget install mikf.gallery-dl".into(), true),
     ];
     let pret = lignes.iter().all(|(_, trouve, _, facultatif)| trouve.is_some() || *facultatif);
     let lignes: Vec<Value> = lignes.into_iter().map(|(quoi, trouve, geste, facultatif)| json!({
-        "quoi": quoi, "ok": trouve.is_some(), "detail": trouve.as_deref().and_then(|t| t.lines().next()).unwrap_or("manque"), "geste": geste, "facultatif": facultatif,
+        "quoi": quoi, "ok": trouve.is_some(), "detail": trouve.as_deref().and_then(|t| t.lines().next()).map_or_else(|| dire!("missing", "manque"), String::from), "geste": geste, "facultatif": facultatif,
     })).collect();
     json!({ "pret": pret, "lignes": lignes })
 }

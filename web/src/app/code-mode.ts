@@ -203,7 +203,7 @@ const INCONNU = 'inconnu';
                     <td>{{ a.pour === inconnu ? m().nonPresente : a.pour }}</td>
                     <td>{{ a.projet ?? '–' }}</td>
                     <td>{{ signes[a.categorie] }} {{ a.commande }}</td>
-                    <td>{{ m().pris(a.pris) }}</td>
+                    <td>{{ a.pris }}</td>
                     <td>{{ signes[a.resultat] }} {{ m().resultats[a.resultat] ?? a.resultat }}</td>
                   </tr>
                 }

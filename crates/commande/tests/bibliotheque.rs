@@ -321,3 +321,23 @@ fn decrire_grouper_et_retirer_ecrivent_les_memes_fichiers_que_l_outil_node() {
         assert_eq!(rust.lire(fichier), jumeau.lire(fichier), "{fichier}");
     }
 }
+
+/// C283 : les réponses et les refus de la bibliothèque, en anglais. Les valeurs tapées (style, parallaxe, pinterest) ne changent pas.
+#[test]
+fn la_bibliotheque_repond_en_anglais() {
+    let b = decrite();
+    assert_eq!(b.anglais(&["search", "contre-jour"]).sortie,
+        "image\tessai/canal.jpg\t\nimage\tessai/digue.jpg\tUn cycliste sur une digue\ngroup\tcontre-jour-dore\tContre-jour doré\t2 images\n");
+    assert_eq!(b.anglais(&["groups"]).sortie, "group\tcontre-jour-dore\tContre-jour doré\t2 images\ngroup\tlisibilite\tLisibilité\t0 images\n");
+    assert_eq!(b.anglais(&["search", "licorne"]).sortie, "Nothing found.\n");
+    assert_eq!(b.anglais(&["describe", "essai/digue.jpg", "--style", "Backlight"]).sortie, "Text written: essai/digue.jpg\n");
+    assert_eq!(b.anglais(&["group", "Lisibilité", "--images", "essai/craie.jpg"]).sortie, "lisibilite: 1 image\n");
+    assert_eq!(b.anglais(&["remove", "--group", "Lisibilité"]).sortie, "Group removed: lisibilite\n");
+    assert_eq!(b.anglais(&["remove", "essai/digue.jpg"]).sortie, "Image removed: essai/digue.jpg\n");
+
+    assert_eq!(b.anglais(&["search", "--category", "couleur"]).erreur, "Unknown category: couleur\nChoose among: style, composition, art-digital.\n");
+    assert_eq!(b.anglais(&["search", "--use", "affiche"]).erreur, "Unknown use: affiche\nChoose among: storyboard, parallaxe, texte-video.\n");
+    assert_eq!(b.anglais(&["search", "--source", "ailleurs"]).erreur, "Unknown source: ailleurs\nChoose among: video, pinterest, midjourney, web, fichier, moi.\n");
+    assert_eq!(b.anglais(&["describe", "essai/nope.jpg", "--style", "x"]).erreur, "Unknown image: essai/nope.jpg\nAn image is written “reference/image.jpg”; the “search” command lists them.\n");
+    assert_eq!(b.anglais(&["remove", "--group", "nope"]).erreur, "Unknown group: nope\nGroups are listed by the “groups” command.\n");
+}

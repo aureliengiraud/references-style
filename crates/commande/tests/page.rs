@@ -243,7 +243,7 @@ fn la_page_fait_entrer_le_dossier_a_trier_jamais_un_chemin_venu_du_navigateur() 
 
     assert_eq!(refus.statut, 400);
     assert_eq!(refus.json(), json!({
-        "erreur": "« chemins » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur.",
+        "erreur": "« paths » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur.",
         "geste": "Pose les images dans le dossier à trier, ou passe par la commande.",
     }));
     assert!(!b.depot.join("references/brume").exists(), "rien n'est entré");

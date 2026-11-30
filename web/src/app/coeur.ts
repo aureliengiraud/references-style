@@ -85,7 +85,8 @@ export class Coeur {
     try {
       const reponse = await fetch(`/api/${commande}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        // L'écran dit sa langue à chaque appel : le programme répond dans la même, ses refus et ce que le journal raconte.
+        headers: { 'content-type': 'application/json', 'x-langue': this.langue.mots().code },
         body: JSON.stringify(args),
       });
       const corps = await reponse.json();

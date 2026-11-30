@@ -9,6 +9,7 @@ Say who you are, before or after the command name: --ai <you> --for <code of the
 --role <role> --reason "<why, one sentence>". --for always names the tool you serve; --use says what an image
 or a group is useful for (describe, group, search). The words you type are English; answers are JSON whose
 keys and stored values keep their French names (nom, titre, parallaxe...): read them as they come.
+Sentences and errors are in English; --fr, anywhere on the line, gives them in French.
 
 A question for another tool goes through the launcher: suite ask --from RS --to <code> --title "..." "...".
 At the start of a session, read what waits for this tool: suite inbox --for RS

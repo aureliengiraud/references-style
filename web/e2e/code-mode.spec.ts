@@ -223,7 +223,7 @@ test.describe('en anglais', () => {
       [
         'Number When AI For Reference Command What it took Result',
         'RS-000006 2 min ago codex not named – 👀 list 2 references ✅ ok',
-        'RS-000005 10 min ago claude-code SM RS-P01 ✂️ sort nothing: closed to the animation role ⛔ refused',
+        'RS-000005 10 min ago claude-code SM RS-P01 ✂️ sort nothing: closed to role animation ⛔ refused',
         'RS-000004 2 h ago claude-code SM RS-P01 👀 show 1 sheet ✅ ok',
         'RS-000003 3 h ago codex SI RS-P01 💡 describe 1 proposal ✅ ok',
       ],

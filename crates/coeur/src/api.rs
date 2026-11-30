@@ -78,19 +78,19 @@ fn objet(proprietes: &[(&str, Value)], requis: &[&str]) -> Value {
     json!({ "type": "object", "properties": proprietes, "required": requis, "additionalProperties": false })
 }
 
-const OU: &str = "Une catégorie, ou « Catégorie/Dossier ». La casse et les accents ne comptent pas.";
+const OU: &str = "A category, or “Category/Folder”. Case and accents do not count.";
 
 /// Toutes les commandes passées en Rust, dans l'ordre où on les apprend.
 pub fn catalogue() -> Vec<Commande> {
     let case = |dossiers: Option<Value>| {
         let mut proprietes = vec![
-            ("nom", texte("Son nom dans les fiches.")),
-            ("titre", texte("Son titre, tel qu'on le lit.")),
-            ("nombre", nombre("Ses références, celles de ses dossiers comprises.")),
-            ("videos", nombre("Parmi elles, les vidéos.")),
-            ("collections", nombre("Parmi elles, les collections d'images.")),
-            ("images", nombre("Les images gardées de toutes ses références.")),
-            ("miniature", texte_ou_rien("« reference/image.jpg » : celle choisie, sinon la première image de ses références.")),
+            ("nom", texte("Its name in the sheets.")),
+            ("titre", texte("Its title, as it reads.")),
+            ("nombre", nombre("Its references, those of its folders included.")),
+            ("videos", nombre("Among them, the videos.")),
+            ("collections", nombre("Among them, the image collections.")),
+            ("images", nombre("The kept images of all its references.")),
+            ("miniature", texte_ou_rien("“reference/image.jpg”: the chosen one, otherwise the first image of its references.")),
         ];
         let mut requis = vec!["nom", "titre", "nombre", "videos", "collections", "images", "miniature"];
         if let Some(d) = dossiers {
@@ -102,15 +102,15 @@ pub fn catalogue() -> Vec<Commande> {
     // Ce qui se dit d'une référence, dans une liste comme sur sa fiche.
     let reference = |en_plus: Vec<(&str, Value)>| {
         let mut proprietes = vec![
-            ("nom", texte("Le nom de son dossier : c'est par lui qu'on la désigne.")),
-            ("code", texte("Son code dans la suite Studio, donné une fois : RS-P01. Il se donne à la place du nom. Vide si le registre des codes ne peut pas s'écrire.")),
-            ("titre", texte("")), ("auteur", texte("")), ("url", texte("Le lien de la vidéo ; vide pour une collection d'images.")),
-            ("plateforme", texte("youtube, instagram… ou « images » pour une collection d'images.")),
-            ("duree", nombre("La durée de la vidéo en secondes ; 0 si elle n'est pas notée.")),
-            ("serie", texte("Le lot d'où elle vient, vide sinon.")),
-            ("categorie", texte("Le nom de sa catégorie, vide si elle reste à ranger.")), ("dossier", texte("Le nom de son dossier, vide sinon.")),
-            ("texte", oui("Son texte (transcript) est prêt.")),
-            ("video", oui("Sa vidéo est sur ce PC.")),
+            ("nom", texte("The name of its folder: it is how it is designated.")),
+            ("code", texte("Its code in the Studio suite, given once: RS-P01. It can be given in place of the name. Empty if the code register cannot be written.")),
+            ("titre", texte("")), ("auteur", texte("")), ("url", texte("The link of the video; empty for an image collection.")),
+            ("plateforme", texte("youtube, instagram… or “images” for an image collection.")),
+            ("duree", nombre("The duration of the video in seconds; 0 if it is not noted.")),
+            ("serie", texte("The batch it comes from, empty otherwise.")),
+            ("categorie", texte("The name of its category, empty if it is still unsorted.")), ("dossier", texte("The name of its folder, empty otherwise.")),
+            ("texte", oui("Its text (transcript) is ready.")),
+            ("video", oui("Its video is on this PC.")),
         ];
         proprietes.extend(en_plus);
         let requis: Vec<&str> = proprietes.iter().map(|(cle, _)| *cle).collect();
@@ -120,12 +120,12 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "liste",
             categorie: "lire",
-            resume: "Les références de la bibliothèque : toutes, celles d'une catégorie ou d'un dossier, ou celles qui restent à ranger.",
+            resume: "The references of the library: all of them, those of a category or a folder, or those still unsorted.",
             cibles: None,
-            entree: objet(&[("dans", texte(OU)), ("a_ranger", oui("Seulement les références sans catégorie."))], &[]),
+            entree: objet(&[("dans", texte(OU)), ("a_ranger", oui("Only the references without a category."))], &[]),
             sortie: objet(&[("references", liste_de(reference(vec![
-                ("image", texte("Sa première image gardée, « reference/image.jpg » ; vide si elle n'en a pas.")),
-            ]), "Par nom."))], &["references"]),
+                ("image", texte("Its first kept image, “reference/image.jpg”; empty if it has none.")),
+            ]), "By name."))], &["references"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -133,17 +133,17 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "ranger",
             categorie: "monter",
-            resume: "Range des références, par leurs noms ou toute une série, dans une catégorie ou un dossier, créés au besoin. Aucun fichier ne bouge.",
+            resume: "Sorts references, by their names or a whole series, into a category or a folder, created if needed. No file moves.",
             cibles: Some(("noms", true)),
             entree: objet(&[
-                ("noms", textes("Les noms des références, ceux de « list ».")),
-                ("dans", texte("Une catégorie, ou « Catégorie/Dossier ». Vide : les références sont remises à ranger.")),
-                ("serie", texte("Toutes les références de cette série, en plus des noms donnés.")),
+                ("noms", textes("The names of the references, those of “list”.")),
+                ("dans", texte("A category, or “Category/Folder”. Empty: the references are put back to unsorted.")),
+                ("serie", texte("All the references of this series, in addition to the names given.")),
             ], &["dans"]),
             sortie: objet(&[
-                ("nombre", nombre("Les références rangées.")),
-                ("ou", texte_ou_rien("Où elles sont maintenant, par exemple « Vidéo › Canal de l'Ourcq » ; rien si elles sont remises à ranger.")),
-                ("creations", textes("Ce qui a été créé en passant, en phrases.")),
+                ("nombre", nombre("The references sorted.")),
+                ("ou", texte_ou_rien("Where they are now, for example “Maps › Old maps”; nothing if they are put back to unsorted.")),
+                ("creations", textes("What was created along the way, in sentences.")),
             ], &["nombre", "ou", "creations"]),
             reserves: &[],
             gestes: &[],
@@ -152,12 +152,12 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "categories",
             categorie: "lire",
-            resume: "Les catégories dans leur ordre, leurs dossiers, leur nombre de références, leur miniature, et ce qui reste à ranger.",
+            resume: "The categories in their order, their folders, their number of references, their thumbnail, and what is left to sort.",
             cibles: None,
             entree: objet(&[], &[]),
             sortie: objet(&[
                 ("categories", liste_de(case(Some(liste_de(case(None), ""))), "")),
-                ("a_ranger", nombre("Les références sans catégorie.")),
+                ("a_ranger", nombre("The references without a category.")),
             ], &["categories", "a_ranger"]),
             reserves: &[],
             gestes: &[],
@@ -166,15 +166,15 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "categorie",
             categorie: "monter",
-            resume: "Crée une catégorie ou un dossier, change son titre ou sa miniature, ou le retire s'il est vide.",
+            resume: "Creates a category or a folder, changes its title or its thumbnail, or removes it if it is empty.",
             cibles: Some(("chemin", false)),
             entree: objet(&[
                 ("chemin", texte(OU)),
-                ("titre", texte("Son nouveau titre. Les fiches ne changent pas.")),
-                ("miniature", texte("Une image d'une référence : « reference/image.jpg ».")),
-                ("retirer", oui("La retire, seulement si elle est vide.")),
+                ("titre", texte("Its new title. The sheets do not change.")),
+                ("miniature", texte("An image of a reference: “reference/image.jpg”.")),
+                ("retirer", oui("Removes it, only if it is empty.")),
             ], &["chemin"]),
-            sortie: objet(&[("phrase", texte("Ce qui a été fait."))], &["phrase"]),
+            sortie: objet(&[("phrase", texte("What was done."))], &["phrase"]),
             reserves: &["retirer"],
             gestes: &[],
             chemins: &[],
@@ -182,13 +182,13 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "images",
             categorie: "lire",
-            resume: "Les images par provenance (Pinterest, autres vidéos, mon parcours) : leurs nombres, ou leurs noms pour une provenance.",
+            resume: "The images by source (Pinterest, other videos, my own): their counts, or their names for one source.",
             cibles: None,
-            entree: objet(&[("dans", texte(OU)), ("source", texte("Une provenance : pinterest, video, moi, midjourney, web, fichier. Donne les noms des images de ce rang."))], &[]),
+            entree: objet(&[("dans", texte(OU)), ("source", texte("A source: pinterest, video, moi, midjourney, web, fichier. Gives the names of the images of that rank."))], &[]),
             sortie: objet(&[("rangs", liste_de(objet(&[
                 ("source", texte("")), ("titre", texte("")), ("nombre", nombre("")),
-                ("images", textes("« reference/image.jpg », seulement quand une provenance est demandée.")),
-            ], &["source", "titre", "nombre"]), "Un rang par provenance."))], &["rangs"]),
+                ("images", textes("“reference/image.jpg”, only when a source is asked for.")),
+            ], &["source", "titre", "nombre"]), "One rank per source."))], &["rangs"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -196,13 +196,13 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "provenance",
             categorie: "monter",
-            resume: "Dit d'où vient une collection, ou une photo ajoutée à une vidéo. « moi » : ses propres photos.",
+            resume: "Says where a collection comes from, or a photo added to a video. “moi”: the person's own photos.",
             cibles: Some(("cibles", true)),
             entree: objet(&[
-                ("cibles", textes("Des collections (leur nom) ou des photos ajoutées à une vidéo (« reference/image.jpg »).")),
-                ("source", texte("pinterest, midjourney, web, fichier ou moi.")),
+                ("cibles", textes("Collections (their name) or photos added to a video (“reference/image.jpg”).")),
+                ("source", texte("pinterest, midjourney, web, fichier or moi.")),
             ], &["cibles", "source"]),
-            sortie: objet(&[("nombre", nombre("Les images concernées.")), ("rang", texte("Le rang où elles se lisent maintenant."))], &["nombre", "rang"]),
+            sortie: objet(&[("nombre", nombre("The images concerned.")), ("rang", texte("The rank where they now read."))], &["nombre", "rang"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -210,33 +210,33 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "fiche",
             categorie: "lire",
-            resume: "La fiche d'une référence : ses images gardées, ses photos ajoutées, les images de la vidéo sur ce PC, où lire son texte. Peut la renommer.",
+            resume: "The sheet of a reference: its kept images, its added photos, the images of the video on this PC, where to read its text. Can rename it.",
             cibles: Some(("nom", false)),
             entree: objet(&[
-                ("nom", texte("Le nom de la référence, celui de « list ».")),
-                ("titre", texte("Son nouveau titre, 200 caractères au plus. Son dossier est renommé d'après lui, dans le dépôt et sur le PC : la réponse donne son nouveau nom.")),
-                ("pourquoi", texte("Ce qu'il aime dans ce style, 2000 caractères au plus. Vide : le texte est effacé.")),
-                ("images", textes("Ses images gardées deviennent exactement celles-ci, dix au plus, prises parmi « plans ». Les autres images de la vidéo quittent le dépôt ; elles restent sur le PC.")),
+                ("nom", texte("The name of the reference, that of “list”.")),
+                ("titre", texte("Its new title, 200 characters at most. Its folder is renamed after it, in the repository and on the PC: the answer gives its new name.")),
+                ("pourquoi", texte("What the person likes in this style, 2000 characters at most. Empty: the text is erased.")),
+                ("images", textes("Its kept images become exactly these, ten at most, taken among “plans”. The other images of the video leave the repository; they stay on the PC.")),
             ], &["nom"]),
             sortie: reference(vec![
-                ("pourquoi", texte("Ce qu'il aime dans ce style.")),
-                ("style", texte("Sa fiche de style, écrite en mots (style.md) : palette, cadrage, rythme, ce qu'il garde. Vide tant qu'elle n'est que le modèle.")),
-                ("origine", texte("Pour une planche : le code du projet chez l'outil de la suite d'où il vient (SC-P03). Vide sinon.")),
+                ("pourquoi", texte("What the person likes in this style.")),
+                ("style", texte("Its style sheet, written in words (style.md): palette, framing, rhythm, what the person keeps. Empty as long as it is only the template.")),
+                ("origine", texte("For a board: the project code in the tool of the suite it comes from (SC-P03). Empty otherwise.")),
                 ("styles", liste_de(objet(&[
-                    ("nom", texte("Le nom de la référence de style.")), ("code", texte("Son code : RS-P07.")), ("titre", texte("")),
-                    ("pourquoi", texte("Ce qu'il aime dans ce style.")), ("style", texte("Sa fiche de style, écrite en mots ; vide si elle n'est pas écrite.")),
-                    ("dossier_images", texte("Le dossier de ses images sur ce PC.")), ("images", textes("Ses images, par leur nom dans ce dossier.")),
-                ], &["nom", "code", "titre", "pourquoi", "style", "dossier_images", "images"]), "Pour une planche : les références dont elle reproduit le style, avec leurs mots et leurs images. Vide sinon.")),
-                ("images", textes("Ses images gardées dans le dépôt. Pour une vidéo : celles qui portent le nom de leur seconde (003m12s.jpg).")),
-                ("dossier_images", texte("Le dossier de ses images sur ce PC, en entier : chaque image de « images », de « photos » et de « elements » s'y trouve sous son nom.")),
-                ("photos", liste_de(objet(&[("fichier", texte("")), ("source", texte("pinterest, midjourney, web, fichier ou moi."))], &["fichier", "source"]),
-                    "Les photos ajoutées à une vidéo, chacune avec sa provenance. Vide pour une collection.")),
-                ("plans", textes("Les images découpées de la vidéo sur ce PC, celles gardées comprises. Vide pour une collection.")),
-                ("transcript", texte("Où lire son texte, depuis le dépôt : « references/<nom>/transcript.md ». Vide s'il n'y en a pas.")),
-                ("pinterest", json!({ "type": ["object", "null"], "description": "Le tableau Pinterest lié, et le nombre d'épingles déjà prises ; rien sans tableau.",
+                    ("nom", texte("The name of the style reference.")), ("code", texte("Its code: RS-P07.")), ("titre", texte("")),
+                    ("pourquoi", texte("What the person likes in this style.")), ("style", texte("Its style sheet, written in words; empty if it is not written.")),
+                    ("dossier_images", texte("The folder of its images on this PC.")), ("images", textes("Its images, by their name in that folder.")),
+                ], &["nom", "code", "titre", "pourquoi", "style", "dossier_images", "images"]), "For a board: the references whose style it reproduces, with their words and their images. Empty otherwise.")),
+                ("images", textes("Its kept images in the repository. For a video: those that carry the name of their second (003m12s.jpg).")),
+                ("dossier_images", texte("The folder of its images on this PC, in full: each image of “images”, “photos” and “elements” is there under its name.")),
+                ("photos", liste_de(objet(&[("fichier", texte("")), ("source", texte("pinterest, midjourney, web, fichier or moi."))], &["fichier", "source"]),
+                    "The photos added to a video, each with its source. Empty for a collection.")),
+                ("plans", textes("The images cut from the video on this PC, the kept ones included. Empty for a collection.")),
+                ("transcript", texte("Where to read its text, from the repository: “references/<name>/transcript.md”. Empty if there is none.")),
+                ("pinterest", json!({ "type": ["object", "null"], "description": "The linked Pinterest board, and the number of pins already taken; nothing without a board.",
                     "properties": { "tableau": { "type": "string" }, "prises": { "type": "integer" } }, "required": ["tableau", "prises"] })),
-                ("elements", json!({ "type": ["array", "null"], "description": "Pour une planche : ses éléments, chacun avec ses images ; rien si ce n'en est pas une.",
-                    "items": element_dit(&[("google", texte("L'adresse de sa recherche Google Images, à ouvrir : l'outil n'y prend rien, c'est lui qui choisit."))]) })),
+                ("elements", json!({ "type": ["array", "null"], "description": "For a board: its elements, each with its images; nothing if it is not one.",
+                    "items": element_dit(&[("google", texte("The address of its Google Images search, to open: the tool takes nothing there, the person chooses."))]) })),
             ]),
             reserves: &["titre", "pourquoi", "images"],
             gestes: &[],
@@ -245,15 +245,15 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "decouper",
             categorie: "monter",
-            resume: "Redécoupe la vidéo d'une référence en images sur ce PC (ffmpeg), puis en garde dix au plus, réparties, dans le dépôt.",
+            resume: "Cuts the video of a reference into images again on this PC (ffmpeg), then keeps ten at most, spread out, in the repository.",
             cibles: Some(("nom", false)),
             entree: objet(&[
-                ("nom", texte("Le nom de la référence, celui de « list ».")),
-                ("seuil", decimal("À partir de quel changement d'image un nouveau plan commence : 0.3 d'habitude. Plus bas donne plus d'images, plus haut en donne moins.")),
+                ("nom", texte("The name of the reference, that of “list”.")),
+                ("seuil", decimal("From which change of image a new shot starts: 0.3 usually. Lower gives more images, higher gives fewer.")),
             ], &["nom"]),
             sortie: objet(&[
-                ("decoupees", nombre("Les images découpées, qui attendent sur ce PC.")),
-                ("images", textes("Celles gardées dans le dépôt.")),
+                ("decoupees", nombre("The images cut, which wait on this PC.")),
+                ("images", textes("Those kept in the repository.")),
             ], &["decoupees", "images"]),
             reserves: &[],
             gestes: &[],
@@ -262,13 +262,13 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "capturer",
             categorie: "monter",
-            resume: "Ajoute aux images découpées celle d'une seconde précise de la vidéo (ffmpeg). Elle attend sur ce PC : « show » la garde.",
+            resume: "Adds to the cut images that of a precise second of the video (ffmpeg). It waits on this PC: “show” keeps it.",
             cibles: Some(("nom", false)),
             entree: objet(&[
-                ("nom", texte("Le nom de la référence, celui de « list ».")),
-                ("seconde", decimal("Où prendre l'image dans la vidéo, en secondes : 134.5.")),
+                ("nom", texte("The name of the reference, that of “list”.")),
+                ("seconde", decimal("Where to take the image in the video, in seconds: 134.5.")),
             ], &["nom"]),
-            sortie: objet(&[("image", texte("Le nom de l'image, d'après sa seconde : 002m14s.jpg."))], &["image"]),
+            sortie: objet(&[("image", texte("The name of the image, after its second: 002m14s.jpg."))], &["image"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -276,12 +276,12 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "transcrire",
             categorie: "monter",
-            resume: "(Ré)écrit le texte d'une vidéo, transcript.md : depuis ses sous-titres, sinon en transcrivant son audio sur ce PC (Whisper, dans ffmpeg).",
+            resume: "(Re)writes the text of a video, transcript.md: from its subtitles, otherwise by transcribing its audio on this PC (Whisper, in ffmpeg).",
             cibles: Some(("nom", false)),
-            entree: objet(&[("nom", texte("Le nom de la référence, celui de « list »."))], &["nom"]),
+            entree: objet(&[("nom", texte("The name of the reference, that of “list”."))], &["nom"]),
             sortie: objet(&[
-                ("lignes", nombre("Les lignes de texte trouvées ; 0 si la vidéo ne parle pas.")),
-                ("transcript", texte("Où lire le texte, depuis le dépôt : « references/<nom>/transcript.md ».")),
+                ("lignes", nombre("The lines of text found; 0 if the video does not speak.")),
+                ("transcript", texte("Where to read the text, from the repository: “references/<name>/transcript.md”.")),
             ], &["lignes", "transcript"]),
             reserves: &[],
             gestes: &[],
@@ -290,22 +290,22 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "ajouter",
             categorie: "deposer",
-            resume: "Fait d'un lien YouTube ou Instagram une référence : la vidéo vient sur ce PC (yt-dlp) ; sa fiche, son texte et dix images au plus vont dans le dépôt.",
+            resume: "Turns a YouTube or Instagram link into a reference: the video comes to this PC (yt-dlp); its sheet, its text and ten images at most go into the repository.",
             cibles: Some(("lien", false)),
             entree: objet(&[
-                ("lien", texte("Un seul lien https vers une vidéo : youtube.com, youtu.be ou instagram.com.")),
-                ("nom", texte("Le nom de la référence. Sans lui, le titre de la vidéo le donne.")),
-                ("pourquoi", texte("Ce qu'il aime dans ce style, 2000 caractères au plus.")),
-                ("serie", texte("Ce qui range ensemble les vidéos d'une même chaîne, 80 caractères au plus.")),
-                ("textes", oui("La fiche et le texte seulement, sans la vidéo ni ses images. Redonner le lien sans « textes » fait venir la vidéo.")),
+                ("lien", texte("A single https link to a video: youtube.com, youtu.be or instagram.com.")),
+                ("nom", texte("The name of the reference. Without it, the title of the video gives it.")),
+                ("pourquoi", texte("What the person likes in this style, 2000 characters at most.")),
+                ("serie", texte("What files together the videos of one channel, 80 characters at most.")),
+                ("textes", oui("The sheet and the text only, without the video or its images. Giving the link again without “text_only” brings the video.")),
             ], &["lien"]),
             sortie: objet(&[
-                ("nom", texte("Le nom de la référence, pour les autres commandes.")),
-                ("titre", texte("Le titre de la vidéo.")),
-                ("video", oui("La vidéo est sur ce PC.")),
-                ("lignes", json!({ "type": ["integer", "null"], "description": "Les lignes du texte écrit ; 0 si le texte manque encore (transcript.md dit pourquoi) ; rien si un texte déjà là a été gardé." })),
-                ("decoupees", nombre("Les images découpées, qui attendent sur ce PC.")),
-                ("images", textes("Celles gardées dans le dépôt.")),
+                ("nom", texte("The name of the reference, for the other commands.")),
+                ("titre", texte("The title of the video.")),
+                ("video", oui("The video is on this PC.")),
+                ("lignes", json!({ "type": ["integer", "null"], "description": "The lines of the text written; 0 if the text is still missing (transcript.md says why); nothing if a text already there was kept." })),
+                ("decoupees", nombre("The images cut, which wait on this PC.")),
+                ("images", textes("Those kept in the repository.")),
             ], &["nom", "titre", "video", "lignes", "decoupees", "images"]),
             reserves: &[],
             gestes: &[],
@@ -314,20 +314,20 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "importer",
             categorie: "deposer",
-            resume: "Fait entrer des images de ce PC, ou choisies sur le web par leur adresse, dans la bibliothèque : une collection (un artiste, un thème), créée au besoin, ou les photos ajoutées à la fiche d'une vidéo. Une copie légère va dans le dépôt, l'original reste sur le PC.",
+            resume: "Brings images from this PC, or chosen on the web by their address, into the library: a collection (an artist, a theme), created if needed, or the photos added to the sheet of a video. A light copy goes into the repository, the original stays on the PC.",
             cibles: Some(("chemins", true)),
             entree: objet(&[
                 // ponytail: une adresse du web se donne avec les chemins, donc seulement à la main : la page ne transmet aucun chemin. Lui donner son propre argument quand un écran choisira des images sur le web.
-                ("chemins", textes("Des fichiers jpg, png ou webp de ce PC, ou des dossiers qui en contiennent : ils sont copiés. Ou l'adresse http(s) d'une image choisie sur le web : elle est téléchargée (30 Mo au plus) et l'adresse devient son lien d'origine. Sans chemin : les images du dossier « _a-trier », à côté des vidéos, qui le quittent.")),
-                ("nom", texte("Le nom de la collection (un artiste, un thème). Celui d'une vidéo déjà là : les images deviennent ses photos ajoutées.")),
-                ("source", texte("D'où viennent ces images : pinterest, midjourney, web, fichier (d'habitude) ou moi.")),
-                ("auteur", texte("L'auteur des images, noté quand la collection est créée.")),
-                ("element", texte("Dans une planche : l'élément où ces images se rangent.")),
+                ("chemins", textes("jpg, png or webp files of this PC, or folders that hold some: they are copied. Or the http(s) address of an image chosen on the web: it is downloaded (30 MB at most) and the address becomes its original link. Without a path: the images of the “_a-trier” folder, next to the videos, which leave it.")),
+                ("nom", texte("The name of the collection (an artist, a theme). That of a video already there: the images become its added photos.")),
+                ("source", texte("Where these images come from: pinterest, midjourney, web, fichier (usually) or moi.")),
+                ("auteur", texte("The author of the images, noted when the collection is created.")),
+                ("element", texte("In a board: the element where these images go.")),
             ], &["nom"]),
             sortie: objet(&[
-                ("nom", texte("Le nom de la référence qui a reçu les images.")),
-                ("images", textes("Les images entrées, par nom.")),
-                ("refusees", liste_de(objet(&[("fichier", texte("")), ("raison", texte(""))], &["fichier", "raison"]), "Ce qui n'est pas entré, et pourquoi.")),
+                ("nom", texte("The name of the reference that received the images.")),
+                ("images", textes("The images that entered, by name.")),
+                ("refusees", liste_de(objet(&[("fichier", texte("")), ("raison", texte(""))], &["fichier", "raison"]), "What did not enter, and why.")),
             ], &["nom", "images", "refusees"]),
             reserves: &[],
             gestes: &[],
@@ -336,24 +336,24 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "lot",
             categorie: "deposer",
-            resume: "Les vidéos d'une chaîne ou d'une liste de lecture YouTube, par passages : vingt au plus à la fois (yt-dlp). Ce qui est déjà là n'est pas refait : relancer la même commande reprend où le lot s'est arrêté.",
+            resume: "The videos of a YouTube channel or playlist, in passes: twenty at most at a time (yt-dlp). What is already there is not redone: running the same command again resumes where the batch stopped.",
             cibles: Some(("lien", false)),
             entree: objet(&[
-                ("lien", texte("Le lien https d'une chaîne YouTube ou d'une liste de lecture. D'une chaîne, c'est l'onglet « Vidéos » qui est lu : sans les Shorts ni les directs.")),
-                ("mots", textes("Ne garde que les vidéos dont le titre porte un de ces mots. Les majuscules et les accents ne comptent pas.")),
-                ("max", nombre("Combien de vidéos prendre dans ce passage : 20 d'habitude. 0 compte sans rien prendre.")),
-                ("textes", oui("Les fiches et les textes seulement, sans les vidéos ni leurs images. Le même lot sans « textes » fait venir les vidéos.")),
-                ("serie", texte("Ce qui range ensemble les vidéos de ce lot, 80 caractères au plus.")),
-                ("pause", nombre("Les secondes laissées à la plateforme entre deux vidéos : 10 d'habitude.")),
+                ("lien", texte("The https link of a YouTube channel or playlist. For a channel, the “Videos” tab is read: without Shorts or live streams.")),
+                ("mots", textes("Keeps only the videos whose title carries one of these words. Capitals and accents do not count.")),
+                ("max", nombre("How many videos to take in this pass: 20 usually. 0 counts without taking anything.")),
+                ("textes", oui("The sheets and the texts only, without the videos or their images. The same batch without “text_only” brings the videos.")),
+                ("serie", texte("What files together the videos of this batch, 80 characters at most.")),
+                ("pause", nombre("The seconds left to the platform between two videos: 10 usually.")),
             ], &["lien"]),
             sortie: objet(&[
-                ("trouvees", nombre("Les vidéos de la chaîne, une fois les mots appliqués.")),
-                ("deja", nombre("Celles qui étaient déjà là.")),
-                ("ajoutees", textes("Les noms des références ajoutées ou complétées dans ce passage.")),
+                ("trouvees", nombre("The videos of the channel, once the words are applied.")),
+                ("deja", nombre("Those that were already there.")),
+                ("ajoutees", textes("The names of the references added or completed in this pass.")),
                 ("erreurs", liste_de(objet(&[("lien", texte("")), ("titre", texte("")), ("raison", texte(""))], &["lien", "titre", "raison"]),
-                    "Les vidéos en panne (retirée, réservée aux membres…) : le lot a continué sans elles.")),
-                ("restent", nombre("Celles qui restent à prendre : relancer la même commande.")),
-                ("arret", texte_ou_rien("Pourquoi le lot s'est arrêté avant la fin de son passage (la plateforme bloque) ; rien s'il est allé au bout.")),
+                    "The videos that failed (removed, members only…): the batch went on without them.")),
+                ("restent", nombre("Those left to take: run the same command again.")),
+                ("arret", texte_ou_rien("Why the batch stopped before the end of its pass (the platform blocks); nothing if it went to the end.")),
             ], &["trouvees", "deja", "ajoutees", "erreurs", "restent", "arret"]),
             reserves: &[],
             gestes: &[],
@@ -362,20 +362,20 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "decrire",
             categorie: "proposer",
-            resume: "Écrit ou retouche le texte d'une image : son sujet, sa composition, son style, son art digital, ses catégories, ses usages. Sans rien donner, rend le texte tel qu'il est. Un texte relu ne se change pas sans redire « relu ».",
+            resume: "Writes or retouches the text of an image: its subject, its composition, its style, its digital art, its categories, its uses. With nothing given, returns the text as it is. A reviewed text is not changed without saying “reviewed” again.",
             cibles: Some(("image", false)),
             entree: objet(&[
-                ("image", texte("« reference/image.jpg », comme dans « search ».")),
-                ("sujet", texte("Ce que l'image montre. 4000 caractères au plus, comme chaque partie.")),
-                ("composition", texte("Comment elle est construite : le cadrage, les lignes, les plans.")),
-                ("style", texte("Sa lumière, ses couleurs, sa matière.")),
-                ("art", texte("Ce qui relève de l'art digital : la technique, le rendu.")),
-                ("lien", texte("L'adresse http ou https de la page d'où vient l'image.")),
+                ("image", texte("“reference/image.jpg”, as in “search”.")),
+                ("sujet", texte("What the image shows. 4000 characters at most, like each part.")),
+                ("composition", texte("How it is built: the framing, the lines, the planes.")),
+                ("style", texte("Its light, its colours, its texture.")),
+                ("art", texte("What belongs to digital art: the technique, the rendering.")),
+                ("lien", texte("The http or https address of the page the image comes from.")),
                 ("categories", textes(FAMILLE)),
                 ("pour", textes(USAGE)),
-                ("relu", oui("Il a relu ce texte. Un texte écrit par une IA reste « pas relu » tant qu'il ne l'a pas dit lui-même.")),
+                ("relu", oui("The person has reviewed this text. A text written by an AI stays “not reviewed” until the person says so themselves.")),
             ], &["image"]),
-            sortie: objet(&texte_d_image(vec![("image", texte("L'image décrite."))]), &["image", "sujet", "composition", "style", "art", "categories", "pour", "lien", "relu"]),
+            sortie: objet(&texte_d_image(vec![("image", texte("The image described."))]), &["image", "sujet", "composition", "style", "art", "categories", "pour", "lien", "relu"]),
             reserves: &[],
             gestes: &["relu"],
             chemins: &[],
@@ -383,15 +383,15 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "grouper",
             categorie: "proposer",
-            resume: "Crée ou complète un groupe : des images et un texte qui vont ensemble (sans image, c'est un thème). Le refaire ajoute des images et retouche ce qui est donné.",
+            resume: "Creates or completes a group: images and a text that go together (without an image, it is a theme). Doing it again adds images and retouches what is given.",
             cibles: Some(("titre", false)),
             entree: objet(&[
-                ("titre", texte("Le titre du groupe, ou son nom. Écrit autrement (accents, majuscules), il désigne le même groupe, qui garde son titre.")),
-                ("images", textes("Des images à ajouter au groupe : « reference/image.jpg ».")),
-                ("categorie", texte("Ce que ce groupe étudie : style, composition ou art-digital. Vide : rien.")),
+                ("titre", texte("The title of the group, or its name. Written differently (accents, capitals), it designates the same group, which keeps its title.")),
+                ("images", textes("Images to add to the group: “reference/image.jpg”.")),
+                ("categorie", texte("What this group studies: style, composition or art-digital. Empty: nothing.")),
                 ("pour", textes(USAGE)),
-                ("texte", texte("Ce que ces images ont en commun, 4000 caractères au plus.")),
-                ("remplacer", oui("Les images données deviennent la liste exacte du groupe : les autres en sortent.")),
+                ("texte", texte("What these images have in common, 4000 characters at most.")),
+                ("remplacer", oui("The images given become the exact list of the group: the others leave it.")),
             ], &["titre"]),
             sortie: groupe_dit(),
             reserves: &["texte", "remplacer"],
@@ -401,7 +401,7 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "groupes",
             categorie: "lire",
-            resume: "Les groupes et les thèmes, par nom : leur titre, leur texte, leurs images.",
+            resume: "The groups and the themes, by name: their title, their text, their images.",
             cibles: None,
             entree: objet(&[], &[]),
             sortie: objet(&[("groupes", liste_de(groupe_dit(), ""))], &["groupes"]),
@@ -412,21 +412,21 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "chercher",
             categorie: "lire",
-            resume: "Cherche dans la bibliothèque : les images, avec leur texte et leurs groupes, et les groupes. Tous les mots doivent s'y trouver ; les majuscules et les accents ne comptent pas.",
+            resume: "Searches the library: the images, with their text and their groups, and the groups. Every word must be found; capitals and accents do not count.",
             cibles: Some(("mots", true)),
             entree: objet(&[
-                ("mots", textes("Cherchés dans le texte de l'image, le titre et l'auteur de sa référence, le titre de ses groupes. Sans mot : tout.")),
-                ("categorie", texte("Seulement ce qui étudie : style, composition ou art-digital. Une image hérite de la catégorie de ses groupes.")),
-                ("pour", texte("Seulement ce qui sert à : storyboard, parallaxe ou texte-video.")),
-                ("source", texte("Seulement les images de cette provenance : video, pinterest, midjourney, web, fichier ou moi.")),
+                ("mots", textes("Searched in the text of the image, the title and the author of its reference, the title of its groups. Without a word: everything.")),
+                ("categorie", texte("Only what studies: style, composition or art-digital. An image inherits the category of its groups.")),
+                ("pour", texte("Only what serves: storyboard, parallaxe or texte-video.")),
+                ("source", texte("Only the images of this source: video, pinterest, midjourney, web, fichier or moi.")),
             ], &[]),
             sortie: objet(&[
                 ("images", liste_de(objet(&texte_d_image(vec![
-                    ("id", texte("« reference/image.jpg ».")), ("titre", texte("Le titre de sa référence.")), ("auteur", texte("L'auteur de sa référence.")),
-                    ("source", texte("Sa provenance : video pour une image de la vidéo elle-même.")),
-                    ("groupes", textes("Les noms de ses groupes.")),
-                ]), &["id", "titre", "auteur", "source", "sujet", "composition", "style", "art", "categories", "pour", "lien", "relu", "groupes"]), "Par identifiant.")),
-                ("groupes", liste_de(groupe_dit(), "Par nom.")),
+                    ("id", texte("“reference/image.jpg”.")), ("titre", texte("The title of its reference.")), ("auteur", texte("The author of its reference.")),
+                    ("source", texte("Its source: video for an image of the video itself.")),
+                    ("groupes", textes("The names of its groups.")),
+                ]), &["id", "titre", "auteur", "source", "sujet", "composition", "style", "art", "categories", "pour", "lien", "relu", "groupes"]), "By identifier.")),
+                ("groupes", liste_de(groupe_dit(), "By name.")),
             ], &["images", "groupes"]),
             reserves: &[],
             gestes: &[],
@@ -435,13 +435,13 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "retirer",
             categorie: "monter",
-            resume: "Retire une image de sa référence (son texte et sa place dans les groupes suivent ; l'original reste sur ce PC), ou retire un groupe (ses images restent).",
+            resume: "Removes an image from its reference (its text and its place in the groups follow; the original stays on this PC), or removes a group (its images stay).",
             cibles: Some(("image", false)),
             entree: objet(&[
-                ("image", texte("L'image à retirer : « reference/image.jpg ».")),
-                ("groupe", texte("Le groupe à retirer, par son nom ou son titre.")),
+                ("image", texte("The image to remove: “reference/image.jpg”.")),
+                ("groupe", texte("The group to remove, by its name or its title.")),
             ], &[]),
-            sortie: objet(&[("image", texte_ou_rien("L'image retirée.")), ("groupe", texte_ou_rien("Le nom du groupe retiré."))], &["image", "groupe"]),
+            sortie: objet(&[("image", texte_ou_rien("The image removed.")), ("groupe", texte_ou_rien("The name of the group removed."))], &["image", "groupe"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -449,13 +449,13 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "lier",
             categorie: "monter",
-            resume: "Lie un tableau Pinterest à une référence : c'est de lui que viendront ses épingles. Un tableau déjà lié est remplacé ; les épingles déjà prises restent notées.",
+            resume: "Links a Pinterest board to a reference: its pins will come from it. A board already linked is replaced; the pins already taken stay noted.",
             cibles: Some(("nom", false)),
             entree: objet(&[
-                ("nom", texte("Le nom de la référence, celui de « list ».")),
-                ("tableau", texte("L'adresse du tableau : https://www.pinterest.com/<compte>/<tableau>/. Le tableau doit être public.")),
+                ("nom", texte("The name of the reference, that of “list”.")),
+                ("tableau", texte("The address of the board: https://www.pinterest.com/<account>/<board>/. The board must be public.")),
             ], &["nom", "tableau"]),
-            sortie: objet(&[("nom", texte("")), ("tableau", texte("L'adresse du tableau, rangée sans ce qui suit son nom."))], &["nom", "tableau"]),
+            sortie: objet(&[("nom", texte("")), ("tableau", texte("The address of the board, stored without what follows its name."))], &["nom", "tableau"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -463,17 +463,17 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "synchroniser",
             categorie: "deposer",
-            resume: "Prend les nouvelles images des tableaux Pinterest liés : gallery-dl lit chaque tableau, puis seules les images des épingles pas encore prises sont téléchargées. Une épingle prise ne revient pas, même si son image est retirée.",
+            resume: "Takes the new images of the linked Pinterest boards: gallery-dl reads each board, then only the images of the pins not taken yet are downloaded. A pin taken does not come back, even if its image is removed.",
             cibles: Some(("noms", true)),
-            entree: objet(&[("noms", textes("Les références dont le tableau est à lire. Sans nom : toutes celles qui ont un tableau lié."))], &[]),
+            entree: objet(&[("noms", textes("The references whose board is to be read. Without a name: all those that have a linked board."))], &[]),
             sortie: objet(&[("tableaux", liste_de(objet(&[
-                ("nom", texte("La référence.")),
-                ("tableau", texte("L'adresse de son tableau.")),
-                ("nouvelles", textes("Les images entrées, par nom.")),
-                ("deja", nombre("Les épingles du tableau déjà prises avant.")),
-                ("refusees", liste_de(objet(&[("id", texte("Le numéro de l'épingle.")), ("raison", texte(""))], &["id", "raison"]), "Les épingles qui ne sont pas entrées, et pourquoi. Elles seront retentées.")),
-                ("ignorees", nombre("Ce que le tableau montre d'autre que des images : vidéos, sons, textes.")),
-            ], &["nom", "tableau", "nouvelles", "deja", "refusees", "ignorees"]), "Un bilan par référence."))], &["tableaux"]),
+                ("nom", texte("The reference.")),
+                ("tableau", texte("The address of its board.")),
+                ("nouvelles", textes("The images that entered, by name.")),
+                ("deja", nombre("The pins of the board already taken before.")),
+                ("refusees", liste_de(objet(&[("id", texte("The number of the pin.")), ("raison", texte(""))], &["id", "raison"]), "The pins that did not enter, and why. They will be tried again.")),
+                ("ignorees", nombre("What the board shows other than images: videos, sounds, texts.")),
+            ], &["nom", "tableau", "nouvelles", "deja", "refusees", "ignorees"]), "One summary per reference."))], &["tableaux"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -481,22 +481,22 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "planche",
             categorie: "proposer",
-            resume: "Crée ou complète une planche de référence : les éléments d'une vidéo (un lieu, un bâtiment, un objet), chacun avec ses photos. Range aussi des images de la planche dans un élément.",
+            resume: "Creates or completes a reference board: the elements of a video (a place, a building, an object), each with its photos. Also puts images of the board into an element.",
             cibles: Some(("titre", false)),
             entree: objet(&[
-                ("titre", texte("Le titre de la planche, ou son nom. Une collection d'images déjà là devient une planche.")),
-                ("elements", textes("Des éléments : « Le phare », ou « Le phare=phare des Sablons » pour donner ses mots cherchés (sans virgule). Nouveau, il s'ajoute ; déjà là, il change de mots.")),
-                ("retirer", texte("Un élément à retirer. Ses images restent dans la planche.")),
-                ("element", texte("L'élément où ranger les images données.")),
-                ("images", textes("Des images de la planche (« coque.jpg ») à ranger dans cet élément : elles quittent celui où elles étaient.")),
-                ("styles", textes("Les références dont la planche reproduit le style, par leur nom ou leur code : elles deviennent la liste exacte. Vide : aucune.")),
-                ("origine", texte("Le code du projet chez l'outil de la suite d'où il vient (SC-P03) : la planche se trouve ensuite par ce code. Vide : il est retiré.")),
+                ("titre", texte("The title of the board, or its name. An image collection already there becomes a board.")),
+                ("elements", textes("Elements: “The lighthouse”, or “The lighthouse=Sablons lighthouse” to give its search words (no comma). New, it is added; already there, its words change.")),
+                ("retirer", texte("An element to remove. Its images stay in the board.")),
+                ("element", texte("The element to put the given images into.")),
+                ("images", textes("Images of the board (“coque.jpg”) to put into this element: they leave the one they were in.")),
+                ("styles", textes("The references whose style the board reproduces, by their name or their code: they become the exact list. Empty: none.")),
+                ("origine", texte("The project code in the tool of the suite it comes from (SC-P03): the board is then found by this code. Empty: it is removed.")),
             ], &["titre"]),
             sortie: objet(&[
-                ("nom", texte("Le nom de la planche, pour les autres commandes.")), ("titre", texte("")),
-                ("elements", liste_de(element_dit(&[]), "Dans l'ordre où ils ont été ajoutés.")),
-                ("styles", textes("Les références dont elle reproduit le style, par leur nom. « show » les donne avec leurs mots et leurs images.")),
-                ("origine", texte("Le code du projet chez l'outil d'où il vient ; vide sinon.")),
+                ("nom", texte("The name of the board, for the other commands.")), ("titre", texte("")),
+                ("elements", liste_de(element_dit(&[]), "In the order they were added.")),
+                ("styles", textes("The references whose style it reproduces, by their name. “show” gives them with their words and their images.")),
+                ("origine", texte("The project code in the tool it comes from; empty otherwise.")),
             ], &["nom", "titre", "elements", "styles", "origine"]),
             // Les styles d'un projet et son code d'origine sont le choix de la personne.
             reserves: &["retirer", "styles", "origine"],
@@ -506,22 +506,23 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "commons",
             categorie: "proposer",
-            resume: "Cherche sur Wikimedia Commons des photos libres pour un élément d'une planche : vingt au plus, avec leur auteur et leur licence. Rien n'est téléchargé : « take » range celles qu'il coche.",
+            resume: "Searches Wikimedia Commons for free photos for an element of a board: twenty at most, with their author and their licence. Nothing is downloaded: “take” stores those the person ticks.",
             cibles: Some(("planche", false)),
             entree: objet(&[
-                ("planche", texte("Le nom de la planche.")),
-                ("element", texte("L'élément pour lequel chercher.")),
-                ("mots", texte("D'autres mots, le temps de cette recherche. Sans eux : les mots cherchés de l'élément.")),
+                ("planche", texte("The name of the board.")),
+                ("element", texte("The element to search for.")),
+                ("mots", texte("Other words, for this search only. Without them: the search words of the element.")),
             ], &["planche", "element"]),
             sortie: objet(&[
-                ("nom", texte("La planche.")), ("element", texte("L'élément, sous son vrai nom.")), ("mots", texte("Les mots cherchés.")),
+                ("nom", texte("The board.")), ("element", texte("The element, under its real name.")), ("mots", texte("The words searched.")),
                 ("photos", liste_de(objet(&[
-                    ("id", texte("Son numéro sur Commons : c'est lui qu'on donne à « take ».")), ("titre", texte("")),
-                    ("auteur", texte("« auteur inconnu » si Commons ne le dit pas.")), ("licence", texte("« licence à vérifier » si Commons ne la dit pas.")),
-                    ("largeur", nombre("De l'original, en points.")), ("hauteur", nombre("")),
-                    ("vignette", texte("L'adresse d'une petite image, pour la montrer.")), ("page", texte("Sa page sur Commons.")),
-                    ("deja", oui("Elle est déjà dans la planche.")),
-                ], &["id", "titre", "auteur", "licence", "largeur", "hauteur", "vignette", "page", "deja"]), "Dans l'ordre de Commons. Ce qui n'est pas une image (PDF, film, son) est écarté.")),
+                    ("id", texte("Its number on Commons: it is the one given to “take”.")), ("titre", texte("")),
+                    // fr: les deux valeurs gardées telles quelles dans les fichiers, citées
+                    ("auteur", texte("“auteur inconnu” if Commons does not say it.")), ("licence", texte("“licence à vérifier” if Commons does not say it.")),
+                    ("largeur", nombre("Of the original, in pixels.")), ("hauteur", nombre("")),
+                    ("vignette", texte("The address of a small image, to show it.")), ("page", texte("Its page on Commons.")),
+                    ("deja", oui("It is already in the board.")),
+                ], &["id", "titre", "auteur", "licence", "largeur", "hauteur", "vignette", "page", "deja"]), "In the order of Commons. What is not an image (PDF, film, sound) is set aside.")),
             ], &["nom", "element", "mots", "photos"]),
             // Le MCP n'appelle jamais Internet : chercher sur Commons reste un geste de la personne.
             reserves: &[],
@@ -531,18 +532,18 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "prendre",
             categorie: "deposer",
-            resume: "Range dans un élément d'une planche les photos de Wikimedia Commons qu'il a cochées, vingt au plus : l'image réduite à 1920 de large est téléchargée, avec son auteur, sa licence et sa page d'origine.",
+            resume: "Stores in an element of a board the Wikimedia Commons photos the person ticked, twenty at most: the image reduced to 1920 wide is downloaded, with its author, its licence and its original page.",
             cibles: Some(("planche", false)),
             entree: objet(&[
-                ("planche", texte("Le nom de la planche.")),
-                ("element", texte("L'élément qui reçoit les photos.")),
-                ("photos", textes("Les numéros des photos, ceux de « commons ».")),
+                ("planche", texte("The name of the board.")),
+                ("element", texte("The element that receives the photos.")),
+                ("photos", textes("The numbers of the photos, those of “commons”.")),
             ], &["planche", "element", "photos"]),
             sortie: objet(&[
-                ("nom", texte("La planche.")), ("element", texte("L'élément, sous son vrai nom.")),
-                ("images", textes("Les images entrées, dans l'ordre demandé.")),
-                ("deja", nombre("Les photos cochées qui étaient déjà dans la planche : elles ne sont pas reprises.")),
-                ("refusees", liste_de(objet(&[("photo", texte("Son titre, sinon ce qui a été donné.")), ("raison", texte(""))], &["photo", "raison"]), "Ce qui n'est pas entré, et pourquoi.")),
+                ("nom", texte("The board.")), ("element", texte("The element, under its real name.")),
+                ("images", textes("The images that entered, in the order asked.")),
+                ("deja", nombre("The ticked photos that were already in the board: they are not taken again.")),
+                ("refusees", liste_de(objet(&[("photo", texte("Its title, otherwise what was given.")), ("raison", texte(""))], &["photo", "raison"]), "What did not enter, and why.")),
             ], &["nom", "element", "images", "deja", "refusees"]),
             reserves: &[],
             gestes: &[],
@@ -551,10 +552,10 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "credits",
             categorie: "lire",
-            resume: "Les crédits d'une planche, à mettre sous la vidéo : une ligne par photo de Wikimedia Commons (titre, auteur, licence, page). Une image prise ailleurs n'en a pas : c'est un modèle.",
+            resume: "The credits of a board, to put under the video: one line per Wikimedia Commons photo (title, author, licence, page). An image taken elsewhere has none: it is a model.",
             cibles: Some(("planche", false)),
-            entree: objet(&[("planche", texte("Le nom de la planche."))], &["planche"]),
-            sortie: objet(&[("photos", nombre("Les photos créditées.")), ("texte", texte("Le texte à copier ; vide s'il n'y a rien à créditer."))], &["photos", "texte"]),
+            entree: objet(&[("planche", texte("The name of the board."))], &["planche"]),
+            sortie: objet(&[("photos", nombre("The photos credited.")), ("texte", texte("The text to copy; empty if there is nothing to credit."))], &["photos", "texte"]),
             reserves: &[],
             gestes: &[],
             chemins: &[],
@@ -562,17 +563,17 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "extraire",
             categorie: "monter",
-            resume: "Découpe un passage d'une vidéo (ffmpeg), dans un cadre, et le garde sur ce PC comme modèle animé : son clip, un dessin par pose, la cadence et le sens de la boucle mesurés.",
+            resume: "Cuts a passage of a video (ffmpeg), within a crop, and keeps it on this PC as an animated model: its clip, one drawing per pose, the rate and the direction of the loop measured.",
             cibles: Some(("nom", false)),
             entree: objet(&[
-                ("nom", texte("Le nom de la référence, celui de « list ». Sa vidéo doit être sur ce PC.")),
-                ("element", texte("Ce que l'extrait montre, 80 caractères au plus : « L'ouvrier à la pioche ». Il donne son nom à l'extrait.")),
-                ("debut", decimal("Le début du passage dans la vidéo, en secondes : 134.")),
-                ("fin", decimal("Sa fin, en secondes : 136.5. Vingt secondes au plus après le début.")),
-                ("cadre", entiers("Ce qui est gardé de l'image, en points : x, y, largeur, hauteur ; 16 de côté au moins. Sans cadre : toute l'image.")),
-                ("genre", texte("boucle (d'habitude), rotation, deplacement ou effet. Une rotation ou un déplacement ne garde qu'un dessin, le premier.")),
-                ("seuil", decimal("L'écart, de 0 à 255, au-delà duquel deux images sont deux poses : 14 d'habitude. Plus bas, plus de poses.")),
-                ("remplacer", oui("Refait l'extrait qui porte déjà ce nom. L'ancien reste si le nouveau rate.")),
+                ("nom", texte("The name of the reference, that of “list”. Its video must be on this PC.")),
+                ("element", texte("What the clip shows, 80 characters at most: “The worker with the pickaxe”. It gives the clip its name.")),
+                ("debut", decimal("The start of the passage in the video, in seconds: 134.")),
+                ("fin", decimal("Its end, in seconds: 136.5. Twenty seconds at most after the start.")),
+                ("cadre", entiers("What is kept of the image, in pixels: x, y, width, height; at least 16 on each side. Without a crop: the whole image.")),
+                ("genre", texte("boucle (usually), rotation, deplacement or effet. A rotation or a deplacement keeps a single drawing, the first.")),
+                ("seuil", decimal("The gap, from 0 to 255, beyond which two images are two poses: 14 usually. Lower, more poses.")),
+                ("remplacer", oui("Redoes the clip that already has this name. The old one stays if the new one fails.")),
             ], &["nom", "element", "debut", "fin"]),
             sortie: extrait_dit(),
             reserves: &[],
@@ -582,17 +583,17 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "regler",
             categorie: "monter",
-            resume: "Règle un extrait animé : ses poses gardées, sa cadence, le sens de sa boucle, son genre, sa note, son nom affiché. L'ordre des poses suit.",
+            resume: "Tunes an animated clip: its kept poses, its rate, the direction of its loop, its kind, its note, its displayed name. The order of the poses follows.",
             cibles: Some(("nom", false)),
             entree: objet(&[
-                ("nom", texte("Le nom de la référence.")),
-                ("extrait", texte("Le nom de l'extrait, celui de « clips ».")),
-                ("poses", textes("Les poses gardées deviennent exactement celles-ci, par leur numéro : 1, 03 ou 01.png. Les dessins des autres restent dans le dossier.")),
-                ("cadence", nombre("Le nombre de dessins par seconde, de 1 à 30.")),
-                ("sens", texte("allerRetour (1, 2, 3, 2) ou rond (1, 2, 3).")),
-                ("genre", texte("boucle, rotation, deplacement ou effet.")),
-                ("note", texte("Une note libre, 4000 caractères au plus. Vide : elle est effacée.")),
-                ("element", texte("Le nom affiché, 80 caractères au plus. Le dossier garde son premier nom.")),
+                ("nom", texte("The name of the reference.")),
+                ("extrait", texte("The name of the clip, that of “clips”.")),
+                ("poses", textes("The kept poses become exactly these, by their number: 1, 03 or 01.png. The drawings of the others stay in the folder.")),
+                ("cadence", nombre("The number of drawings per second, from 1 to 30.")),
+                ("sens", texte("allerRetour (1, 2, 3, 2) or rond (1, 2, 3).")),
+                ("genre", texte("boucle, rotation, deplacement or effet.")),
+                ("note", texte("A free note, 4000 characters at most. Empty: it is erased.")),
+                ("element", texte("The displayed name, 80 characters at most. The folder keeps its first name.")),
             ], &["nom", "extrait"]),
             sortie: extrait_dit(),
             // Les poses gardées, la cadence, le sens : ses choix sur le modèle. Le MCP les lit, il ne les change pas.
@@ -603,14 +604,14 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "extraits",
             categorie: "lire",
-            resume: "Les extraits animés d'une vidéo, dans l'ordre du film : leurs poses, leur cadence, leur dossier sur ce PC, et les demandes prêtes à coller dans Studio Image et Studio Motion.",
+            resume: "The animated clips of a video, in the order of the film: their poses, their rate, their folder on this PC, and the requests ready to paste into Studio Image and Studio Motion.",
             cibles: Some(("nom", false)),
             entree: objet(&[
-                ("nom", texte("Le nom de la référence, celui de « list ».")),
-                ("extrait", texte("Seulement cet extrait.")),
-                ("retirer", texte("Un extrait à retirer : son dossier part, la vidéo reste.")),
+                ("nom", texte("The name of the reference, that of “list”.")),
+                ("extrait", texte("Only this clip.")),
+                ("retirer", texte("A clip to remove: its folder goes, the video stays.")),
             ], &["nom"]),
-            sortie: objet(&[("extraits", liste_de(extrait_dit(), "Dans l'ordre du film ; après un retrait, ceux qui restent."))], &["extraits"]),
+            sortie: objet(&[("extraits", liste_de(extrait_dit(), "In the order of the film; after a removal, those that remain."))], &["extraits"]),
             reserves: &["retirer"],
             gestes: &[],
             chemins: &[],
@@ -618,18 +619,18 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "etat",
             categorie: "lire",
-            resume: "Ce qui est installé sur ce PC et ce qui manque, avec le geste pour l'installer : yt-dlp, Deno, ffmpeg, Whisper et son modèle, gallery-dl.",
+            resume: "What is installed on this PC and what is missing, with the gesture to install it: yt-dlp, Deno, ffmpeg, Whisper and its model, gallery-dl.",
             cibles: None,
             entree: objet(&[], &[]),
             sortie: objet(&[
-                ("pret", oui("Il y a de quoi ajouter une vidéo : ce qui manque, s'il manque quelque chose, est facultatif.")),
+                ("pret", oui("There is enough to add a video: what is missing, if anything, is optional.")),
                 ("lignes", liste_de(objet(&[
-                    ("quoi", texte("Le programme, et à quoi il sert.")),
-                    ("ok", oui("Il est là.")),
-                    ("detail", texte("Ce qu'il dit de lui, sur une ligne (sa version) ; « manque » s'il n'est pas là.")),
-                    ("geste", texte("La commande qui l'installe, ou ce qu'il faut poser et où.")),
-                    ("facultatif", oui("Il ne sert qu'aux vidéos sans sous-titres ou aux tableaux Pinterest.")),
-                ], &["quoi", "ok", "detail", "geste", "facultatif"]), "Une ligne par programme, toujours dans le même ordre.")),
+                    ("quoi", texte("The program, and what it is for.")),
+                    ("ok", oui("It is there.")),
+                    ("detail", texte("What it says about itself, on one line (its version); “missing” if it is not there.")),
+                    ("geste", texte("The command that installs it, or what to put and where.")),
+                    ("facultatif", oui("It only serves videos without subtitles or Pinterest boards.")),
+                ], &["quoi", "ok", "detail", "geste", "facultatif"]), "One line per program, always in the same order.")),
             ], &["pret", "lignes"]),
             // Regarder ce qui est installé lance ces programmes sur son PC : par le MCP, non.
             reserves: &[],
@@ -639,53 +640,53 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "appels",
             categorie: "lire",
-            resume: "Le tableau de bord du « Code mode », lu dans le journal de ce PC : qui est venu (quelle IA, pour quel outil, par quel rôle), sur quelles références, ce qui a été pris, déposé, proposé ou refusé, et le fil des derniers appels.",
+            resume: "The “Code mode” dashboard, read from the journal of this PC: who came (which AI, for which tool, with which role), on which references, what was taken, added, proposed or refused, and the thread of the last calls.",
             cibles: None,
-            entree: objet(&[("depuis", nombre("Seulement les appels depuis cet instant, en secondes depuis 1970 (le « t » d'un appel). Sans rien : tout le journal."))], &[]),
+            entree: objet(&[("depuis", nombre("Only the calls since that moment, in seconds since 1970 (the “t” of a call). With nothing: the whole journal."))], &[]),
             sortie: objet(&[
-                ("outil", texte("Le code de cet outil dans la suite : RS.")),
+                ("outil", texte("The code of this tool in the suite: RS.")),
                 ("chiffres", objet(&[
-                    ("appels", nombre("Les appels notés, refus et pannes compris.")),
-                    ("total", nombre("Les appels de tout le journal, quel que soit « depuis ».")),
-                    ("ia", nombre("Les IA différentes qui ont dit leur nom.")),
-                    ("outils", nombre("Les outils différents pour lesquels on est venu.")),
-                    ("pris", nombre("Les éléments lus ou trouvés. L'aide et ce tableau de bord ne comptent pas.")),
-                    ("deposes", nombre("Les vidéos et les images déposées.")),
-                    ("propositions", nombre("Les textes, les groupes et les planches proposés.")),
-                    ("refus", nombre("Les appels fermés au rôle de l'appelant.")),
+                    ("appels", nombre("The calls noted, refusals and failures included.")),
+                    ("total", nombre("The calls of the whole journal, whatever “since” says.")),
+                    ("ia", nombre("The different AIs that said their name.")),
+                    ("outils", nombre("The different tools people came for.")),
+                    ("pris", nombre("The items read or found. Help and this dashboard do not count.")),
+                    ("deposes", nombre("The videos and the images added.")),
+                    ("propositions", nombre("The texts, the groups and the boards proposed.")),
+                    ("refus", nombre("The calls closed to the caller's role.")),
                 ], &["appels", "total", "ia", "outils", "pris", "deposes", "propositions", "refus"])),
                 ("venus", liste_de(objet(&[
-                    ("pour", texte("Le code de l'outil servi (SM, SV…), ou « inconnu ».")),
-                    ("ia", texte("L'IA qui est venue, ou « inconnu ».")),
-                    ("role", texte("Le rôle de son dernier passage.")),
-                    ("raison", texte("La raison donnée à son dernier passage.")),
-                    ("appels", nombre("Ses appels.")),
-                    ("dernier", texte("L'instant de son dernier appel, en temps universel.")),
-                    ("t", nombre("Le même instant, en secondes depuis 1970.")),
-                    ("pris", nombre("Les éléments qu'il a lus ou trouvés.")),
-                    ("deposes", nombre("Les fichiers qu'il a déposés.")),
-                    ("propositions", nombre("Ses propositions.")),
-                    ("refus", nombre("Ses appels refusés.")),
-                ], &["pour", "ia", "role", "raison", "appels", "dernier", "t", "pris", "deposes", "propositions", "refus"]), "Une carte par outil servi et par IA, la dernière venue d'abord.")),
+                    ("pour", texte("The code of the tool served (SM, SV…), or “inconnu”.")),
+                    ("ia", texte("The AI that came, or “inconnu”.")),
+                    ("role", texte("The role of its last visit.")),
+                    ("raison", texte("The reason given at its last visit.")),
+                    ("appels", nombre("Its calls.")),
+                    ("dernier", texte("The moment of its last call, in universal time.")),
+                    ("t", nombre("The same moment, in seconds since 1970.")),
+                    ("pris", nombre("The items it read or found.")),
+                    ("deposes", nombre("The files it added.")),
+                    ("propositions", nombre("Its proposals.")),
+                    ("refus", nombre("Its refused calls.")),
+                ], &["pour", "ia", "role", "raison", "appels", "dernier", "t", "pris", "deposes", "propositions", "refus"]), "One card per tool served and per AI, the last to come first.")),
                 ("projets", liste_de(objet(&[
-                    ("code", texte("Le code de la référence : RS-P02.")),
-                    ("titre", texte("Son titre aujourd'hui ; vide si elle n'est plus là.")),
-                    ("appels", nombre("Les appels qui l'ont visée.")),
-                    ("par", liste_de(objet(&[("pour", texte("Le code de l'outil servi, ou « inconnu ».")), ("appels", nombre("Ses appels sur cette référence."))], &["pour", "appels"]), "Pour quels outils, le plus venu d'abord.")),
-                ], &["code", "titre", "appels", "par"]), "Les références visées, la plus appelée d'abord.")),
-                ("sans_projet", nombre("Les appels qui ne visent pas une référence : une liste, l'aide, plusieurs références à la fois.")),
+                    ("code", texte("The code of the reference: RS-P02.")),
+                    ("titre", texte("Its title today; empty if it is no longer there.")),
+                    ("appels", nombre("The calls that targeted it.")),
+                    ("par", liste_de(objet(&[("pour", texte("The code of the tool served, or “inconnu”.")), ("appels", nombre("Its calls on this reference."))], &["pour", "appels"]), "For which tools, the most frequent first.")),
+                ], &["code", "titre", "appels", "par"]), "The references targeted, the most called first.")),
+                ("sans_projet", nombre("The calls that do not target a reference: a list, help, several references at once.")),
                 ("fil", liste_de(objet(&[
-                    ("id", texte("Le numéro de l'appel : RS-000124.")),
-                    ("quand", texte("L'instant, en temps universel.")),
-                    ("t", nombre("Le même instant, en secondes depuis 1970.")),
-                    ("ia", texte("L'IA, ou « inconnu ».")),
-                    ("pour", texte("Le code de l'outil servi, ou « inconnu ».")),
-                    ("projet", texte_ou_rien("Le code de la référence visée, s'il y en a une.")),
-                    ("commande", texte("La commande appelée.")),
-                    ("categorie", texte("Sa catégorie pour cet appel : lire, proposer, deposer, monter ; vide pour une commande inconnue.")),
-                    ("pris", texte("Ce que l'appelant a pris ou déposé, en quelques mots.")),
-                    ("resultat", texte("ok, refuse ou erreur.")),
-                ], &["id", "quand", "t", "ia", "pour", "projet", "commande", "categorie", "pris", "resultat"]), "Les cinquante derniers appels, le dernier d'abord.")),
+                    ("id", texte("The number of the call: RS-000124.")),
+                    ("quand", texte("The moment, in universal time.")),
+                    ("t", nombre("The same moment, in seconds since 1970.")),
+                    ("ia", texte("The AI, or “inconnu”.")),
+                    ("pour", texte("The code of the tool served, or “inconnu”.")),
+                    ("projet", texte_ou_rien("The code of the reference targeted, if there is one.")),
+                    ("commande", texte("The command called.")),
+                    ("categorie", texte("Its category for this call: read, propose, deposit, edit; empty for an unknown command.")),
+                    ("pris", texte("What the caller took or added, in a few words, in the language of whoever reads.")),
+                    ("resultat", texte("ok, refuse or erreur.")),
+                ], &["id", "quand", "t", "ia", "pour", "projet", "commande", "categorie", "pris", "resultat"]), "The last fifty calls, the last one first.")),
             ], &["outil", "chiffres", "venus", "projets", "sans_projet", "fil"]),
             reserves: &[],
             gestes: &[],
@@ -694,18 +695,18 @@ pub fn catalogue() -> Vec<Commande> {
         Commande {
             nom: "roles",
             categorie: "lire",
-            resume: "De quoi brancher un autre outil : les outils de la suite et le rôle qui leur va d'habitude ici, ce que chaque rôle ouvre, les commandes de chaque catégorie, et où est le programme à lancer.",
+            resume: "What it takes to plug another tool in: the tools of the suite and the role that usually suits them here, what each role opens, the commands of each category, and where the program to launch is.",
             cibles: None,
             entree: objet(&[], &[]),
             sortie: objet(&[
-                ("outil", texte("Le code de cet outil dans la suite : RS.")),
+                ("outil", texte("The code of this tool in the suite: RS.")),
                 ("outils", liste_de(objet(&[
-                    ("code", texte("Son code : SM.")), ("nom", texte("Son nom.")), ("emoji", texte("Son signe.")), ("role", texte("Le rôle qui lui va d'habitude ici.")),
-                ], &["code", "nom", "emoji", "role"]), "Les autres outils de la suite.")),
-                ("roles", liste_de(objet(&[("nom", texte("Le rôle.")), ("ouvre", textes("Les catégories qu'il ouvre."))], &["nom", "ouvre"]), "Les rôles de la convention, du plus fermé au plus ouvert.")),
-                ("categories", liste_de(objet(&[("nom", texte("lire, proposer, deposer ou monter.")), ("commandes", textes("Ses commandes."))], &["nom", "commandes"]), "Les commandes de chaque catégorie.")),
-                ("sans_role", texte("Le rôle d'un appelant qui ne dit pas le sien.")),
-                ("commande", texte("Le programme qui tourne, avec son chemin complet. Un outil se branche par lui : « <commande> mcp --role images --for SI ».")),
+                    ("code", texte("Its code: SM.")), ("nom", texte("Its name.")), ("emoji", texte("Its sign.")), ("role", texte("The role that usually suits it here.")),
+                ], &["code", "nom", "emoji", "role"]), "The other tools of the suite.")),
+                ("roles", liste_de(objet(&[("nom", texte("The role.")), ("ouvre", textes("The categories it opens."))], &["nom", "ouvre"]), "The roles of the convention, from the most closed to the most open.")),
+                ("categories", liste_de(objet(&[("nom", texte("read, propose, deposit or edit.")), ("commandes", textes("Its commands."))], &["nom", "commandes"]), "The commands of each category.")),
+                ("sans_role", texte("The role of a caller who does not say theirs.")),
+                ("commande", texte("The program that runs, with its full path. A tool is plugged in through it: “<command> mcp --role images --for SI”.")),
             ], &["outil", "outils", "roles", "categories", "sans_role", "commande"]),
             reserves: &[],
             gestes: &[],
@@ -717,24 +718,24 @@ pub fn catalogue() -> Vec<Commande> {
 /// Un extrait animé, tel qu'il se lit dans une réponse.
 fn extrait_dit() -> Value {
     let proprietes = [
-        ("nom", texte("Le nom de son dossier : c'est par lui qu'on le désigne.")),
-        ("element", texte("Ce qu'il montre.")), ("genre", texte("boucle, rotation, deplacement ou effet.")),
-        ("debut", decimal("Où il commence dans la vidéo, en secondes.")), ("fin", decimal("Où il finit.")),
-        ("cadre", json!({ "type": ["object", "null"], "description": "Ce qui est gardé de l'image, en points ; rien pour toute l'image.",
+        ("nom", texte("The name of its folder: it is how it is designated.")),
+        ("element", texte("What it shows.")), ("genre", texte("boucle, rotation, deplacement or effet.")),
+        ("debut", decimal("Where it starts in the video, in seconds.")), ("fin", decimal("Where it ends.")),
+        ("cadre", json!({ "type": ["object", "null"], "description": "What is kept of the image, in pixels; nothing for the whole image.",
             "properties": { "x": { "type": "integer" }, "y": { "type": "integer" }, "l": { "type": "integer" }, "h": { "type": "integer" } }, "required": ["x", "y", "l", "h"] })),
-        ("images_par_seconde", decimal("Celles de la vidéo.")),
+        ("images_par_seconde", decimal("Those of the video.")),
         ("poses", liste_de(objet(&[
-            ("fichier", texte("Son dessin, dans le dossier « poses » : 01.png.")), ("tenue", nombre("Le nombre d'images de la vidéo où elle tient.")), ("gardee", oui("")),
-        ], &["fichier", "tenue", "gardee"]), "Un dessin par pose, numérotés d'un bout à l'autre du geste.")),
-        ("suite", liste_de(json!({ "type": "integer" }), "Les poses dans l'ordre où la vidéo les montre.")),
-        ("cadence", nombre("Le nombre de dessins par seconde ; 0 pour un seul dessin qui tourne ou qui glisse.")),
-        ("sens", texte("allerRetour ou rond.")),
-        ("ordre", liste_de(json!({ "type": "integer" }), "L'ordre où défilent les poses gardées : 1, 2, 3, 2.")),
+            ("fichier", texte("Its drawing, in the “poses” folder: 01.png.")), ("tenue", nombre("The number of images of the video it lasts.")), ("gardee", oui("")),
+        ], &["fichier", "tenue", "gardee"]), "One drawing per pose, numbered from one end of the gesture to the other.")),
+        ("suite", liste_de(json!({ "type": "integer" }), "The poses in the order the video shows them.")),
+        ("cadence", nombre("The number of drawings per second; 0 for a single drawing that turns or slides.")),
+        ("sens", texte("allerRetour or rond.")),
+        ("ordre", liste_de(json!({ "type": "integer" }), "The order in which the kept poses play: 1, 2, 3, 2.")),
         ("note", texte("")), ("cree_le", texte("")),
-        ("dossier", texte("Son dossier sur ce PC : clip.mkv, et les dessins dans « poses ».")),
-        ("detail", texte("Son résumé en une ligne : « 3 poses · 3 dessins par seconde · 2,6 s ».")),
+        ("dossier", texte("Its folder on this PC: clip.mkv, and the drawings in “poses”.")),
+        ("detail", texte("Its summary in one line, in the language of whoever reads: “3 poses · 3 drawings per second · 2.6 s”.")),
         ("demandes", objet(&[
-            ("image", texte("Pour Studio Image.")), ("motion", texte("Pour Studio Motion.")), ("rotoscopie", texte("Seulement si besoin.")),
+            ("image", texte("For Studio Image.")), ("motion", texte("For Studio Motion.")), ("rotoscopie", texte("Only if needed.")),
         ], &["image", "motion", "rotoscopie"])),
     ];
     let requis: Vec<&str> = proprietes.iter().map(|(cle, _)| *cle).collect();
@@ -744,8 +745,8 @@ fn extrait_dit() -> Value {
 /// Un élément de planche, tel qu'il se lit dans une réponse.
 fn element_dit(en_plus: &[(&str, Value)]) -> Value {
     let mut proprietes = vec![
-        ("nom", texte("Un lieu, un bâtiment, un objet de la vidéo.")), ("mots", texte("Ses mots cherchés, sur Commons comme sur Google Images.")),
-        ("images", textes("Ses images, par leur nom dans la planche.")),
+        ("nom", texte("A place, a building, an object of the video.")), ("mots", texte("Its search words, on Commons as on Google Images.")),
+        ("images", textes("Its images, by their name in the board.")),
     ];
     proprietes.extend(en_plus.iter().cloned());
     let requis: Vec<&str> = proprietes.iter().map(|(cle, _)| *cle).collect();
@@ -757,17 +758,17 @@ fn element(lu: &Value) -> Value {
     json!({ "nom": lu["nom"].as_str().unwrap_or(""), "mots": lu["mots"].as_str().unwrap_or(""), "images": lu["images"].as_array().cloned().unwrap_or_default() })
 }
 
-const FAMILLE: &str = "Ce que ce texte étudie : style, composition, art-digital. Rien à voir avec les catégories où se rangent les références.";
-const USAGE: &str = "À quoi cela peut servir : storyboard, parallaxe, texte-video.";
+const FAMILLE: &str = "What this text studies: style, composition, art-digital. Nothing to do with the categories where references are sorted.";
+const USAGE: &str = "What it can serve: storyboard, parallaxe, texte-video.";
 
 /// Le texte d'une image, tel qu'il se lit dans une réponse, après ce qui la désigne.
 fn texte_d_image(mut debut: Vec<(&'static str, Value)>) -> Vec<(&'static str, Value)> {
     let groupes = debut.iter().position(|(cle, _)| *cle == "groupes").map(|i| debut.remove(i));
     debut.extend([
-        ("sujet", texte("Ce que l'image montre.")), ("composition", texte("")), ("style", texte("")), ("art", texte("Ce qui relève de l'art digital.")),
+        ("sujet", texte("What the image shows.")), ("composition", texte("")), ("style", texte("")), ("art", texte("What belongs to digital art.")),
         ("categories", textes("style, composition, art-digital.")), ("pour", textes("storyboard, parallaxe, texte-video.")),
-        ("lien", texte("La page d'où vient l'image, vide sinon.")), ("relu", oui("Il a relu ce texte.")),
-        ("auteur", texte("Pour une photo de Wikimedia Commons seulement : son auteur.")), ("licence", texte("Pour une photo de Wikimedia Commons seulement : sa licence.")),
+        ("lien", texte("The page the image comes from, empty otherwise.")), ("relu", oui("The person has reviewed this text.")),
+        ("auteur", texte("For a Wikimedia Commons photo only: its author.")), ("licence", texte("For a Wikimedia Commons photo only: its licence.")),
     ]);
     debut.extend(groupes);
     debut
@@ -776,9 +777,9 @@ fn texte_d_image(mut debut: Vec<(&'static str, Value)>) -> Vec<(&'static str, Va
 /// Un groupe, tel qu'il se lit dans une réponse.
 fn groupe_dit() -> Value {
     objet(&[
-        ("nom", texte("Son nom : c'est par lui qu'on le désigne.")), ("titre", texte("")),
-        ("categorie", texte("style, composition ou art-digital ; vide sinon.")), ("pour", textes("storyboard, parallaxe, texte-video.")),
-        ("texte", texte("Ce que ses images ont en commun.")), ("images", textes("« reference/image.jpg », dans l'ordre où elles ont été ajoutées.")),
+        ("nom", texte("Its name: it is how it is designated.")), ("titre", texte("")),
+        ("categorie", texte("style, composition or art-digital; empty otherwise.")), ("pour", textes("storyboard, parallaxe, texte-video.")),
+        ("texte", texte("What its images have in common.")), ("images", textes("“reference/image.jpg”, in the order they were added.")),
     ], &["nom", "titre", "categorie", "pour", "texte", "images"])
 }
 
@@ -798,14 +799,16 @@ pub fn annonce(c: &Commande, entiere: bool) -> Value {
 pub fn commande(nom: &str) -> Rendu<Commande> {
     let toutes = catalogue();
     let noms: Vec<&str> = toutes.iter().map(|c| officiel(VERBES, c.nom)).collect();
-    let geste = format!("Commandes : {}.", noms.join(", "));
+    let geste = dire!("Commands: {}.", "Commandes : {}.", noms.join(", "));
     let cherchee = ancien(VERBES, nom);
-    toutes.into_iter().find(|c| c.nom == cherchee).ok_or_else(|| Souci::inconnu(format!("Commande inconnue : {nom}"), geste))
+    toutes.into_iter().find(|c| c.nom == cherchee).ok_or_else(|| Souci::inconnu(dire!("Unknown command: {nom}", "Commande inconnue : {nom}"), geste))
 }
 
 /// Le texte d'une référence est prêt quand son transcript existe et ne dit pas qu'il manque (même règle que l'outil Node).
+/// La phrase qui dit qu'il manque est écrite dans la langue de qui a ajouté : les deux se lisent.
 pub(crate) fn texte_pret(depot: &Path, nom: &str) -> bool {
-    std::fs::read_to_string(depot.join("references").join(nom).join("transcript.md")).is_ok_and(|t| !t.contains("Pas encore de transcript"))
+    let manque = |t: &str| ["Pas encore de transcript", "No transcript yet"].iter().any(|phrase| t.contains(phrase));
+    std::fs::read_to_string(depot.join("references").join(nom).join("transcript.md")).is_ok_and(|t| !manque(&t))
 }
 
 /// Les arguments, une fois vérifiés contre le schéma : chaque lecture est sûre.
@@ -850,20 +853,20 @@ fn verifier(c: &Commande, arguments: &Map<String, Value>) -> Rendu<()> {
     for (cle, valeur) in arguments {
         let Some(schema) = connus.get(cle) else {
             let noms: Vec<&str> = connus.keys().map(|cle| officiel(OPTIONS, cle)).collect();
-            let noms = if noms.is_empty() { "aucun".to_string() } else { noms.join(", ") };
-            return Err(Souci::new(format!("Argument inconnu pour « {nom} » : {cle}"), format!("Arguments de « {nom} » : {noms}.")));
+            let noms = if noms.is_empty() { dire!("none", "aucun") } else { noms.join(", ") };
+            return Err(Souci::new(dire!("Unknown argument for “{nom}”: {cle}", "Argument inconnu pour « {nom} » : {cle}"), dire!("Arguments of “{nom}”: {noms}.", "Arguments de « {nom} » : {noms}.")));
         };
         let (bon, attendu) = match schema["type"].as_str() {
-            Some("string") => (valeur.is_string(), "un texte"),
-            Some("boolean") => (valeur.is_boolean(), "vrai ou faux"),
-            Some("number") => (valeur.is_number(), "un nombre"),
-            Some("integer") => (valeur.as_i64().is_some(), "un nombre entier"),
-            Some("array") if schema["items"]["type"] == "integer" => (valeur.as_array().is_some_and(|l| l.iter().all(|n| n.as_i64().is_some())), "une liste de nombres entiers"),
-            Some("array") => (valeur.as_array().is_some_and(|l| l.iter().all(Value::is_string)), "une liste de textes"),
+            Some("string") => (valeur.is_string(), mot!("a text", "un texte")),
+            Some("boolean") => (valeur.is_boolean(), mot!("true or false", "vrai ou faux")),
+            Some("number") => (valeur.is_number(), mot!("a number", "un nombre")),
+            Some("integer") => (valeur.as_i64().is_some(), mot!("a whole number", "un nombre entier")),
+            Some("array") if schema["items"]["type"] == "integer" => (valeur.as_array().is_some_and(|l| l.iter().all(|n| n.as_i64().is_some())), mot!("a list of whole numbers", "une liste de nombres entiers")),
+            Some("array") => (valeur.as_array().is_some_and(|l| l.iter().all(Value::is_string)), mot!("a list of texts", "une liste de textes")),
             _ => (true, ""),
         };
         if !bon {
-            return Err(Souci::new(format!("L'argument « {} » de « {nom} » doit être {attendu}.", officiel(OPTIONS, cle)), ""));
+            return Err(Souci::new(dire!("The argument “{}” of “{nom}” must be {attendu}.", "L'argument « {} » de « {nom} » doit être {attendu}.", officiel(OPTIONS, cle)), ""));
         }
     }
     Ok(())
@@ -876,7 +879,7 @@ pub fn verifier_appel(nom: &str, arguments: &Value) -> Rendu<()> {
     match arguments {
         Value::Null => Ok(()),
         Value::Object(objet) => verifier(&c, objet),
-        _ => Err(Souci::new(format!("Les arguments de « {} » se donnent dans un objet JSON.", officiel(VERBES, c.nom)), "")),
+        _ => Err(Souci::new(dire!("The arguments of “{}” are given in a JSON object.", "Les arguments de « {} » se donnent dans un objet JSON.", officiel(VERBES, c.nom)), "")),
     }
 }
 
@@ -936,7 +939,7 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             json!({ "categories": liste, "a_ranger": r.a_ranger })
         }
         "categorie" => {
-            let chemin = a.texte("chemin").ok_or_else(|| Souci::new("Il manque le nom de la catégorie.", "Par exemple : reference category \"Maps\"."))?;
+            let chemin = a.texte("chemin").ok_or_else(|| Souci::new(mot!("The name of the category is missing.", "Il manque le nom de la catégorie."), mot!("For example: reference category \"Maps\".", "Par exemple : reference category \"Maps\".")))?;
             let reglage = Reglage { titre: a.texte("titre"), miniature: a.texte("miniature"), retirer: a.oui("retirer") };
             json!({ "phrase": regler_categorie(depot, chemin, reglage)?.phrase })
         }
@@ -956,7 +959,7 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             json!({ "nombre": nombre, "rang": rang })
         }
         "fiche" => {
-            let nom = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", "Par exemple : reference show une-balade. Les noms sont ceux de la commande « list »."))?;
+            let nom = a.texte("nom").ok_or_else(|| Souci::new(mot!("The name of the reference is missing.", "Il manque le nom de la référence."), mot!("For example: reference show une-balade. Names are those of the “list” command.", "Par exemple : reference show une-balade. Les noms sont ceux de la commande « list ».")))?;
             let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi"), images: a.textes_donnes("images") })?;
             if f.nom != nom {
                 crate::codemode::suivre(lieux, nom, &f.nom);
@@ -1000,7 +1003,7 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             fiche
         }
         "decouper" | "capturer" | "transcrire" => {
-            let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {} une-balade. Les noms sont ceux de la commande « list ».", officiel(VERBES, nom))))?;
+            let cible = a.texte("nom").ok_or_else(|| Souci::new(mot!("The name of the reference is missing.", "Il manque le nom de la référence."), dire!("For example: reference {} une-balade. Names are those of the “list” command.", "Par exemple : reference {} une-balade. Les noms sont ceux de la commande « list ».", officiel(VERBES, nom))))?;
             let f = reference_nommee(depot, cible)?;
             match nom {
                 "capturer" => json!({ "image": capturer(lieux, &f, a.decimal("seconde"))? }),
@@ -1029,7 +1032,7 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             json!({ "trouvees": r.trouvees, "deja": r.deja, "ajoutees": r.ajoutees, "erreurs": erreurs, "restent": r.restent, "arret": r.arret })
         }
         "decrire" => {
-            let image = a.texte("image").ok_or_else(|| Souci::new("Il manque l'image.", "Par exemple : reference describe une-balade/000m04s.jpg --subject \"Un pont dans la brume\"."))?;
+            let image = a.texte("image").ok_or_else(|| Souci::new(mot!("The image is missing.", "Il manque l'image."), mot!("For example: reference describe une-balade/000m04s.jpg --subject \"A bridge in the mist\".", "Par exemple : reference describe une-balade/000m04s.jpg --subject \"Un pont dans la brume\".")))?;
             let donne = Texte { parties: PARTIES.map(|partie| a.texte(partie)), categories: a.textes_donnes("categories"), pour: a.textes_donnes("pour"), relu: a.0.get("relu").and_then(Value::as_bool), credit: None };
             let ecrit = decrire(depot, image, donne)?;
             let mut reponse = json!({ "image": image });
@@ -1078,21 +1081,21 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         "commons" | "prendre" | "credits" => {
             let exemple = match nom {
                 "commons" => "commons port-de-brume --element \"Le phare\"",
-                "prendre" => "prendre port-de-brume --element \"Le phare\" --photos 123,456",
+                "prendre" => "take port-de-brume --element \"Le phare\" --photos 123,456",
                 _ => "credits port-de-brume",
             };
-            let donne = |cle: &str, manque: &str| a.texte(cle).filter(|dit| !dit.trim().is_empty()).ok_or_else(|| Souci::new(manque, format!("Par exemple : reference {exemple}.")));
-            let cible = donne("planche", "Il manque le nom de la planche.")?;
+            let donne = |cle: &str, manque: &str| a.texte(cle).filter(|dit| !dit.trim().is_empty()).ok_or_else(|| Souci::new(manque, dire!("For example: reference {exemple}.", "Par exemple : reference {exemple}.")));
+            let cible = donne("planche", mot!("The name of the board is missing.", "Il manque le nom de la planche."))?;
             match nom {
                 "commons" => {
-                    let r = chercher_commons(depot, cible, donne("element", "Il manque l'élément.")?, a.texte("mots"))?;
+                    let r = chercher_commons(depot, cible, donne("element", mot!("The element is missing.", "Il manque l'élément."))?, a.texte("mots"))?;
                     let photos: Vec<Value> = r.photos.iter().map(|p| json!({
                         "id": p.id, "titre": p.titre, "auteur": p.auteur, "licence": p.licence, "largeur": p.largeur, "hauteur": p.hauteur, "vignette": p.vignette, "page": p.page, "deja": p.deja,
                     })).collect();
                     json!({ "nom": r.nom, "element": r.element, "mots": r.mots, "photos": photos })
                 }
                 "prendre" => {
-                    let r = prendre_commons(lieux, cible, donne("element", "Il manque l'élément.")?, &a.textes("photos"))?;
+                    let r = prendre_commons(lieux, cible, donne("element", mot!("The element is missing.", "Il manque l'élément."))?, &a.textes("photos"))?;
                     let refusees: Vec<Value> = r.refusees.iter().map(|(photo, raison)| json!({ "photo": photo, "raison": raison })).collect();
                     json!({ "nom": r.nom, "element": r.element, "images": r.images, "deja": r.deja, "refusees": refusees })
                 }
@@ -1107,14 +1110,14 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         "roles" => crate::codemode::brancher(),
         "extraire" | "regler" | "extraits" => {
             let exemple = if nom == "regler" { "tune une-balade --clip le-meunier --rate 4" } else { &format!("{} une-balade", officiel(VERBES, nom)) };
-            let cible = a.texte("nom").ok_or_else(|| Souci::new("Il manque le nom de la référence.", format!("Par exemple : reference {exemple}. Les noms sont ceux de la commande « list ».")))?;
+            let cible = a.texte("nom").ok_or_else(|| Souci::new(mot!("The name of the reference is missing.", "Il manque le nom de la référence."), dire!("For example: reference {exemple}. Names are those of the “list” command.", "Par exemple : reference {exemple}. Les noms sont ceux de la commande « list ».")))?;
             match nom {
                 "extraire" => extraire(lieux, cible, Extraction {
                     element: a.texte("element"), genre: a.texte("genre"), debut: a.decimal("debut"), fin: a.decimal("fin"),
                     cadre: a.entiers("cadre"), seuil: a.decimal("seuil"), remplacer: a.oui("remplacer"),
                 })?,
                 "regler" => {
-                    let extrait = a.texte("extrait").ok_or_else(|| Souci::new("Il manque l'extrait.", format!("Par exemple : reference {exemple}. Les extraits d'une vidéo sont listés par la commande « clips ».")))?;
+                    let extrait = a.texte("extrait").ok_or_else(|| Souci::new(mot!("The clip is missing.", "Il manque l'extrait."), dire!("For example: reference {exemple}. The clips of a video are listed by the “clips” command.", "Par exemple : reference {exemple}. Les extraits d'une vidéo sont listés par la commande « clips ».")))?;
                     regler_extrait(lieux, cible, extrait, Retouche {
                         poses: a.textes_donnes("poses"), cadence: a.entier("cadence"), sens: a.texte("sens"), genre: a.texte("genre"), note: a.texte("note"), element: a.texte("element"),
                     })?

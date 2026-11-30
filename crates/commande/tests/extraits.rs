@@ -557,3 +557,30 @@ fn les_extraits_ecrivent_les_memes_fichiers_que_l_outil_node() {
     memes_dans("le-semaphore", "le-semaphore");
     assert_eq!(par_rust(&["extraits", "le-train", "--extrait", "le-train"]), par_node(&["extraits", "le-train", "le-train"]));
 }
+
+/// C283 : un extrait se fait, se règle, se lit et se retire en anglais. Les demandes pour les autres outils aussi ; les nombres s'écrivent 2.6 et non 2,6.
+#[test]
+fn en_anglais_un_extrait_se_fait_se_regle_se_lit_et_se_retire() {
+    let Some(b) = moulins() else { return };
+    let ici = dossier(&b, NOM).display().to_string();
+    let lignes = |args: &[&str]| {
+        let r = b.anglais(args);
+        assert!(r.reussie, "{}", r.erreur);
+        r.sortie
+    };
+
+    assert_eq!(lignes(&["extract", REF, "--element", "Le meunier et son sac", "--start", "0", "--end", "2.6", "--crop", "20,80,240,80"]),
+        format!("Clip ready: {NOM} (3 poses · 3 drawings per second · 2.6 s)\n  folder: {ici}\n"));
+    assert_eq!(lignes(&["tune", REF, "--clip", NOM, "--poses", "1,03", "--rate", "4", "--direction", "rond"]), format!("{NOM}: 2 poses · 4 drawings per second · 2.6 s, order 1, 3\n"));
+    assert_eq!(lignes(&["clips", REF]), format!("{NOM}\tboucle\t2 poses · 4 drawings per second · 2.6 s\t{ici}\n"));
+    assert_eq!(lignes(&["clips", REF, "--clip", NOM]), format!(
+        "Studio Image:\nDraw my version of “Le meunier et son sac” in 2 images, one per pose, on a plain background. Same size and same framing in every image. Follow the poses of models 01 and 03. Keep my style, not that of the models.\nModel folder: {ici}\n\n\
+         Studio Motion:\nPlace my 2 drawings of “Le meunier et son sac” at the same spot on my background. Play them in a loop (order 1, 3), 4 drawings per second, for 2.6 seconds, then start again.\nModel folder: {ici}\n\n\
+         Rotoscoping, only if needed:\nCut “Le meunier et son sac” out of clip.mkv and return one image per pose, on a transparent background.\nModel folder: {ici}\n"));
+    assert_eq!(b.anglais(&["tune", REF, "--clip", NOM, "--rate", "40"]).erreur, "Rate refused: 40\nGive a number of drawings per second, from 1 to 30.\n");
+    assert_eq!(b.anglais(&["tune", REF, "--clip", NOM, "--direction", "zigzag"]).erreur, "Unknown direction: zigzag\nChoose among: allerRetour, rond.\n");
+    assert_eq!(b.anglais(&["clips", REF, "--clip", "nope"]).erreur, "Unknown clip: nope\nThe clips of a video are listed by the “clips” command.\n");
+    assert_eq!(b.anglais(&["extract", REF, "--element", "x", "--start", "3", "--end", "1"]).erreur, "Passage refused: from 3 to 1.\nGive a start and an end in seconds, the end after the start: --start 134 --end 136.5.\n");
+    assert_eq!(lignes(&["clips", REF, "--remove", NOM]), format!("Clip removed: {NOM}\n"));
+    assert_eq!(lignes(&["clips", REF]), "No clip.\n");
+}

@@ -158,3 +158,18 @@ fn capturer_refuse_une_seconde_qui_n_en_est_pas_une() {
     assert_eq!(apres.erreur, "Aucune image à la seconde 600 : la vidéo est plus courte, ou ne se lit pas.\nChoisis une seconde dans la vidéo.\n");
     assert_eq!(Banc::noms(&sur_le_pc(&b)), ["009m59s.jpg"]);
 }
+
+/// C283 : les refus de « cut » et de « capture », en anglais.
+#[test]
+fn decouper_et_capturer_refusent_en_anglais() {
+    let b = Banc::nouveau();
+    b.fiche("peintres", r#"{ "plateforme": "images", "titre": "Peintres" }"#);
+    b.fiche("une-balade", r#"{ "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube", "titre": "Une balade" }"#);
+    assert_eq!(b.anglais(&["cut", "peintres"]).erreur, "Peintres is an image collection: it has no video.\n");
+    assert_eq!(b.anglais(&["cut", "une-balade"]).erreur, "The video of une-balade is not on this PC.\nBring it here first: the “add” command, with its link.\n");
+    std::fs::create_dir_all(b.videos.join("une-balade")).unwrap();
+    std::fs::write(b.videos.join("une-balade/video.mkv"), "vidéo").unwrap();
+    assert_eq!(b.anglais(&["cut", "une-balade", "--threshold", "0"]).erreur, "Threshold refused: 0\nGive a number between 0.05 and 1; 0.3 suits most videos.\n");
+    assert_eq!(b.anglais(&["capture", "une-balade"]).erreur, "The second to capture is missing.\nFor example: reference capture une-balade --second 134.5.\n");
+    assert_eq!(b.anglais(&["capture", "une-balade", "--second=-1"]).erreur, "Second refused: -1\nGive a number of seconds, zero or more.\n");
+}

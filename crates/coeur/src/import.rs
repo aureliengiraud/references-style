@@ -27,7 +27,7 @@ pub struct Import {
 }
 
 fn panne(e: io::Error) -> Souci {
-    Souci::new(format!("Les images n'ont pas pu être rangées : {e}"), "")
+    Souci::new(dire!("The images could not be stored: {e}", "Les images n'ont pas pu être rangées : {e}"), "")
 }
 
 pub(crate) fn est_une_image(fichier: &Path) -> bool {
@@ -38,10 +38,10 @@ pub(crate) fn est_une_image(fichier: &Path) -> bool {
 /// Seul un vrai fichier du PC est confié à ffmpeg : il sait aussi ouvrir des adresses, et ce n'est pas à lui d'aller sur le réseau.
 fn alleger(fichier: &Path, legere: &Path) -> Rendu<Option<&'static str>> {
     if !est_une_image(fichier) {
-        return Ok(Some("ce n'est pas une image jpg, png ou webp"));
+        return Ok(Some(mot!("it is not a jpg, png or webp image", "ce n'est pas une image jpg, png ou webp")));
     }
     if !fichier.is_file() {
-        return Ok(Some("fichier introuvable"));
+        return Ok(Some(mot!("file not found", "fichier introuvable")));
     }
     let mut commande = ffmpeg();
     commande.args(["-hide_banner", "-nostats", "-i"]).arg(fichier).args(["-frames:v", "1", "-vf", "scale=-2:'min(720,ih)'", "-q:v", "3", "-y"]).arg(legere);
@@ -49,7 +49,7 @@ fn alleger(fichier: &Path, legere: &Path) -> Rendu<Option<&'static str>> {
         return Ok(None);
     }
     let _ = fs::remove_file(legere);
-    Ok(Some("ffmpeg n'a pas pu la lire"))
+    Ok(Some(mot!("ffmpeg could not read it", "ffmpeg n'a pas pu la lire")))
 }
 
 /// Une adresse du web : http ou https, rien d'autre.
@@ -97,11 +97,11 @@ const NAVIGATEUR: &str = "Mozilla/5.0 (references-style)";
 /// Vingt secondes au plus, 30 Mo au plus, et seulement ce que le site annonce comme une image jpg, png ou webp.
 /// « agent » : le nom que l'outil se donne. « nom » : celui du fichier, sans extension ; sans lui, c'est l'adresse qui le donne.
 pub(crate) fn telecharger_image(adresse: &str, dossier: &Path, agent: &str, nom: Option<&str>) -> Rendu<Result<PathBuf, &'static str>> {
-    const ABSENTE: &str = "l'adresse ne répond pas";
-    const LOURDE: &str = "elle pèse plus de 30 Mo";
+    let absente = mot!("the address does not answer", "l'adresse ne répond pas");
+    let lourde = mot!("it weighs more than 30 MB", "elle pèse plus de 30 Mo");
     let reglage = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).user_agent(agent).http_status_as_error(false).build();
     let Ok(mut reponse) = ureq::Agent::new_with_config(reglage).get(adresse).call() else {
-        return Ok(Err(ABSENTE));
+        return Ok(Err(absente));
     };
     let extension = match reponse.body().mime_type().map(|genre| genre.trim().to_ascii_lowercase()).as_deref() {
         Some("image/jpeg") => ".jpg",
@@ -110,16 +110,16 @@ pub(crate) fn telecharger_image(adresse: &str, dossier: &Path, agent: &str, nom:
         _ => "",
     };
     if extension.is_empty() || !reponse.status().is_success() {
-        return Ok(Err("ce n'est pas une image jpg, png ou webp"));
+        return Ok(Err(mot!("it is not a jpg, png or webp image", "ce n'est pas une image jpg, png ou webp")));
     }
     if reponse.body().content_length().is_some_and(|octets| octets > MAX_OCTETS) {
-        return Ok(Err(LOURDE));
+        return Ok(Err(lourde));
     }
     // Sans taille annoncée, la lecture s'arrête d'elle-même au-delà de la limite.
     let octets = match reponse.body_mut().with_config().limit(MAX_OCTETS).read_to_vec() {
         Ok(octets) => octets,
-        Err(ureq::Error::BodyExceedsLimit(_)) => return Ok(Err(LOURDE)),
-        Err(_) => return Ok(Err(ABSENTE)),
+        Err(ureq::Error::BodyExceedsLimit(_)) => return Ok(Err(lourde)),
+        Err(_) => return Ok(Err(absente)),
     };
     let fichier = dossier.join(format!("{}{extension}", nom.map_or_else(|| nom_d_image(adresse), String::from)));
     fs::create_dir_all(dossier).and_then(|()| fs::write(&fichier, octets)).map_err(panne)?;
@@ -141,10 +141,10 @@ pub fn importer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Op
         }
         return Ok(r);
     }
-    let raisons: Vec<String> = r.refusees.iter().map(|(fichier, raison)| format!("{fichier} : {raison}")).collect();
+    let raisons: Vec<String> = r.refusees.iter().map(|(fichier, raison)| dire!("{fichier}: {raison}", "{fichier} : {raison}")).collect();
     Err(Souci::new(
-        format!("Aucune image importée{}.", if raisons.is_empty() { String::new() } else { format!(" ({})", raisons.join(" ; ")) }),
-        if chemins.is_empty() { format!("Pose des images (jpg, png, webp) dans {}, puis relance.", lieux.videos.join("_a-trier").display()) } else { "Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.".into() },
+        dire!("No image imported{}.", "Aucune image importée{}.", if raisons.is_empty() { String::new() } else { format!(" ({})", raisons.join(dire!("; ", " ; ").as_str())) }),
+        if chemins.is_empty() { dire!("Put images (jpg, png, webp) in {}, then run again.", "Pose des images (jpg, png, webp) dans {}, puis relance.", lieux.videos.join("_a-trier").display()) } else { dire!("Give jpg, png or webp files, or a folder that holds some.", "Donne des fichiers jpg, png ou webp, ou un dossier qui en contient.") },
     ))
 }
 
@@ -154,11 +154,11 @@ pub fn importer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Op
 pub(crate) fn entrer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, source: Option<&str>, auteur: Option<&str>, origines: &[(String, String)], deplacer: impl Fn(&Path, &Path) -> io::Result<()>) -> Rendu<Import> {
     let titre = court(nom.unwrap_or(""), MAX_TITRE, "nom")?;
     if titre.is_empty() {
-        return Err(Souci::new("Il manque le nom de la collection.", "Ajoute --name \"Jamie Jones\" (un artiste ou un thème)."));
+        return Err(Souci::new(dire!("The collection name is missing.", "Il manque le nom de la collection."), dire!("Add --name \"Jamie Jones\" (an artist or a theme).", "Ajoute --name \"Jamie Jones\" (un artiste ou un thème).")));
     }
     let source = source.unwrap_or("fichier");
     if !SOURCES.contains(&source) {
-        return Err(Souci::new(format!("Provenance inconnue : {source}"), format!("Choisis parmi : {}.", SOURCES.join(", "))));
+        return Err(Souci::new(dire!("Unknown source: {source}", "Provenance inconnue : {source}"), dire!("Choose among: {}.", "Choisis parmi : {}.", SOURCES.join(", "))));
     }
     let cle = slug(titre);
     let (dossier, sur_le_pc) = (lieux.depot.join("references").join(&cle), lieux.videos.join(&cle));
@@ -167,7 +167,7 @@ pub(crate) fn entrer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, sourc
     let connue = references(&lieux.depot)?.into_iter().find(|f| f.nom == cle && fichier_fiche.is_file());
     // Sans lire la fiche, on ne sait pas si c'est une vidéo ou une collection : rien n'entre.
     if connue.as_ref().is_some_and(|f| !f.lisible) {
-        return Err(Souci::new(format!("La fiche de {cle} est illisible."), format!("Ouvre references/{cle}/reference.json et répare-la.")));
+        return Err(Souci::new(dire!("The sheet of {cle} cannot be read.", "La fiche de {cle} est illisible."), dire!("Open references/{cle}/reference.json and repair it.", "Ouvre references/{cle}/reference.json et répare-la.")));
     }
     let video = connue.as_ref().is_some_and(|f| !est_collection(f));
 
@@ -239,7 +239,7 @@ pub(crate) fn entrer(lieux: &Lieux, chemins: &[String], nom: Option<&str>, sourc
             // Un original qui ne se laisse pas ranger (une image ouverte ailleurs) est un refus, pas un arrêt : sa copie légère repart.
             if let Err(e) = range {
                 let _ = fs::remove_file(&legere);
-                refusees.push((dit, format!("son original n'a pas pu être rangé sur ce PC ({e})")));
+                refusees.push((dit, dire!("its original could not be stored on this PC ({e})", "son original n'a pas pu être rangé sur ce PC ({e})")));
                 continue;
             }
             if let Some(adresse) = adresse {
@@ -289,6 +289,7 @@ mod essais {
 
     #[test]
     fn une_image_tenue_par_un_autre_programme_est_refusee_les_autres_entrent() {
+        crate::langue::parler(true); // les phrases attendues ici sont les françaises
         let racine = std::env::temp_dir().join(format!("reference-import-{}", std::process::id()));
         let _ = fs::remove_dir_all(&racine);
         let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos"), journal: racine.join("journal"), suite: racine.join("suite") };

@@ -29,11 +29,11 @@ pub struct Rang {
 pub fn titre_de_source(source: &str) -> String {
     match source {
         "pinterest" => "Pinterest".into(),
-        "video" => "Autres vidéos".into(),
-        "moi" => "Mon parcours".into(),
+        "video" => dire!("Other videos", "Autres vidéos"),
+        "moi" => dire!("My own", "Mon parcours"),
         "midjourney" => "Midjourney".into(),
         "web" => "Web".into(),
-        "fichier" => "Fichier".into(),
+        "fichier" => dire!("File", "Fichier"),
         autre => autre.into(),
     }
 }
@@ -128,12 +128,12 @@ enum Cible {
 /// et le nom de leur nouveau rang. Tout est vérifié avant la première écriture.
 pub fn changer_provenance(depot: &Path, cibles: &[String], source: Option<&str>) -> Rendu<(usize, String)> {
     let permises = SOURCES.join(", ");
-    let source = source.ok_or_else(|| Souci::new("Il manque la provenance.", format!("Ajoute --source suivi de : {permises}.")))?;
+    let source = source.ok_or_else(|| Souci::new(dire!("The source is missing.", "Il manque la provenance."), dire!("Add --source followed by: {permises}.", "Ajoute --source suivi de : {permises}.")))?;
     if !SOURCES.contains(&source) {
-        return Err(Souci::new(format!("Provenance inconnue : {source}"), format!("Choisis parmi : {permises}.")));
+        return Err(Souci::new(dire!("Unknown source: {source}", "Provenance inconnue : {source}"), dire!("Choose among: {permises}.", "Choisis parmi : {permises}.")));
     }
     if cibles.is_empty() {
-        return Err(Souci::new("Il manque ce qui change de provenance.", "Donne une collection, ou une photo ajoutée à une vidéo : « reference/image.jpg »."));
+        return Err(Souci::new(dire!("What changes source is missing.", "Il manque ce qui change de provenance."), dire!("Give a collection, or a photo added to a video: “reference/image.jpg”.", "Donne une collection, ou une photo ajoutée à une vidéo : « reference/image.jpg ».")));
     }
     let mut fiches = references(depot)?;
     let mut prevues = Vec::new();
@@ -141,24 +141,24 @@ pub fn changer_provenance(depot: &Path, cibles: &[String], source: Option<&str>)
         let (nom, image) = match cible.split_once('/') { Some((n, i)) => (n, Some(i)), None => (cible.as_str(), None) };
         let trouvee = fiches.iter().position(|f| f.nom == nom);
         let Some(image) = image else {
-            let i = trouvee.ok_or_else(|| Souci::inconnu(format!("Référence inconnue : {cible}"), "Les noms sont ceux de la commande « list »."))?;
+            let i = trouvee.ok_or_else(|| Souci::inconnu(dire!("Unknown reference: {cible}", "Référence inconnue : {cible}"), dire!("Names are those of the “list” command.", "Les noms sont ceux de la commande « list ».")))?;
             if !est_collection(&fiches[i]) && fiches[i].lisible {
-                return Err(Souci::new(format!("{nom} est une vidéo."), format!("Désigne une de ses photos ajoutées : « {nom}/image.jpg ».")));
+                return Err(Souci::new(dire!("{nom} is a video.", "{nom} est une vidéo."), dire!("Point to one of its added photos: “{nom}/image.jpg”.", "Désigne une de ses photos ajoutées : « {nom}/image.jpg ».")));
             }
             prevues.push(Cible::Collection(i));
             continue;
         };
-        let i = trouvee.filter(|_| image_du_depot(depot, cible)).ok_or_else(|| Souci::inconnu(format!("Image inconnue : {cible}"), "Une image se désigne par « reference/image.jpg »."))?;
+        let i = trouvee.filter(|_| image_du_depot(depot, cible)).ok_or_else(|| Souci::inconnu(dire!("Unknown image: {cible}", "Image inconnue : {cible}"), dire!("An image is written “reference/image.jpg”.", "Une image se désigne par « reference/image.jpg ».")))?;
         if est_collection(&fiches[i]) {
-            return Err(Souci::new("Une collection a une seule provenance.", format!("Change celle de la collection entière : « {nom} ».")));
+            return Err(Souci::new(dire!("A collection has a single source.", "Une collection a une seule provenance."), dire!("Change that of the whole collection: “{nom}”.", "Change celle de la collection entière : « {nom} ».")));
         }
         if fiches[i].lisible && fiches[i].champs.get("photos").and_then(|p| p.get(image)).is_none() {
-            return Err(Souci::new(format!("{cible} est une image de la vidéo elle-même : sa provenance ne change pas."), ""));
+            return Err(Souci::new(dire!("{cible} is an image of the video itself: its source does not change.", "{cible} est une image de la vidéo elle-même : sa provenance ne change pas."), ""));
         }
         prevues.push(Cible::Photo(i, image.to_string()));
     }
     if let Some(abimee) = prevues.iter().map(|c| match c { Cible::Collection(i) | Cible::Photo(i, _) => &fiches[*i] }).find(|f| !f.lisible) {
-        return Err(illisible(&abimee.nom, "la changer"));
+        return Err(illisible(&abimee.nom, &dire!("changing it", "la changer")));
     }
 
     let mut nombre = 0;

@@ -121,7 +121,7 @@ fn schema_decrit_chaque_commande_ce_qu_elle_attend_et_ce_qu_elle_rend() {
     }
     let ranger = &commandes[1];
     // Ce qu'elle attend se dit en anglais, comme son nom ; ce qu'elle rend garde ses clés.
-    assert_eq!(ranger["entree"]["properties"]["names"], json!({ "type": "array", "items": { "type": "string" }, "description": "Les noms des références, ceux de « list »." }));
+    assert_eq!(ranger["entree"]["properties"]["names"], json!({ "type": "array", "items": { "type": "string" }, "description": "The names of the references, those of “list”." }));
     assert_eq!(ranger["entree"]["required"], json!(["in"]));
     assert_eq!(ranger["sortie"]["properties"]["ou"]["type"], json!(["string", "null"]));
 }

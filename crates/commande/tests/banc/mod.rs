@@ -108,6 +108,9 @@ pub struct Rendu {
     pub erreur: String,
 }
 
+/// Le réglage qui demande au banc de ne pas ajouter « --fr » : la commande, le MCP ou la page parlent alors anglais.
+pub const ANGLAIS: (&str, &str) = ("BANC_ANGLAIS", "1");
+
 static NUMERO: AtomicU32 = AtomicU32::new(0);
 
 impl Banc {
@@ -179,6 +182,11 @@ impl Banc {
         self.lancer(Command::new(env!("CARGO_BIN_EXE_reference")).args(args))
     }
 
+    /// La commande Rust telle qu'elle parle d'abord : en anglais, sans le « --fr » que le banc ajoute.
+    pub fn anglais(&self, args: &[&str]) -> Rendu {
+        self.commande_reglee(&[ANGLAIS], args)
+    }
+
     /// La commande Rust, avec un réglage de plus dans son environnement (par exemple un autre ffmpeg).
     pub fn commande_avec(&self, reglage: (&str, &str), args: &[&str]) -> Rendu {
         self.commande_reglee(&[reglage], args)
@@ -242,6 +250,11 @@ impl Banc {
     }
 
     fn avec_les_lieux<'a>(&self, commande: &'a mut Command) -> &'a mut Command {
+        // La commande répond en anglais d'abord (C283). Les essais écrits en français la lancent avec « --fr », où qu'il soit sur la
+        // ligne ; un essai qui veut l'anglais le dit par le réglage BANC_ANGLAIS, que seul le banc lit.
+        if commande.get_program() == env!("CARGO_BIN_EXE_reference") && !commande.get_envs().any(|(cle, _)| cle == "BANC_ANGLAIS") {
+            commande.arg("--fr");
+        }
         // Le banc ne se présente que si l'essai le demande : ce que la machine d'essai dit d'elle ne compte pas.
         for variable in ["SUITE_IA", "SUITE_POUR", "SUITE_ROLE", "SUITE_RAISON", "SUITE_AI", "SUITE_FOR", "SUITE_REASON"] {
             if !commande.get_envs().any(|(cle, _)| cle == variable) {

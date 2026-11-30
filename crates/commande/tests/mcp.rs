@@ -63,7 +63,7 @@ fn une_version_inconnue_recoit_celle_du_serveur() {
 #[test]
 fn chercher_donne_la_table_des_commandes_que_le_role_ouvre_puis_le_detail_d_une() {
     let b = Banc::nouveau();
-    let demandes = [appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "provenance pinterest" }))];
+    let demandes = [appel(1, "chercher", json!({})), appel(2, "chercher", json!({ "mots": "ranger" })), appel(3, "chercher", json!({ "mots": "source pinterest" })), appel(4, "chercher", json!({ "mots": "sort" }))];
     let noms = |reponse: &Value| -> Vec<String> { reponse["result"]["structuredContent"]["commandes"].as_array().unwrap().iter().map(|c| c["nom"].as_str().unwrap().to_string()).collect() };
 
     let r = b.mcp_role("pilote", &demandes);
@@ -87,7 +87,8 @@ fn chercher_donne_la_table_des_commandes_que_le_role_ouvre_puis_le_detail_d_une(
     // Un rôle de lecture ne voit que ce qui se lit : on ne lui annonce que cela, et il ne perd pas un appel à essayer le reste.
     let r = b.mcp_role("lecture", &demandes);
     assert_eq!(noms(&r[0]), ["list", "categories", "images", "show", "groups", "search", "credits", "clips", "status", "calls", "roles"]);
-    assert_eq!(noms(&r[1]), ["list", "categories"], "« sort » n'est pas annoncée : il reste les commandes qui en parlent");
+    assert_eq!(noms(&r[1]), [] as [&str; 0], "« sort » n'est pas annoncée, sous son ancien mot non plus");
+    assert_eq!(noms(&r[3]), ["list", "categories"], "il reste les commandes qui en parlent, dans leurs résumés en anglais");
     // Un assistant voit aussi ce qu'il peut proposer et déposer ; sans rôle dit, l'outil branché est un assistant.
     for r in [b.mcp_role("assistant", &demandes), b.mcp(&demandes)] {
         assert_eq!(noms(&r[0]).len(), 20);
@@ -315,7 +316,7 @@ fn un_role_de_lecture_lit_les_extraits_animes_sans_en_decouper_en_regler_ni_en_r
         un("extraits", json!({ "nom": "une-balade", "retirer": "le-meunier" })),
         un("regler", json!({ "nom": "une-balade", "extrait": "le-meunier", "cadence": 6 })),
         un("extraire", json!({ "nom": "une-balade", "element": "Le meunier", "debut": 0, "fin": 1 })),
-        appel(5, "chercher", json!({ "mots": "extrait" })),
+        appel(5, "chercher", json!({ "mots": "animated clips" })),
     ]);
     let ferme = |quoi: &str| format!("« {quoi} » est fermé au rôle « read ».");
 

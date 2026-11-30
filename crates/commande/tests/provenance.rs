@@ -101,3 +101,13 @@ fn provenance_refuse_ce_qui_n_a_pas_de_sens_sans_rien_ecrire() {
     assert_eq!(erreur(&["provenance", "--source", "moi"]), "Il manque ce qui change de provenance.\nDonne une collection, ou une photo ajoutée à une vidéo : « reference/image.jpg ».\n");
     assert_eq!(b.lire("references/mon-trajet/reference.json"), avant);
 }
+
+/// C283 : les rangs et la phrase de « provenance », en anglais. Les valeurs tapées (moi, pinterest) ne changent pas.
+#[test]
+fn les_provenances_se_lisent_en_anglais() {
+    let b = canal();
+    assert_eq!(b.anglais(&["provenance", "mon-trajet", "--source", "moi"]).sortie, "1 image moved to “My own”\n");
+    assert_eq!(b.anglais(&["images", "--in", CANAL]).sortie, "Pinterest\t3 images\nOther videos\t2 images\nMy own\t1 image\n");
+    assert_eq!(b.anglais(&["provenance", "une-balade/photo-pont.jpg", "canal-ambiance", "--source", "moi"]).sortie, "3 images moved to “My own”\n");
+    assert_eq!(b.anglais(&["provenance", "une-balade", "--source", "moi"]).erreur, "une-balade is a video.\nPoint to one of its added photos: “une-balade/image.jpg”.\n");
+}

@@ -68,7 +68,7 @@ pub(crate) fn permise<'a>(valeur: &'a str, permises: &[&str], quoi: &str) -> Ren
     if valeur.is_empty() || permises.contains(&valeur) {
         return Ok(Some(valeur).filter(|v| !v.is_empty()));
     }
-    Err(Souci::new(format!("{quoi} : {valeur}"), format!("Choisis parmi : {}.", permises.join(", "))))
+    Err(Souci::new(dire!("{quoi}: {valeur}", "{quoi} : {valeur}"), dire!("Choose among: {}.", "Choisis parmi : {}.", permises.join(", "))))
 }
 
 /// Une liste de catégories ou d'usages, sans doublon ; une valeur hors de la liste permise est refusée.
@@ -89,8 +89,8 @@ pub(crate) fn textes_de(valeur: &Value) -> Vec<String> {
 /// « reference/image.jpg » désigne une image du dépôt : rend sa référence et son fichier. Un chemin tordu ou une image absente sont refusés.
 fn image_de<'a>(depot: &Path, id: &'a str) -> Rendu<(&'a str, &'a str)> {
     chemin_d_image(depot, id).and_then(|_| id.split_once('/')).ok_or_else(|| Souci::inconnu(
-        format!("Image inconnue : {id}"),
-        "Une image se désigne par « reference/image.jpg » ; la commande « search » les liste.",
+        dire!("Unknown image: {id}", "Image inconnue : {id}"),
+        dire!("An image is written “reference/image.jpg”; the “search” command lists them.", "Une image se désigne par « reference/image.jpg » ; la commande « search » les liste."),
     ))
 }
 
@@ -100,7 +100,7 @@ pub(crate) fn a_completer(depot: &Path, chemin: &str, illisible: &str) -> Rendu<
     match lire_json(&fichier) {
         Some(Value::Object(objet)) => Ok(objet),
         _ if !fichier.exists() => Ok(Map::new()),
-        _ => Err(Souci::new(illisible, format!("Ouvre {chemin} et répare-le : écrire maintenant effacerait ce qu'il contient."))),
+        _ => Err(Souci::new(illisible, dire!("Open {chemin} and repair it: writing now would erase what it holds.", "Ouvre {chemin} et répare-le : écrire maintenant effacerait ce qu'il contient."))),
     }
 }
 
@@ -116,7 +116,7 @@ fn objet(valeur: Value) -> Map<String, Value> {
 pub fn decrire(depot: &Path, id: &str, donne: Texte) -> Rendu<Map<String, Value>> {
     let (reference, fichier) = image_de(depot, id)?;
     let chemin = format!("references/{reference}/textes.json");
-    let mut textes = a_completer(depot, &chemin, &format!("Les textes de {reference} sont illisibles."))?;
+    let mut textes = a_completer(depot, &chemin, &dire!("The texts of {reference} cannot be read.", "Les textes de {reference} sont illisibles."))?;
     // L'ordre des parties est celui de l'outil Node ; ce qui est déjà écrit garde sa place.
     let mut texte = objet(json!({ "sujet": "", "composition": "", "style": "", "art": "", "categories": [], "pour": [], "lien": "", "relu": false }));
     if let Some(Value::Object(ecrit)) = textes.get(fichier) {
@@ -125,7 +125,7 @@ pub fn decrire(depot: &Path, id: &str, donne: Texte) -> Rendu<Map<String, Value>
     let change = donne.parties.iter().any(Option::is_some) || donne.categories.is_some() || donne.pour.is_some();
     // Une IA qui réécrit des textes par lot ne passe pas sur ceux qu'il a relus.
     if change && texte["relu"] == true && donne.relu.is_none() {
-        return Err(Souci::new(format!("Le texte de {id} est relu : il ne se change pas par mégarde."), "Pour le changer quand même, ajoute --reviewed : il reste relu."));
+        return Err(Souci::new(dire!("The text of {id} is reviewed: it is not changed by accident.", "Le texte de {id} est relu : il ne se change pas par mégarde."), dire!("To change it anyway, add --reviewed: it stays reviewed.", "Pour le changer quand même, ajoute --reviewed : il reste relu.")));
     }
     for (partie, mots) in PARTIES.iter().zip(donne.parties) {
         if let Some(mots) = mots {
@@ -135,13 +135,13 @@ pub fn decrire(depot: &Path, id: &str, donne: Texte) -> Rendu<Map<String, Value>
     // Le lien sera cliquable dans la page : seule une adresse du web passe.
     let lien = texte["lien"].as_str().unwrap_or("");
     if !lien.is_empty() && !lien.starts_with("http://") && !lien.starts_with("https://") {
-        return Err(Souci::new(format!("Lien refusé : {lien}"), "Donne l'adresse http ou https de la page d'où vient l'image."));
+        return Err(Souci::new(dire!("Link refused: {lien}", "Lien refusé : {lien}"), dire!("Give the http or https address of the page the image comes from.", "Donne l'adresse http ou https de la page d'où vient l'image.")));
     }
     if let Some(categories) = donne.categories {
-        texte.insert("categories".into(), json!(parmi(&categories, &FAMILLES, "Catégorie inconnue")?));
+        texte.insert("categories".into(), json!(parmi(&categories, &FAMILLES, &dire!("Unknown category", "Catégorie inconnue"))?));
     }
     if let Some(pour) = donne.pour {
-        texte.insert("pour".into(), json!(parmi(&pour, &USAGES, "Usage inconnu")?));
+        texte.insert("pour".into(), json!(parmi(&pour, &USAGES, &dire!("Unknown use", "Usage inconnu"))?));
     }
     if let Some(relu) = donne.relu {
         texte.insert("relu".into(), relu.into());
@@ -177,17 +177,17 @@ pub fn groupes(depot: &Path) -> Vec<Groupe> {
 pub fn grouper(depot: &Path, titre: &str, donne: Regroupement) -> Rendu<Groupe> {
     let titre = titre.trim();
     if titre.is_empty() {
-        return Err(Souci::new("Il manque le titre du groupe.", "Donne un titre court, par exemple « Contre-jour doré »."));
+        return Err(Souci::new(dire!("The group title is missing.", "Il manque le titre du groupe."), dire!("Give a short title, for example “Golden backlight”.", "Donne un titre court, par exemple « Contre-jour doré ».")));
     }
     let nom = slug(titre);
     let chemin = format!("groupes/{nom}.json");
     let mut groupe = objet(json!({ "titre": titre, "categorie": "", "pour": [], "texte": "", "images": [] }));
-    groupe.extend(a_completer(depot, &chemin, &format!("Le groupe {nom} est illisible."))?);
+    groupe.extend(a_completer(depot, &chemin, &dire!("The group {nom} cannot be read.", "Le groupe {nom} est illisible."))?);
     if let Some(categorie) = donne.categorie {
-        groupe.insert("categorie".into(), permise(categorie, &FAMILLES, "Catégorie inconnue")?.unwrap_or("").into());
+        groupe.insert("categorie".into(), permise(categorie, &FAMILLES, &dire!("Unknown category", "Catégorie inconnue"))?.unwrap_or("").into());
     }
     if let Some(pour) = donne.pour {
-        groupe.insert("pour".into(), json!(parmi(&pour, &USAGES, "Usage inconnu")?));
+        groupe.insert("pour".into(), json!(parmi(&pour, &USAGES, &dire!("Unknown use", "Usage inconnu"))?));
     }
     if let Some(texte) = donne.texte {
         groupe.insert("texte".into(), court(texte, MAX_TEXTE, "texte")?.into());
@@ -202,7 +202,7 @@ pub fn grouper(depot: &Path, titre: &str, donne: Regroupement) -> Rendu<Groupe> 
         }
         groupe.insert("images".into(), json!(siennes));
     }
-    fs::create_dir_all(depot.join("groupes")).map_err(|e| Souci::new(format!("Le dossier des groupes n'a pas pu être créé : {e}"), ""))?;
+    fs::create_dir_all(depot.join("groupes")).map_err(|e| Souci::new(dire!("The groups folder could not be created: {e}", "Le dossier des groupes n'a pas pu être créé : {e}"), ""))?;
     let groupe = Value::Object(groupe);
     ecrire_json(&depot.join(chemin), &groupe)?;
     Ok(groupe_lu(&nom, &groupe))
@@ -212,9 +212,9 @@ pub fn grouper(depot: &Path, titre: &str, donne: Regroupement) -> Rendu<Groupe> 
 /// trouver, sans accent ni majuscule, dans le texte de l'image, le titre ou l'auteur de sa référence, ou le titre d'un de
 /// ses groupes. Une image hérite de la catégorie et des usages de ses groupes.
 pub fn chercher(depot: &Path, filtres: Filtres) -> Rendu<Trouvailles> {
-    let categorie = permise(filtres.categorie.unwrap_or(""), &FAMILLES, "Catégorie inconnue")?;
-    let pour = permise(filtres.pour.unwrap_or(""), &USAGES, "Usage inconnu")?;
-    let source = permise(filtres.source.unwrap_or(""), &[&["video"][..], &SOURCES[..]].concat(), "Provenance inconnue")?;
+    let categorie = permise(filtres.categorie.unwrap_or(""), &FAMILLES, &dire!("Unknown category", "Catégorie inconnue"))?;
+    let pour = permise(filtres.pour.unwrap_or(""), &USAGES, &dire!("Unknown use", "Usage inconnu"))?;
+    let source = permise(filtres.source.unwrap_or(""), &[&["video"][..], &SOURCES[..]].concat(), &dire!("Unknown source", "Provenance inconnue"))?;
     let mots: Vec<String> = filtres.mots.iter().flat_map(|m| sans_accent(m).split_whitespace().map(String::from).collect::<Vec<_>>()).collect();
     let dit = |textes: &[&str]| {
         let foin = sans_accent(&textes.join(" "));
@@ -258,7 +258,7 @@ pub fn chercher(depot: &Path, filtres: Filtres) -> Rendu<Trouvailles> {
 fn retirer_image(depot: &Path, id: &str) -> Rendu<()> {
     let (reference, fichier) = image_de(depot, id)?;
     let dir = depot.join("references").join(reference);
-    fs::remove_file(dir.join("images").join(fichier)).map_err(|e| Souci::new(format!("L'image {id} n'a pas pu être retirée : {e}"), ""))?;
+    fs::remove_file(dir.join("images").join(fichier)).map_err(|e| Souci::new(dire!("The image {id} could not be removed: {e}", "L'image {id} n'a pas pu être retirée : {e}"), ""))?;
     // « shift_remove » : les autres gardent leur place, comme dans l'outil Node.
     if let Some(Value::Object(mut textes)) = lire_json(&dir.join("textes.json")) && textes.shift_remove(fichier).is_some() {
         ecrire_json(&dir.join("textes.json"), &Value::Object(textes))?;
@@ -294,7 +294,7 @@ fn sans(porteur: &mut Value, image: &str) -> bool {
 /// Rend ce qui a été retiré : l'image, le nom du groupe.
 pub fn retirer(depot: &Path, image: Option<&str>, groupe: Option<&str>) -> Rendu<(Option<String>, Option<String>)> {
     if image.is_none() && groupe.is_none() {
-        return Err(Souci::new("Il manque ce qu'il faut retirer.", "Donne une image (une-balade/pont.jpg) ou un groupe (--group contre-jour)."));
+        return Err(Souci::new(dire!("What to remove is missing.", "Il manque ce qu'il faut retirer."), dire!("Give an image (une-balade/pont.jpg) or a group (--group contre-jour).", "Donne une image (une-balade/pont.jpg) ou un groupe (--group contre-jour).")));
     }
     if let Some(id) = image {
         image_de(depot, id)?;
@@ -303,13 +303,13 @@ pub fn retirer(depot: &Path, image: Option<&str>, groupe: Option<&str>) -> Rendu
     let groupe = groupe.map(|donne| {
         let nom = slug(donne);
         let fichier = depot.join("groupes").join(format!("{nom}.json"));
-        if fichier.is_file() { Ok((nom, fichier)) } else { Err(Souci::inconnu(format!("Groupe inconnu : {donne}"), "Les groupes sont listés par la commande « groups ».")) }
+        if fichier.is_file() { Ok((nom, fichier)) } else { Err(Souci::inconnu(dire!("Unknown group: {donne}", "Groupe inconnu : {donne}"), dire!("Groups are listed by the “groups” command.", "Les groupes sont listés par la commande « groups »."))) }
     }).transpose()?;
     if let Some(id) = image {
         retirer_image(depot, id)?;
     }
     if let Some((nom, fichier)) = &groupe {
-        fs::remove_file(fichier).map_err(|e| Souci::new(format!("Le groupe {nom} n'a pas pu être retiré : {e}"), ""))?;
+        fs::remove_file(fichier).map_err(|e| Souci::new(dire!("The group {nom} could not be removed: {e}", "Le groupe {nom} n'a pas pu être retiré : {e}"), ""))?;
     }
     Ok((image.map(String::from), groupe.map(|(nom, _)| nom)))
 }

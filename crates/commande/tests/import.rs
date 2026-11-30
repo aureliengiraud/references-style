@@ -352,3 +352,16 @@ fn importer_ecrit_les_memes_fichiers_que_l_outil_node() {
     }
     assert_eq!(Banc::noms(&b.videos.join("cartes-qui-mentent/originaux")), Banc::noms(&autre.videos.join("cartes-qui-mentent/originaux")));
 }
+
+/// C283 : la ligne d'un import et celle d'une image refusée, en anglais.
+#[test]
+fn importer_repond_en_anglais() {
+    let Some((b, ailleurs)) = essai() else { return };
+    std::fs::create_dir_all(&ailleurs).unwrap();
+    std::fs::write(ailleurs.join("notes.txt"), "x").unwrap();
+    let notes = ailleurs.join("notes.txt").display().to_string();
+
+    assert_eq!(b.anglais(&["import", &fabriquer_image(&ailleurs, "digue.png", "320x200"), &notes, "--name", "Essai"]).sortie,
+        "essai: 1 image added (digue.jpg)\nrefused: notes.txt (it is not a jpg, png or webp image)\n");
+    assert_eq!(b.anglais(&["import", &notes, "--name", "Essai"]).erreur, "No image imported (notes.txt: it is not a jpg, png or webp image).\nGive jpg, png or webp files, or a folder that holds some.\n");
+}

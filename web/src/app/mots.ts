@@ -14,49 +14,6 @@ const depuis = (secondes: number, instant: string, dire: (n: number, unite: stri
         ? dire(Math.floor(secondes / 3600), 'h')
         : dire(Math.floor(secondes / 86400), jour);
 
-/** Les mots du journal des appels, en anglais : le programme les écrit en français. */
-const PRIS: Record<string, string> = {
-  rien: 'nothing',
-  'rien : rôle inconnu': 'nothing: unknown role',
-  'rien : geste de la personne': "nothing: the person's own gesture",
-  référence: 'reference',
-  références: 'references',
-  catégorie: 'category',
-  catégories: 'categories',
-  image: 'image',
-  images: 'images',
-  fiche: 'sheet',
-  groupe: 'group',
-  groupes: 'groups',
-  résultat: 'result',
-  résultats: 'results',
-  'photo trouvée': 'photo found',
-  'photos trouvées': 'photos found',
-  crédit: 'credit',
-  crédits: 'credits',
-  extrait: 'clip',
-  extraits: 'clips',
-  ligne: 'line',
-  lignes: 'lines',
-  appel: 'call',
-  appels: 'calls',
-  rôle: 'role',
-  rôles: 'roles',
-  texte: 'text',
-  proposition: 'proposal',
-  'vidéo déposée': 'video added',
-  'vidéos déposées': 'videos added',
-  'texte déposé': 'text added',
-  'image déposée': 'image added',
-  'images déposées': 'images added',
-  'référence rangée': 'reference sorted',
-  'références rangées': 'references sorted',
-  changement: 'change',
-  commande: 'command',
-  commandes: 'commands',
-  "mode d'emploi": 'user guide',
-};
-
 export const FR = {
   code: 'fr' as 'fr' | 'en',
   /** Le bouton de langue porte le nom de l'autre langue, dans cette langue. */
@@ -227,8 +184,6 @@ export const FR = {
   resultats: { ok: 'ok', refuse: 'refusé', erreur: 'erreur' } as Record<string, string>,
   /** « il y a 3 h » : l'âge d'un appel, en secondes. */
   ilYA: (secondes: number) => depuis(secondes, "à l'instant", (n, unite) => `il y a ${n} ${unite}`, 'j'),
-  /** Ce que l'appelant a pris, tel que le programme l'écrit dans le journal. */
-  pris: (phrase: string) => phrase,
   quelOutil: '1. Quel outil se branche',
   sonRole: '2. Son rôle',
   rolesExpliques: {
@@ -419,14 +374,6 @@ export const EN: Mots = {
   aucunAppel: 'No call in this period.',
   resultats: { ok: 'ok', refuse: 'refused', erreur: 'error' },
   ilYA: (secondes) => depuis(secondes, 'just now', (n, unite) => `${n} ${unite} ago`, 'd'),
-  // ponytail: le journal est écrit en français par le programme ; ses phrases sont traduites ici, mot à mot.
-  // Une phrase que cette liste ne connaît pas reste en français : lui donner sa traduction quand le programme en gagne une.
-  pris: (phrase) => {
-    const ferme = /^rien : fermé au rôle (.+)$/.exec(phrase);
-    if (ferme) return `nothing: closed to the ${ferme[1]} role`;
-    const [, n, quoi] = /^(\d+) (.+)$/.exec(phrase) ?? [];
-    return PRIS[phrase] ?? (PRIS[quoi] ? `${n} ${PRIS[quoi]}` : phrase);
-  },
   quelOutil: '1. Which tool plugs in',
   sonRole: '2. Its role',
   rolesExpliques: {

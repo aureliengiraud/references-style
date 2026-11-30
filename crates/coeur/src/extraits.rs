@@ -23,7 +23,9 @@ const MAX_EXTRAIT: f64 = 20.0;
 const MAX_POSES: usize = 24;
 /// Deux images se comparent sur une grille de 32 × 32 points gris.
 const GRILLE: usize = 32;
-const PASSAGE: &str = "Donne un début et une fin en secondes, la fin après le début : --start 134 --end 136.5.";
+fn passage() -> &'static str {
+    mot!("Give a start and an end in seconds, the end after the start: --start 134 --end 136.5.", "Donne un début et une fin en secondes, la fin après le début : --start 134 --end 136.5.")
+}
 
 /// Ce que « extraire » demande.
 pub struct Extraction<'a> {
@@ -49,12 +51,13 @@ pub struct Retouche<'a> {
 }
 
 fn panne(e: io::Error) -> Souci {
-    Souci::new(format!("L'extrait n'a pas pu être rangé sur ce PC : {e}"), "")
+    Souci::new(dire!("The clip could not be stored on this PC: {e}", "L'extrait n'a pas pu être rangé sur ce PC : {e}"), "")
 }
 
-/// Un nombre dit comme on le lit : 2,6 ; un chiffre après la virgule au plus.
+/// Un nombre dit comme on le lit : 2,6 en français, 2.6 en anglais ; un chiffre après la virgule au plus.
 fn virgule(n: f64) -> String {
-    ((n * 10.0).round() / 10.0).to_string().replace('.', ",")
+    let dit = ((n * 10.0).round() / 10.0).to_string();
+    if crate::langue::francais() { dit.replace('.', ",") } else { dit }
 }
 
 /// Un nombre écrit comme l'outil Node l'écrit dans un fichier : 12 et non 12.0.
@@ -64,13 +67,13 @@ fn nombre(n: f64) -> Value {
 
 fn en_liste(mots: &[&str]) -> String {
     match mots {
-        [debut @ .., dernier] if !debut.is_empty() => format!("{} et {dernier}", debut.join(", ")),
+        [debut @ .., dernier] if !debut.is_empty() => dire!("{} and {dernier}", "{} et {dernier}", debut.join(", ")),
         _ => mots.concat(),
     }
 }
 
 fn manque_l_element() -> Souci {
-    Souci::new("Il manque le nom de l'élément.", "Donne un nom court, par exemple « L'ouvrier à la pioche ».")
+    Souci::new(mot!("The name of the element is missing.", "Il manque le nom de l'élément."), mot!("Give a short name, for example “The worker with the pickaxe”.", "Donne un nom court, par exemple « L'ouvrier à la pioche »."))
 }
 
 /// Le nom donné à ce que l'extrait montre : court, et jamais vide.
@@ -83,7 +86,7 @@ fn dossier_d_extrait(lieux: &Lieux, nom: &str, extrait: &str) -> Rendu<PathBuf> 
     reference_nommee(&lieux.depot, nom)?;
     let dir = lieux.videos.join(nom).join("extraits").join(extrait);
     if slug(extrait) != extrait || !dir.join("extrait.json").is_file() {
-        return Err(Souci::inconnu(format!("Extrait inconnu : {extrait}"), "Les extraits d'une vidéo sont listés par la commande « clips »."));
+        return Err(Souci::inconnu(dire!("Unknown clip: {extrait}", "Extrait inconnu : {extrait}"), mot!("The clips of a video are listed by the “clips” command.", "Les extraits d'une vidéo sont listés par la commande « clips ».")));
     }
     Ok(dir)
 }
@@ -96,8 +99,8 @@ fn fiche_d_extrait(dir: &Path) -> Rendu<Map<String, Value>> {
         Some(Value::Object(e)) if e.get("debut").is_some_and(Value::is_number) && e.get("fin").is_some_and(Value::is_number)
             && e.get("poses").and_then(Value::as_array).is_some_and(|poses| poses.iter().all(|p| p["fichier"].is_string())) => Ok(e),
         _ => Err(Souci::new(
-            format!("L'extrait {} est illisible.", dir.file_name().unwrap_or_default().to_string_lossy()),
-            format!("Ouvre {} et répare-le, ou refais l'extrait : « extract » avec --replace.", fichier.display()),
+            dire!("The clip {} cannot be read.", "L'extrait {} est illisible.", dir.file_name().unwrap_or_default().to_string_lossy()),
+            dire!("Open {} and repair it, or redo the clip: “extract” with --replace.", "Ouvre {} et répare-le, ou refais l'extrait : « extract » avec --replace.", fichier.display()),
         )),
     }
 }
@@ -119,34 +122,40 @@ fn extrait_lu(dir: &Path) -> Rendu<Value> {
     let texte = |cle: &str| e.get(cle).and_then(Value::as_str).unwrap_or("");
     let pris = |cle: &str| e.get(cle).cloned().unwrap_or(Value::Null);
     let (element, genre, ici) = (texte("element"), texte("genre"), dir.display().to_string());
-    let s = |n: f64| if n > 1.0 { "s" } else { "" };
+    // Le pluriel : à partir de deux en français, tout sauf un en anglais.
+    let francais = crate::langue::francais();
+    let s = |n: f64| if (francais && n > 1.0) || (!francais && n != 1.0) { "s" } else { "" };
     let gardees: Vec<&str> = e["poses"].as_array().into_iter().flatten().filter(|p| p["gardee"] == true)
         .map(|p| p["fichier"].as_str().unwrap_or("")).map(|f| f.get(..2).unwrap_or(f)).collect();
     let n = gardees.len() as f64;
     let duree = e["fin"].as_f64().unwrap_or(0.0) - e["debut"].as_f64().unwrap_or(0.0);
     let cadence = e.get("cadence").and_then(Value::as_f64).unwrap_or(0.0);
     let seul = cadence == 0.0 || UN_DESSIN.contains(&genre);
-    let dessins = format!("{n} dessin{}", s(n));
-    let par_seconde = format!("{} dessin{} par seconde", pris("cadence"), s(cadence));
-    let secondes = format!("{} seconde{}", virgule(duree), if duree >= 2.0 { "s" } else { "" });
-    let detail = if seul { format!("1 dessin · {} s", virgule(duree)) } else { format!("{n} pose{} · {par_seconde} · {} s", s(n), virgule(duree)) };
+    let dessins = dire!("{n} drawing{}", "{n} dessin{}", s(n));
+    let par_seconde = dire!("{} drawing{} per second", "{} dessin{} par seconde", pris("cadence"), s(cadence));
+    let secondes = dire!("{} second{}", "{} seconde{}", virgule(duree), if (francais && duree >= 2.0) || (!francais && duree != 1.0) { "s" } else { "" });
+    let detail = if seul { dire!("1 drawing · {} s", "1 dessin · {} s", virgule(duree)) } else { format!("{n} pose{} · {par_seconde} · {} s", s(n), virgule(duree)) };
     let image = if seul {
-        format!("Dessine ma version de « {element} » en une seule image, sur fond uni. Suis le modèle 01. Garde mon style, pas celui du modèle.")
+        dire!("Draw my version of “{element}” in a single image, on a plain background. Follow model 01. Keep my style, not that of the model.",
+            "Dessine ma version de « {element} » en une seule image, sur fond uni. Suis le modèle 01. Garde mon style, pas celui du modèle.")
     } else {
-        format!("Dessine ma version de « {element} » en {n} image{}, une par pose, sur fond uni. Même taille et même cadrage dans chaque image. \
-                 Suis les poses des modèles {}. Garde mon style, pas celui des modèles.", s(n), en_liste(&gardees))
+        dire!("Draw my version of “{element}” in {n} image{}, one per pose, on a plain background. Same size and same framing in every image. Follow the poses of models {}. Keep my style, not that of the models.",
+            "Dessine ma version de « {element} » en {n} image{}, une par pose, sur fond uni. Même taille et même cadrage dans chaque image. Suis les poses des modèles {}. Garde mon style, pas celui des modèles.",
+            s(n), en_liste(&gardees))
     };
     let motion = if seul {
-        format!("Pose mon dessin de « {element} » sur mon fond et fais-le {} comme dans le modèle clip.mkv ({secondes}).", if genre == "rotation" { "tourner" } else { "glisser" })
+        dire!("Place my drawing of “{element}” on my background and make it {} as in the model clip.mkv ({secondes}).",
+            "Pose mon dessin de « {element} » sur mon fond et fais-le {} comme dans le modèle clip.mkv ({secondes}).", if genre == "rotation" { mot!("turn", "tourner") } else { mot!("slide", "glisser") })
     } else if genre == "effet" {
-        format!("Pose mes {dessins} de « {element} » par-dessus mon image, dans l'ordre, {par_seconde}, une seule fois.")
+        dire!("Place my {dessins} of “{element}” over my image, in order, {par_seconde}, only once.", "Pose mes {dessins} de « {element} » par-dessus mon image, dans l'ordre, {par_seconde}, une seule fois.")
     } else {
         let ordre: Vec<String> = e.get("ordre").and_then(Value::as_array).into_iter().flatten().map(Value::to_string).collect();
-        format!("Pose mes {dessins} de « {element} » au même endroit sur mon fond. Fais-les défiler {} (ordre {}), {par_seconde}, pendant {secondes}, puis recommence.",
-            if texte("sens") == "allerRetour" { "en aller et retour" } else { "en rond" }, ordre.join(", "))
+        dire!("Place my {dessins} of “{element}” at the same spot on my background. Play them {} (order {}), {par_seconde}, for {secondes}, then start again.",
+            "Pose mes {dessins} de « {element} » au même endroit sur mon fond. Fais-les défiler {} (ordre {}), {par_seconde}, pendant {secondes}, puis recommence.",
+            if texte("sens") == "allerRetour" { mot!("back and forth", "en aller et retour") } else { mot!("in a loop", "en rond") }, ordre.join(", "))
     };
-    let rotoscopie = format!("Détoure « {element} » dans clip.mkv et rends une image par pose, sur fond transparent.");
-    let pied = format!("\nDossier du modèle : {ici}");
+    let rotoscopie = dire!("Cut “{element}” out of clip.mkv and return one image per pose, on a transparent background.", "Détoure « {element} » dans clip.mkv et rends une image par pose, sur fond transparent.");
+    let pied = dire!("\nModel folder: {ici}", "\nDossier du modèle : {ici}");
     let mut lu = json!({ "nom": dir.file_name().unwrap_or_default().to_string_lossy() });
     for cle in ["element", "genre", "debut", "fin", "cadre", "images_par_seconde", "poses", "suite", "cadence", "sens", "ordre", "note", "cree_le"] {
         lu[cle] = pris(cle);
@@ -194,10 +203,10 @@ pub fn regler_extrait(lieux: &Lieux, nom: &str, extrait: &str, r: Retouche) -> R
         let gardees: Vec<String> = donnees.iter().map(|p| format!("{:0>2}.png", p.strip_suffix(".png").unwrap_or(p))).collect();
         let poses = e.get_mut("poses").and_then(Value::as_array_mut).expect("une fiche lue a ses poses");
         if let Some(inconnue) = gardees.iter().find(|g| !poses.iter().any(|p| p["fichier"] == **g)) {
-            return Err(Souci::new(format!("Pose inconnue : {inconnue}"), "Choisis parmi les poses de cet extrait."));
+            return Err(Souci::new(dire!("Unknown pose: {inconnue}", "Pose inconnue : {inconnue}"), mot!("Choose among the poses of this clip.", "Choisis parmi les poses de cet extrait.")));
         }
         if gardees.is_empty() {
-            return Err(Souci::new("Garde au moins une pose.", "Coche celle que tu veux garder."));
+            return Err(Souci::new(mot!("Keep at least one pose.", "Garde au moins une pose."), mot!("Tick the one you want to keep.", "Coche celle que tu veux garder.")));
         }
         for pose in poses {
             pose["gardee"] = gardees.iter().any(|g| pose["fichier"] == **g).into();
@@ -205,11 +214,11 @@ pub fn regler_extrait(lieux: &Lieux, nom: &str, extrait: &str, r: Retouche) -> R
     }
     if let Some(cadence) = r.cadence {
         if !(1..=30).contains(&cadence) {
-            return Err(Souci::new(format!("Cadence refusée : {cadence}"), "Donne un nombre de dessins par seconde, de 1 à 30."));
+            return Err(Souci::new(dire!("Rate refused: {cadence}", "Cadence refusée : {cadence}"), mot!("Give a number of drawings per second, from 1 to 30.", "Donne un nombre de dessins par seconde, de 1 à 30.")));
         }
         e.insert("cadence".into(), cadence.into());
     }
-    for (cle, donne, permises, quoi) in [("sens", r.sens, &SENS[..], "Sens inconnu"), ("genre", r.genre, &GENRES[..], "Genre inconnu")] {
+    for (cle, donne, permises, quoi) in [("sens", r.sens, &SENS[..], mot!("Unknown direction", "Sens inconnu")), ("genre", r.genre, &GENRES[..], mot!("Unknown kind", "Genre inconnu"))] {
         if let Some(choix) = permise(donne.unwrap_or(""), permises, quoi)? {
             e.insert(cle.into(), choix.into());
         }
@@ -269,34 +278,34 @@ static TRAVAUX: AtomicU32 = AtomicU32::new(0);
 pub fn extraire(lieux: &Lieux, nom: &str, d: Extraction) -> Rendu<Value> {
     let fiche = reference_nommee(&lieux.depot, nom)?;
     let element = element_dit(d.element.unwrap_or(""))?;
-    let genre = permise(d.genre.unwrap_or(""), &GENRES, "Genre inconnu")?.unwrap_or("boucle");
+    let genre = permise(d.genre.unwrap_or(""), &GENRES, mot!("Unknown kind", "Genre inconnu"))?.unwrap_or("boucle");
     let (Some(debut), Some(fin)) = (d.debut, d.fin) else {
-        return Err(Souci::new("Il manque le début ou la fin du passage.", PASSAGE));
+        return Err(Souci::new(mot!("The start or the end of the passage is missing.", "Il manque le début ou la fin du passage."), passage()));
     };
     if !(debut >= 0.0 && fin > debut) {
-        return Err(Souci::new(format!("Passage refusé : de {debut} à {fin}."), PASSAGE));
+        return Err(Souci::new(dire!("Passage refused: from {debut} to {fin}.", "Passage refusé : de {debut} à {fin}."), passage()));
     }
     let duree = fin - debut;
     if duree > MAX_EXTRAIT {
-        return Err(Souci::new(format!("Un extrait dure {MAX_EXTRAIT} secondes au plus ; celui-ci en ferait {}.", virgule(duree)), "Rapproche le début et la fin."));
+        return Err(Souci::new(dire!("A clip lasts {MAX_EXTRAIT} seconds at most; this one would last {}.", "Un extrait dure {MAX_EXTRAIT} secondes au plus ; celui-ci en ferait {}.", virgule(duree)), mot!("Bring the start and the end closer.", "Rapproche le début et la fin.")));
     }
     let seuil = d.seuil.unwrap_or(14.0);
     if !(0.0..=255.0).contains(&seuil) {
-        return Err(Souci::new(format!("Seuil refusé : {seuil}"), "Donne un nombre de 0 à 255 : plus bas, plus de poses."));
+        return Err(Souci::new(dire!("Threshold refused: {seuil}", "Seuil refusé : {seuil}"), mot!("Give a number from 0 to 255: lower, more poses.", "Donne un nombre de 0 à 255 : plus bas, plus de poses.")));
     }
     // Des nombres entiers, rien d'autre : ils entrent dans un filtre de ffmpeg. Largeur et hauteur paires, pour l'encodeur.
     let cadre = d.cadre.map(|c| {
         let points: Option<Vec<u32>> = c.iter().map(|n| u32::try_from(*n).ok()).collect();
         match points.as_deref() {
             Some(&[x, y, l, h]) if l - l % 2 >= 16 && h - h % 2 >= 16 => Ok([x, y, l - l % 2, h - h % 2]),
-            _ => Err(Souci::new("Cadre refusé.", "Donne quatre nombres entiers (x, y, largeur, hauteur) : un cadre de 16 pixels de côté au moins, dans l'image.")),
+            _ => Err(Souci::new(mot!("Crop refused.", "Cadre refusé."), mot!("Give four whole numbers (x, y, width, height): a crop at least 16 pixels wide and high, inside the image.", "Donne quatre nombres entiers (x, y, largeur, hauteur) : un cadre de 16 pixels de côté au moins, dans l'image."))),
         }
     }).transpose()?;
     let video = video_de(lieux, &fiche)?;
     let cle = slug(element);
     let dir = lieux.videos.join(nom).join("extraits").join(&cle);
     if dir.exists() && !d.remplacer {
-        return Err(Souci::new(format!("Un extrait porte déjà ce nom : {cle}"), "Donne un autre nom, ou remplace-le."));
+        return Err(Souci::new(dire!("A clip already has this name: {cle}", "Un extrait porte déjà ce nom : {cle}"), mot!("Give another name, or replace it.", "Donne un autre nom, ou remplace-le.")));
     }
     // Tout se fabrique dans un dossier provisoire : un échec ne laisse rien, un remplacement ne casse pas l'ancien avant d'avoir le nouveau.
     let travail = lieux.videos.join(nom).join(format!(".extrait-{}-{}", process::id(), TRAVAUX.fetch_add(1, Ordering::Relaxed)));
@@ -341,12 +350,12 @@ fn fabriquer(video: &Path, travail: &Path, m: Mesure) -> Rendu<()> {
     if let (Some([x, y, l, h]), Some((largeur, hauteur))) = (cadre, taille_lue(&journal))
         && (u64::from(x) + u64::from(l) > largeur || u64::from(y) + u64::from(h) > hauteur)
     {
-        return Err(Souci::new(format!("Le cadre sort de l'image ({largeur} × {hauteur})."), "Redessine-le dans l'image."));
+        return Err(Souci::new(dire!("The crop goes outside the image ({largeur} × {hauteur}).", "Le cadre sort de l'image ({largeur} × {hauteur})."), mot!("Redraw it inside the image.", "Redessine-le dans l'image.")));
     }
     let temps = temps_des_plans(&journal);
     if !reussi || temps.is_empty() {
-        let derniere = journal.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("aucun message").trim();
-        return Err(Souci::new(format!("ffmpeg n'a pas pu découper l'extrait : {derniere}"), "Vérifie que le passage est bien dans la vidéo et le cadre dans l'image."));
+        let derniere = journal.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(mot!("no message", "aucun message")).trim();
+        return Err(Souci::new(dire!("ffmpeg could not cut the clip: {derniere}", "ffmpeg n'a pas pu découper l'extrait : {derniere}"), mot!("Check that the passage is inside the video and the crop inside the image.", "Vérifie que le passage est bien dans la vidéo et le cadre dans l'image.")));
     }
 
     // Deux images qui se ressemblent sur une grille de 32 × 32 sont la même pose : un ouvrier qui revient à sa première position n'en fait pas une quatrième.

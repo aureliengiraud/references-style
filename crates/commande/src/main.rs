@@ -5,13 +5,139 @@
 mod mcp;
 mod page;
 
+use coeur::{dire, mot};
 use coeur::mots::{OPTIONS, PRESENTATION, VERBES, ancien, officiel};
-use coeur::{Appelant, Commande, Lieux, Porte, Rendu, Souci, annonce, appeler_note, catalogue, commande, commandes_ouvertes, compte, noter_l_aide, noter_la_panne};
+use coeur::{Appelant, Commande, Lieux, Porte, Rendu, Souci, annonce, appeler_note, catalogue, commande, commandes_ouvertes, compte, note, noter_l_aide, noter_la_panne};
 use serde_json::{Map, Value, json};
 use std::process::ExitCode;
 
-const MODE_D_EMPLOI: &str = "Références de style, en Rust : les commandes déjà passées de l'outil Node.
+/// Le mode d'emploi : en anglais, ou en français pour qui l'a demandé. Les deux se suivent ligne pour ligne.
+fn mode_d_emploi() -> &'static str {
+    mot!("Style references, in Rust: the commands already moved over from the Node tool.
+The words to type are in English. The old French words still pass, silently: they are no longer shown.
+Answers are in English: add --fr, anywhere on the line, for French.
+
+  reference list [--in \"Category[/Folder]\" | --unsorted]
+      One line per reference: name, title, author, link, series.
+  reference sort <name…> [--series \"<series>\"] --in \"Category[/Folder]\"
+      Sorts references, or a whole series. The category and the folder are created if needed.
+      --in \"\" puts them back to unsorted. No file moves: the category is written in the sheet.
+  reference categories
+      The categories, their folders, their number of references, their thumbnail, and what is left to sort.
+  reference category \"Category[/Folder]\" [--title \"<title>\"] [--thumbnail <reference/image.jpg>] [--remove]
+      Creates a category or a folder, changes its title or its thumbnail, removes it if it is empty.
+  reference images [--in \"Category[/Folder]\"] [--source pinterest|video|moi|midjourney|web|fichier]
+      The images by source: Pinterest, other videos, my own. With --source: their names, one per line.
+  reference provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
+      Says where a collection comes from, or a photo added to a video. \"moi\": your own photos.
+  reference show <name> [--title \"<new title>\"] [--why \"<what you like in this style>\"] [--images 000m04s.jpg,002m14s.jpg]
+      The sheet of a reference: its kept images, its added photos, the images cut on this PC, where to read its text.
+      --title renames it: its folder follows, in the repository and on the PC, with the groups and thumbnails that cite its images.
+      --images: its kept images become exactly these (ten at most), taken among the images cut on this PC.
+  reference cut <name> [--threshold 0.3]
+      Cuts the video into images again on this PC (ffmpeg) and keeps ten at most, spread out, in the repository.
+      A lower threshold gives more images, a higher one gives fewer.
+  reference capture <name> --second 134.5
+      Adds the image of this second to the cut images. It waits on this PC: \"show --images\" keeps it.
+  reference transcribe <name>
+      Redoes the text of the video (transcript.md): its subtitles, otherwise its audio transcribed by Whisper (in ffmpeg).
+  reference add <link> [--name <name>] [--why \"<what you like in this style>\"] [--series \"<series>\"] [--text-only]
+      A YouTube or Instagram link becomes a reference: the video comes to this PC (yt-dlp); its sheet, its text
+      and ten images at most go into the repository. --text-only: the sheet and the text only; the same link without --text-only brings the video.
+  reference import [files, folders or https://… addresses] --name \"Jamie Jones\" [--source pinterest|midjourney|web|fichier|moi] [--author \"…\"] [--element \"The boats\"]
+      Images from this PC enter a collection, created if needed, or the sheet of a video if that is its name:
+      a light copy in the repository, the original on this PC. Without a path: the images of the \"_a-trier\" folder, which leave it.
+      The address of an image chosen on the web: it is downloaded (30 MB at most) and the address becomes its original link.
+      With the name of a board and --element, the images go into that element.
+  reference batch <link of a YouTube channel or playlist> [--words map,carte] [--max 20] [--text-only] [--series \"<series>\"] [--pause 10]
+      The videos of a channel, in passes: twenty at most at a time, ten seconds between two. What is already there is not redone:
+      running the same command again resumes where the batch stopped. --max 0 counts without taking anything. --words keeps only the titles
+      that carry one of these words. --text-only: the sheets and the texts only; the same batch without --text-only brings the videos.
+      A failed video is noted and the batch goes on. If the platform blocks, the batch stops: come back later, do not insist.
+  reference describe <reference/image.jpg> [--subject \"…\"] [--composition \"…\"] [--style \"…\"] [--art \"…\"]
+        [--categories style,composition,art-digital] [--use storyboard,parallaxe,texte-video] [--link https://…] [--reviewed]
+      Writes or retouches the text of an image; with nothing given, returns it as it is (with --json).
+      A reviewed text is not changed by accident: --reviewed must be given again.
+  reference group \"<title>\" [--images reference/image.jpg,…] [--category style] [--use parallaxe] [--text \"…\"] [--replace]
+      Creates or completes a group: images and a text that go together (without an image, it is a theme).
+      --replace: the images given become the exact list of the group.
+  reference search [words…] [--category style|composition|art-digital] [--use storyboard|parallaxe|texte-video] [--source video|pinterest|…]
+      One line per image or group found. Every word counts; capitals and accents do not.
+  reference groups
+      One line per group.
+  reference remove [reference/image.jpg] [--group <name>]
+      Removes an image from its reference, its texts and the groups; the original stays on this PC.
+      --group removes a group; its images stay.
+  reference link <name> --pinterest https://www.pinterest.com/<account>/<board>/
+      Links a Pinterest board to the reference: only its pins not taken yet will enter. The board must be public.
+  reference sync [name…]
+      Takes the new images of the linked boards (gallery-dl reads the board); one line per reference. Without a name: every linked board.
+      A pin taken does not come back, even if its image is removed. If Pinterest refuses, do not insist: come back later.
+  reference board \"<title>\" [--elements \"The lighthouse=Sablons lighthouse,The boats\"] [--remove \"Element\"] [--element \"The boats\" --images coque.jpg,jetee.jpg]
+        [--styles un-trait-epais,RS-P07] [--origin SC-P03]
+      Creates or completes a board: the elements of a video (a place, a building, an object), each with its photos.
+      \"Element=words\" gives the search words of the element. --element and --images put images of the board into an element.
+      A removed element leaves its images in the board. \"show <board>\" shows its elements.
+      --styles: the references whose style the board reproduces; \"show <board> --json\" returns them with their words and their images.
+      --origin: the project code in the tool it comes from; the board is then found by it (reference show SC-P03).
+  reference commons <board> --element \"The lighthouse\" [--words \"red lantern\"]
+      Searches free photos on Wikimedia Commons; one line per photo: number, title, author, licence, size. Nothing is downloaded.
+  reference take <board> --element \"The lighthouse\" --photos 123,456
+      Puts these Commons photos into the element, with their author, their licence and their original page. Twenty at most at a time.
+  reference credits <board>
+      The text of the credits to put under the video: one line per Commons photo.
+  reference extract <name> --element \"The worker with the pickaxe\" --start 134 --end 136.5 [--crop x,y,width,height] [--kind boucle|rotation|deplacement|effet] [--threshold 14] [--replace]
+      Keeps an animated passage of the video as a model, twenty seconds at most (ffmpeg): clip.mkv, one drawing per pose, the rate and the direction measured.
+      rotation, deplacement: a single drawing. --threshold (0 to 255): lower gives more poses, higher gives fewer.
+      Everything stays on this PC, next to the video. --replace redoes a clip of the same name; the old one stays if the new one fails.
+  reference tune <name> --clip <clip> [--poses 1,3] [--rate 4] [--direction allerRetour|rond] [--kind …] [--note \"…\"] [--element \"…\"]
+      Tunes a clip: the poses kept, the number of drawings per second, the direction of the loop, its note, its displayed name.
+  reference clips <name> [--clip <clip>] [--remove <clip>]
+      One line per clip: name, kind, summary, folder. With --clip: the requests ready to paste into Studio Image,
+      Studio Motion and rotoscoping. --remove: the folder of the clip goes, the video stays.
+  reference status
+      What is installed on this PC and what is missing, with the gesture to install it.
+  reference calls [--since 1764370800]
+      The Code mode dashboard: the figures (calls, AIs, tools served, items taken, files added, proposals, refusals),
+      then one line per call, the last one first, fifty at most. With --json: who came, and the calls per reference.
+      --since: only the calls since that moment, in seconds since 1970.
+  reference roles
+      What it takes to plug another tool in: what each role opens, the tools of the suite with the role that usually suits them,
+      and the line to give to the tool. The program finds its library by itself, wherever it is launched from.
+
+  reference ui [--port 5200]
+      The page, on this machine only. It serves what \"npm run build\" built in web/dist.
+      When starting under Windows, it registers the app address \"references-style:\" for your account only: it is through it
+      that the launcher of the suite opens the tool. To remove it: reg delete HKCU\\Software\\Classes\\references-style /f
+  reference open
+      Opens the page in your browser, and starts it first if it is not running. It is what the app address launches.
+      Nothing is taken from what follows \"open\": a web page can send this address.
+
+  For an AI that writes a small program:
+  --json, on every command: the answer in JSON, always of the same shape.
+  reference schema [command]
+      What each command takes and what it returns, as JSON Schema.
+  reference mcp [--ai …] [--for SM] [--role parallax] [--reason \"…\"]
+      The MCP server, for an app without a terminal. Two tools: search, call.
+      Everything is commanded through it as through the command: it is the role given to the tool that opens or closes.
+
+  Code mode: who calls, and with which role. The same options in every tool of the suite.
+  reference [--ai claude-code] [--for SM] [--role parallax] [--reason \"…\"] <command> …
+      The AI that calls, the tool it works for (its code: SM, SV…), its role, and why in one sentence.
+      Before or after the name of the command, or through the variables SUITE_AI, SUITE_FOR, SUITE_ROLE, SUITE_REASON;
+      the option wins over the variable. --for always names the tool served; the use of an image or a group is said --use.
+      Roles: read, parallax, animation, map, images (they read); assistant (reads, proposes, adds); pilot (everything).
+      When no role is given, it is assistant. Saying nothing about yourself, it is you in your terminal: nothing is closed, nothing is noted.
+      Saying that a text is reviewed (--reviewed) stays your gesture: no role opens it.
+      Each reference has a code, given once (RS-P01): it is given in place of its name, and RS-P01/000m04s.jpg points to one of its images.
+      \"reference list --json\" gives the codes. They are kept next to the journal, in projets.json.
+      Each call of an AI or of another tool is noted in appels.jsonl, in the videos folder (or that of REFERENCES_JOURNAL):
+      who, for which tool, which command, how many things taken. Never a title, a text or a path.
+
+The screens of the page not redone yet are in: node outil/reference.mjs ui",
+"Références de style, en Rust : les commandes déjà passées de l'outil Node.
 Les mots à taper sont en anglais. Les anciens mots français passent encore, en silence : ils ne sont plus montrés.
+Les réponses sont en anglais : ajoute --fr, où tu veux sur la ligne, pour le français.
 
   reference list [--in \"Catégorie[/Dossier]\" | --unsorted]
       Une ligne par référence : nom, titre, auteur, lien, série.
@@ -130,7 +256,8 @@ Les mots à taper sont en anglais. Les anciens mots français passent encore, en
       Chaque appel d'une IA ou d'un autre outil est noté dans appels.jsonl, dans le dossier des vidéos (ou celui de REFERENCES_JOURNAL) :
       qui, pour quel outil, quelle commande, combien de choses prises. Jamais un titre, un texte ni un chemin.
 
-Les écrans de la page pas encore refaits sont dans : node outil/reference.mjs ui";
+Les écrans de la page pas encore refaits sont dans : node outil/reference.mjs ui")
+}
 
 /// Traduit la ligne de commande en arguments : les mots sans tiret vont dans l'argument des cibles,
 /// « --cle valeur » et « --cle=valeur » dans le leur, un drapeau vaut vrai. Rend aussi si la réponse est voulue en JSON.
@@ -156,7 +283,7 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
         let cle = ancien(OPTIONS, &option.replace('-', "_")).to_string();
         if !options.iter().any(|o| **o == cle) {
             let permises: Vec<String> = options.iter().map(|o| format!("--{}", officiel(OPTIONS, o).replace('_', "-"))).collect();
-            return Err(Souci::new(format!("Option inconnue pour « {nom} » : --{option}"), format!("Options de « {nom} » : {}.", permises.join(", "))));
+            return Err(Souci::new(dire!("Unknown option for “{nom}”: --{option}", "Option inconnue pour « {nom} » : --{option}"), dire!("Options of “{nom}”: {}.", "Options de « {nom} » : {}.", permises.join(", "))));
         }
         let valeur = if proprietes[&cle]["type"] == "boolean" {
             json!(true)
@@ -170,7 +297,7 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
                 Some(v) if proprietes[&cle]["type"] == "number" => v.parse::<f64>().ok().filter(|n| n.is_finite()).map_or(json!(v), |n| json!(n)),
                 Some(v) if proprietes[&cle]["type"] == "integer" => v.parse::<i64>().map_or(json!(v), |n| json!(n)),
                 Some(v) => json!(v),
-                None => return Err(Souci::new(format!("Il manque la valeur de --{option}."), "")),
+                None => return Err(Souci::new(dire!("The value of --{option} is missing.", "Il manque la valeur de --{option}."), "")),
             }
         };
         arguments.insert(cle, valeur);
@@ -178,8 +305,8 @@ fn lire(c: &Commande, args: &[String]) -> Rendu<(Value, bool)> {
     match c.cibles {
         Some((cle, true)) => { arguments.insert(cle.into(), json!(cibles)); }
         Some((cle, false)) if cibles.len() == 1 => { arguments.insert(cle.into(), json!(cibles[0])); }
-        Some((_, false)) if cibles.len() > 1 => return Err(Souci::new(format!("« {nom} » prend un seul nom."), "Mets-le entre guillemets s'il a plusieurs mots.")),
-        None if !cibles.is_empty() => return Err(Souci::new(format!("« {nom} » ne prend pas de nom : {}", cibles[0]), "")),
+        Some((_, false)) if cibles.len() > 1 => return Err(Souci::new(dire!("“{nom}” takes a single name.", "« {nom} » prend un seul nom."), mot!("Put it in quotes if it has several words.", "Mets-le entre guillemets s'il a plusieurs mots."))),
+        None if !cibles.is_empty() => return Err(Souci::new(dire!("“{nom}” takes no name: {}", "« {nom} » ne prend pas de nom : {}", cibles[0]), "")),
         _ => {}
     }
     Ok((Value::Object(arguments), en_json))
@@ -207,7 +334,7 @@ fn se_presenter(args: &[String]) -> Rendu<([Option<String>; 4], Vec<String>)> {
         });
         match (rang, option) {
             (Some((rang, anglais)), Some((o, collee))) => {
-                dit[usize::from(anglais)][rang] = Some(collee.map(String::from).or_else(|| suite.next().cloned()).ok_or_else(|| Souci::new(format!("Il manque la valeur de --{o}."), ""))?);
+                dit[usize::from(anglais)][rang] = Some(collee.map(String::from).or_else(|| suite.next().cloned()).ok_or_else(|| Souci::new(dire!("The value of --{o} is missing.", "Il manque la valeur de --{o}."), ""))?);
             }
             _ => {
                 if propres.is_none() && option.is_none() {
@@ -221,8 +348,10 @@ fn se_presenter(args: &[String]) -> Rendu<([Option<String>; 4], Vec<String>)> {
     Ok((std::array::from_fn(|rang| anglais[rang].take().or_else(|| anciens[rang].take())), reste))
 }
 
-fn pluriel(n: u64, mot: &str) -> String {
-    format!("{n} {mot}{}", if n > 1 { "s" } else { "" })
+/// « 0 référence » en français, « 0 references » en anglais.
+fn pluriel(n: u64, mot: impl AsRef<str>) -> String {
+    let seul = if coeur::langue::francais() { n <= 1 } else { n == 1 };
+    format!("{n} {}{}", mot.as_ref(), if seul { "" } else { "s" })
 }
 
 /// La réponse du cœur, en lignes à lire. Ce qui a été demandé dit parfois quoi en montrer.
@@ -240,19 +369,19 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             let s = if n > 1 { "s" } else { "" };
             let mut lignes: Vec<String> = liste(&r["creations"]).iter().map(texte).collect();
             lignes.push(match r["ou"].as_str() {
-                Some(ou) => format!("{} rangée{s} dans {ou}", pluriel(n, "référence")),
-                None => format!("{} remise{s} à ranger", pluriel(n, "référence")),
+                Some(ou) => dire!("{} sorted into {ou}", "{} rangée{s} dans {ou}", pluriel(n, dire!("reference", "référence"))),
+                None => dire!("{} put back to unsorted", "{} remise{s} à ranger", pluriel(n, dire!("reference", "référence"))),
             });
             lignes
         }
         "categories" => {
-            let ligne = |chemin: String, c: &Value| format!("{chemin}\t{}\t{}", pluriel(nombre(&c["nombre"]), "référence"), texte(&c["miniature"]));
+            let ligne = |chemin: String, c: &Value| format!("{chemin}\t{}\t{}", pluriel(nombre(&c["nombre"]), dire!("reference", "référence")), texte(&c["miniature"]));
             let mut lignes = Vec::new();
             for c in liste(&r["categories"]) {
                 lignes.push(ligne(texte(&c["titre"]), &c));
                 lignes.extend(liste(&c["dossiers"]).iter().map(|d| ligne(format!("{}/{}", texte(&c["titre"]), texte(&d["titre"])), d)));
             }
-            lignes.push(format!("À ranger\t{}", pluriel(nombre(&r["a_ranger"]), "référence")));
+            lignes.push(dire!("Unsorted\t{}", "À ranger\t{}", pluriel(nombre(&r["a_ranger"]), dire!("reference", "référence"))));
             lignes
         }
         "categorie" => vec![texte(&r["phrase"])],
@@ -262,104 +391,116 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
         }).collect(),
         "provenance" => {
             let n = nombre(&r["nombre"]);
-            vec![format!("{} passe{} dans « {} »", pluriel(n, "image"), if n > 1 { "nt" } else { "" }, texte(&r["rang"]))]
+            let (images, nt, rang) = (pluriel(n, "image"), if n > 1 { "nt" } else { "" }, texte(&r["rang"]));
+            vec![dire!("{images} moved to “{rang}”", "{images} passe{nt} dans « {rang} »")]
         }
         "fiche" => {
             let collection = r["plateforme"] == "images";
             let (duree, n) = (nombre(&r["duree"]), |cle: &str| liste(&r[cle]).len());
-            let identite = [texte(&r["auteur"]), if collection { "collection d'images".into() } else { texte(&r["plateforme"]) },
+            let identite = [texte(&r["auteur"]), if collection { dire!("image collection", "collection d'images") } else { texte(&r["plateforme"]) },
                 if duree > 0 { format!("{} min {:02} s", duree / 60, duree % 60) } else { String::new() }, texte(&r["url"])];
-            let mut comptes = vec![format!("Images gardées : {}", n("images"))];
+            let mut comptes = vec![dire!("Images kept: {}", "Images gardées : {}", n("images"))];
             if !collection {
-                comptes.push(format!("photos ajoutées : {}", n("photos")));
-                comptes.push(format!("images découpées sur ce PC : {}", n("plans")));
+                comptes.push(dire!("photos added: {}", "photos ajoutées : {}", n("photos")));
+                comptes.push(dire!("images cut on this PC: {}", "images découpées sur ce PC : {}", n("plans")));
             }
             let mut lignes = vec![
                 format!("{} ({})", texte(&r["titre"]), texte(&r["nom"])),
                 identite.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · "),
                 match (texte(&r["categorie"]), texte(&r["dossier"])) {
-                    (c, _) if c.is_empty() => "À ranger".into(),
-                    (c, d) if d.is_empty() => format!("Rangée dans {c}"),
-                    (c, d) => format!("Rangée dans {c}/{d}"),
+                    (c, _) if c.is_empty() => dire!("Unsorted", "À ranger"),
+                    (c, d) if d.is_empty() => dire!("Sorted into {c}", "Rangée dans {c}"),
+                    (c, d) => dire!("Sorted into {c}/{d}", "Rangée dans {c}/{d}"),
                 },
                 comptes.join(" · "),
-                format!("Dossier des images : {}", texte(&r["dossier_images"])),
-                format!("Texte : {}", if r["texte"] == true { texte(&r["transcript"]) } else { "pas encore".into() }),
-                format!("Fiche de style : {}", if texte(&r["style"]).is_empty() { "pas encore écrite".into() } else { format!("references/{}/style.md", texte(&r["nom"])) }),
+                dire!("Image folder: {}", "Dossier des images : {}", texte(&r["dossier_images"])),
+                dire!("Text: {}", "Texte : {}", if r["texte"] == true { texte(&r["transcript"]) } else { dire!("not yet", "pas encore") }),
+                dire!("Style sheet: {}", "Fiche de style : {}", if texte(&r["style"]).is_empty() { dire!("not written yet", "pas encore écrite") } else { format!("references/{}/style.md", texte(&r["nom"])) }),
             ];
             if !collection {
-                lignes.push(format!("Vidéo sur ce PC : {}", if r["video"] == true { "oui" } else { "non" }));
+                lignes.push(dire!("Video on this PC: {}", "Vidéo sur ce PC : {}", if r["video"] == true { dire!("yes", "oui") } else { dire!("no", "non") }));
             }
             if let Some(tableau) = r["pinterest"]["tableau"].as_str() {
-                lignes.push(format!("Tableau Pinterest : {tableau} (épingles prises : {})", nombre(&r["pinterest"]["prises"])));
+                lignes.push(dire!("Pinterest board: {tableau} (pins taken: {})", "Tableau Pinterest : {tableau} (épingles prises : {})", nombre(&r["pinterest"]["prises"])));
             }
             if let Some(elements) = r["elements"].as_array() {
                 let dits: Vec<String> = elements.iter().map(|e| format!("{} ({})", texte(&e["nom"]), pluriel(liste(&e["images"]).len() as u64, "image"))).collect();
-                lignes.push(format!("Éléments : {}", if dits.is_empty() { "aucun pour le moment".into() } else { dits.join(", ") }));
+                lignes.push(dire!("Elements: {}", "Éléments : {}", if dits.is_empty() { dire!("none yet", "aucun pour le moment") } else { dits.join(", ") }));
             }
             if !liste(&r["styles"]).is_empty() {
-                lignes.push(format!("Styles à reproduire : {}", liste(&r["styles"]).iter().map(|s| texte(&s["titre"])).collect::<Vec<_>>().join(", ")));
+                lignes.push(dire!("Styles to reproduce: {}", "Styles à reproduire : {}", liste(&r["styles"]).iter().map(|s| texte(&s["titre"])).collect::<Vec<_>>().join(", ")));
             }
             if !texte(&r["origine"]).is_empty() {
-                lignes.push(format!("Projet d'origine : {}", texte(&r["origine"])));
+                lignes.push(dire!("Origin project: {}", "Projet d'origine : {}", texte(&r["origine"])));
             }
             if !texte(&r["pourquoi"]).is_empty() {
-                lignes.push(format!("Pourquoi : {}", texte(&r["pourquoi"])));
+                lignes.push(dire!("Why: {}", "Pourquoi : {}", texte(&r["pourquoi"])));
             }
             lignes
         }
         "decouper" => {
             let (decoupees, gardees) = (nombre(&r["decoupees"]), liste(&r["images"]).len() as u64);
             let s = |n: u64| if n > 1 { "s" } else { "" };
-            vec![format!("{decoupees} image{} découpée{}, {gardees} gardée{} dans le dépôt", s(decoupees), s(decoupees), s(gardees))]
+            // Les accords du français n'ont pas de jumeau anglais : chaque langue prend ce qu'il lui faut, par son nom.
+            let (images, sd, sg) = (pluriel(decoupees, "image"), s(decoupees), s(gardees));
+            vec![dire!("{images} cut, {gardees} kept in the repository", "{decoupees} image{sd} découpée{sd}, {gardees} gardée{sg} dans le dépôt")]
         }
-        "capturer" => vec![format!("Image capturée : {}", texte(&r["image"]))],
-        "transcrire" => vec![format!("Transcript écrit ({}) : {}", pluriel(nombre(&r["lignes"]), "ligne"), texte(&r["transcript"]))],
+        "capturer" => vec![dire!("Image captured: {}", "Image capturée : {}", texte(&r["image"]))],
+        "transcrire" => vec![dire!("Transcript written ({}): {}", "Transcript écrit ({}) : {}", pluriel(nombre(&r["lignes"]), dire!("line", "ligne")), texte(&r["transcript"]))],
         "ajouter" => {
             let (nom, decoupees, gardees) = (texte(&r["nom"]), nombre(&r["decoupees"]), liste(&r["images"]).len() as u64);
-            let s = |n: u64| if n > 1 { "s" } else { "" };
+            let (sg, sd) = (if gardees > 1 { "s" } else { "" }, if decoupees > 1 { "s" } else { "" });
             vec![
-                format!("Référence prête : {nom}"),
+                dire!("Reference ready: {nom}", "Référence prête : {nom}"),
                 match r["lignes"].as_u64() {
-                    None => "Transcript gardé".into(),
-                    Some(0) => format!("Transcript : aucune ligne, references/{nom}/transcript.md dit pourquoi"),
-                    Some(n) => format!("Transcript : {}", pluriel(n, "ligne")),
+                    None => dire!("Transcript kept", "Transcript gardé"),
+                    Some(0) => dire!("Transcript: no line, references/{nom}/transcript.md says why", "Transcript : aucune ligne, references/{nom}/transcript.md dit pourquoi"),
+                    Some(n) => dire!("Transcript: {}", "Transcript : {}", pluriel(n, dire!("line", "ligne"))),
                 },
-                if r["video"] == true { format!("Images : {gardees} gardée{} sur {decoupees} découpée{}", s(gardees), s(decoupees)) } else { "Textes seulement : la vidéo n'est pas sur ce PC".into() },
+                if r["video"] == true {
+                    dire!("Images: {gardees} kept out of {decoupees} cut", "Images : {gardees} gardée{sg} sur {decoupees} découpée{sd}")
+                } else {
+                    dire!("Texts only: the video is not on this PC", "Textes seulement : la vidéo n'est pas sur ce PC")
+                },
             ]
         }
         "importer" => {
             let images: Vec<String> = liste(&r["images"]).iter().map(texte).collect();
             let n = images.len() as u64;
-            let mut lignes = vec![format!("{} : {} ajoutée{} ({})", texte(&r["nom"]), pluriel(n, "image"), if n > 1 { "s" } else { "" }, images.join(", "))];
-            lignes.extend(liste(&r["refusees"]).iter().map(|x| format!("refusée : {} ({})", texte(&x["fichier"]), texte(&x["raison"]))));
+            let (nom, combien, s, lesquelles) = (texte(&r["nom"]), pluriel(n, "image"), if n > 1 { "s" } else { "" }, images.join(", "));
+            let mut lignes = vec![dire!("{nom}: {combien} added ({lesquelles})", "{nom} : {combien} ajoutée{s} ({lesquelles})")];
+            lignes.extend(liste(&r["refusees"]).iter().map(|x| dire!("refused: {} ({})", "refusée : {} ({})", texte(&x["fichier"]), texte(&x["raison"]))));
             lignes
         }
         "lot" => {
             let (trouvees, ajoutees, restent) = (nombre(&r["trouvees"]), liste(&r["ajoutees"]).len() as u64, nombre(&r["restent"]));
             let s = |n: u64| if n > 1 { "s" } else { "" };
-            let mut lignes = vec![format!("{trouvees} vidéo{} trouvée{}, {ajoutees} ajoutée{}, {} déjà là, {restent} reste{} à prendre{}",
-                s(trouvees), s(trouvees), s(ajoutees), nombre(&r["deja"]), if restent > 1 { "nt" } else { "" }, if restent > 0 { " : relance la même commande." } else { "." })];
-            lignes.extend(liste(&r["erreurs"]).iter().map(|e| format!("En panne : {} ({})", texte(&e["titre"]), texte(&e["raison"]))));
+            let (videos, st, sa, deja, nt) = (pluriel(trouvees, "video"), s(trouvees), s(ajoutees), nombre(&r["deja"]), if restent > 1 { "nt" } else { "" });
+            let suite = if restent > 0 { dire!(": run the same command again.", " : relance la même commande.") } else { ".".into() };
+            let mut lignes = vec![dire!("{videos} found, {ajoutees} added, {deja} already there, {restent} left to take{suite}",
+                "{trouvees} vidéo{st} trouvée{st}, {ajoutees} ajoutée{sa}, {deja} déjà là, {restent} reste{nt} à prendre{suite}")];
+            lignes.extend(liste(&r["erreurs"]).iter().map(|e| dire!("Failed: {} ({})", "En panne : {} ({})", texte(&e["titre"]), texte(&e["raison"]))));
             if let Some(arret) = r["arret"].as_str() {
-                lignes.push(format!("Arrêt : {arret}"));
+                lignes.push(dire!("Stop: {arret}", "Arrêt : {arret}"));
             }
             lignes
         }
-        "decrire" => vec![format!("Texte écrit : {}", texte(&r["image"]))],
-        "grouper" => vec![format!("{} : {}", texte(&r["nom"]), pluriel(liste(&r["images"]).len() as u64, "image"))],
+        "decrire" => vec![dire!("Text written: {}", "Texte écrit : {}", texte(&r["image"]))],
+        "grouper" => vec![dire!("{}: {}", "{} : {}", texte(&r["nom"]), pluriel(liste(&r["images"]).len() as u64, "image"))],
         "groupes" | "chercher" => {
             let mut lignes: Vec<String> = liste(&r["images"]).iter().map(|i| format!("image\t{}\t{}", texte(&i["id"]), texte(&i["sujet"]))).collect();
-            lignes.extend(liste(&r["groupes"]).iter().map(|g| format!("groupe\t{}\t{}\t{}", texte(&g["nom"]), texte(&g["titre"]), pluriel(liste(&g["images"]).len() as u64, "image"))));
-            if lignes.is_empty() { vec!["Rien trouvé.".into()] } else { lignes }
+            lignes.extend(liste(&r["groupes"]).iter().map(|g| dire!("group\t{}\t{}\t{}", "groupe\t{}\t{}\t{}", texte(&g["nom"]), texte(&g["titre"]), pluriel(liste(&g["images"]).len() as u64, "image"))));
+            if lignes.is_empty() { vec![dire!("Nothing found.", "Rien trouvé.")] } else { lignes }
         }
-        "retirer" => [("Image retirée", &r["image"]), ("Groupe retiré", &r["groupe"])].iter().filter_map(|(quoi, nom)| nom.as_str().map(|nom| format!("{quoi} : {nom}"))).collect(),
-        "lier" => vec![format!("Tableau Pinterest lié à {} : {}", texte(&r["nom"]), texte(&r["tableau"]))],
+        "retirer" => [(dire!("Image removed", "Image retirée"), &r["image"]), (dire!("Group removed", "Groupe retiré"), &r["groupe"])].iter()
+            .filter_map(|(quoi, nom)| nom.as_str().map(|nom| dire!("{quoi}: {nom}", "{quoi} : {nom}"))).collect(),
+        "lier" => vec![dire!("Pinterest board linked to {}: {}", "Tableau Pinterest lié à {} : {}", texte(&r["nom"]), texte(&r["tableau"]))],
         "synchroniser" => {
             let s = |n: u64| if n > 1 { "s" } else { "" };
             let lignes: Vec<String> = liste(&r["tableaux"]).iter().map(|t| {
                 let (nouvelles, deja, refusees, ignorees) = (liste(&t["nouvelles"]).len() as u64, nombre(&t["deja"]), liste(&t["refusees"]), nombre(&t["ignorees"]));
-                let mut ligne = format!("{} : {nouvelles} nouvelle{} image{}, {deja} déjà prise{}", texte(&t["nom"]), s(nouvelles), s(nouvelles), s(deja));
+                let (nom, neuves, sn, sd) = (texte(&t["nom"]), pluriel(nouvelles, "new image"), s(nouvelles), s(deja));
+                let mut ligne = dire!("{nom}: {neuves}, {deja} already taken", "{nom} : {nouvelles} nouvelle{sn} image{sn}, {deja} déjà prise{sd}");
                 if !refusees.is_empty() {
                     // Chaque raison une fois, dans l'ordre où elles arrivent.
                     let mut raisons: Vec<String> = Vec::new();
@@ -368,25 +509,31 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
                             raisons.push(raison);
                         }
                     }
-                    let n = refusees.len() as u64;
-                    ligne += &format!(", {n} refusée{} ({})", s(n), raisons.join(" ; "));
+                    let (n, sr) = (refusees.len(), s(refusees.len() as u64));
+                    ligne += &dire!(", {n} refused ({})", ", {n} refusée{sr} ({})", raisons.join(dire!("; ", " ; ").as_str()));
                 }
                 if ignorees > 0 {
-                    ligne += &format!(", {ignorees} ignorée{} (pas des images)", s(ignorees));
+                    let si = s(ignorees);
+                    ligne += &dire!(", {ignorees} ignored (not images)", ", {ignorees} ignorée{si} (pas des images)");
                 }
                 ligne
             }).collect();
-            if lignes.is_empty() { vec!["Aucun tableau Pinterest n'est lié : « reference lier <nom> --tableau https://www.pinterest.com/<compte>/<tableau>/ » en lie un.".into()] } else { lignes }
+            if lignes.is_empty() {
+                vec![dire!("No Pinterest board is linked: “reference link <name> --pinterest https://www.pinterest.com/<account>/<board>/” links one.",
+                    "Aucun tableau Pinterest n'est lié : « reference link <nom> --pinterest https://www.pinterest.com/<compte>/<tableau>/ » en lie un.")]
+            } else {
+                lignes
+            }
         }
         "planche" => {
             let noms: Vec<String> = liste(&r["elements"]).iter().map(|e| texte(&e["nom"])).collect();
             let styles: Vec<String> = liste(&r["styles"]).iter().map(texte).collect();
-            let mut dit = format!("{} : {}{}", texte(&r["nom"]), pluriel(noms.len() as u64, "élément"), if noms.is_empty() { String::new() } else { format!(" ({})", noms.join(", ")) });
+            let mut dit = dire!("{}: {}{}", "{} : {}{}", texte(&r["nom"]), pluriel(noms.len() as u64, dire!("element", "élément")), if noms.is_empty() { String::new() } else { format!(" ({})", noms.join(", ")) });
             if !styles.is_empty() {
                 dit += &format!(" · {} ({})", pluriel(styles.len() as u64, "style"), styles.join(", "));
             }
             if !texte(&r["origine"]).is_empty() {
-                dit += &format!(" · projet d'origine {}", texte(&r["origine"]));
+                dit += &dire!(" · origin project {}", " · projet d'origine {}", texte(&r["origine"]));
             }
             vec![dit]
         }
@@ -394,51 +541,53 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             let lignes: Vec<String> = liste(&r["photos"]).iter().map(|p| {
                 let mut ligne = [texte(&p["id"]), texte(&p["titre"]), texte(&p["auteur"]), texte(&p["licence"]), format!("{}x{}", nombre(&p["largeur"]), nombre(&p["hauteur"]))].join("\t");
                 if p["deja"] == true {
-                    ligne += "\tdéjà dans la planche";
+                    ligne += &dire!("\talready on the board", "\tdéjà dans la planche");
                 }
                 ligne
             }).collect();
-            if lignes.is_empty() { vec!["Rien trouvé.".into()] } else { lignes }
+            if lignes.is_empty() { vec![dire!("Nothing found.", "Rien trouvé.")] } else { lignes }
         }
         "prendre" => {
             let images: Vec<String> = liste(&r["images"]).iter().map(texte).collect();
             let (n, deja) = (images.len() as u64, nombre(&r["deja"]));
-            let mut lignes = vec![format!("{}, {} : {} ajoutée{}{}{}", texte(&r["nom"]), texte(&r["element"]), pluriel(n, "photo"), if n > 1 { "s" } else { "" },
-                if images.is_empty() { String::new() } else { format!(" ({})", images.join(", ")) }, if deja > 0 { format!(", {deja} déjà dans la planche") } else { String::new() })];
-            lignes.extend(liste(&r["refusees"]).iter().map(|x| format!("refusée : {} ({})", texte(&x["photo"]), texte(&x["raison"]))));
+            let mut lignes = vec![dire!("{}, {}: {} added{}{}{}", "{}, {} : {} ajoutée{}{}{}", texte(&r["nom"]), texte(&r["element"]), pluriel(n, "photo"), if n > 1 && coeur::langue::francais() { "s" } else { "" },
+                if images.is_empty() { String::new() } else { format!(" ({})", images.join(", ")) }, if deja > 0 { dire!(", {deja} already on the board", ", {deja} déjà dans la planche") } else { String::new() })];
+            lignes.extend(liste(&r["refusees"]).iter().map(|x| dire!("refused: {} ({})", "refusée : {} ({})", texte(&x["photo"]), texte(&x["raison"]))));
             lignes
         }
-        "credits" => vec![if nombre(&r["photos"]) == 0 { "Aucune photo de Commons dans cette planche : rien à créditer.".into() } else { texte(&r["texte"]) }],
+        "credits" => vec![if nombre(&r["photos"]) == 0 { dire!("No Commons photo on this board: nothing to credit.", "Aucune photo de Commons dans cette planche : rien à créditer.") } else { texte(&r["texte"]) }],
         "appels" => {
             let n = |cle: &str| nombre(&r["chiffres"][cle]);
             let mut lignes = vec![[
-                compte(n("appels"), "appel", "appels"), format!("{} IA", n("ia")), compte(n("outils"), "outil", "outils"), compte(n("pris"), "élément pris", "éléments pris"),
-                compte(n("deposes"), "fichier déposé", "fichiers déposés"), compte(n("propositions"), "proposition", "propositions"), format!("{} refus", n("refus")),
+                compte(n("appels"), "call"), dire!("{} AI", "{} IA", n("ia")), compte(n("outils"), "tool"), compte(n("pris"), "item taken"),
+                compte(n("deposes"), "file added"), compte(n("propositions"), "proposal"), compte(n("refus"), "refusal"),
             ].join(" · ")];
             lignes.extend(liste(&r["fil"]).iter().map(|a| ["id", "quand", "ia", "pour", "projet", "commande", "pris", "resultat"].map(|cle| a[cle].as_str().unwrap_or("-")).join("\t")));
             lignes
         }
         "roles" => {
-            let mut lignes = vec![format!("Sans rôle dit : {}", texte(&r["sans_role"]))];
+            let mut lignes = vec![dire!("When no role is given: {}", "Sans rôle dit : {}", texte(&r["sans_role"]))];
             lignes.extend(liste(&r["roles"]).iter().map(|role| format!("{}\t{}", texte(&role["nom"]), liste(&role["ouvre"]).iter().map(texte).collect::<Vec<_>>().join(", "))));
             lignes.extend(liste(&r["outils"]).iter().map(|o| [texte(&o["code"]), texte(&o["nom"]), texte(&o["role"])].join("\t")));
-            lignes.push(format!("Pour brancher un outil : \"{}\" mcp --role <rôle> --for <code>", texte(&r["commande"])));
+            lignes.push(dire!("To plug a tool in: \"{}\" mcp --role <role> --for <code>", "Pour brancher un outil : \"{}\" mcp --role <rôle> --for <code>", texte(&r["commande"])));
             lignes
         }
         "etat" => liste(&r["lignes"]).iter().map(|l| {
             let ok = l["ok"] == true;
-            format!("{}  {} : {}", if ok { "ok    " } else { "manque" }, texte(&l["quoi"]), if ok { texte(&l["detail"]) } else { format!("manque, {}", texte(&l["geste"])) })
+            let etat = if ok { dire!("ok     ", "ok    ") } else { dire!("missing", "manque") };
+            let detail = if ok { texte(&l["detail"]) } else { dire!("missing, {}", "manque, {}", texte(&l["geste"])) };
+            dire!("{etat}  {}: {detail}", "{etat}  {} : {detail}", texte(&l["quoi"]))
         }).collect(),
-        "extraire" => vec![format!("Extrait prêt : {} ({})", texte(&r["nom"]), texte(&r["detail"])), format!("  dossier : {}", texte(&r["dossier"]))],
-        "regler" => vec![format!("{} : {}, ordre {}", texte(&r["nom"]), texte(&r["detail"]), liste(&r["ordre"]).iter().map(Value::to_string).collect::<Vec<_>>().join(", "))],
+        "extraire" => vec![dire!("Clip ready: {} ({})", "Extrait prêt : {} ({})", texte(&r["nom"]), texte(&r["detail"])), dire!("  folder: {}", "  dossier : {}", texte(&r["dossier"]))],
+        "regler" => vec![dire!("{}: {}, order {}", "{} : {}, ordre {}", texte(&r["nom"]), texte(&r["detail"]), liste(&r["ordre"]).iter().map(Value::to_string).collect::<Vec<_>>().join(", "))],
         "extraits" => {
             let tous = liste(&r["extraits"]);
             match (demande["retirer"].as_str(), demande["extrait"].as_str()) {
-                (Some(retire), _) => vec![format!("Extrait retiré : {retire}")],
+                (Some(retire), _) => vec![dire!("Clip removed: {retire}", "Extrait retiré : {retire}")],
                 // Un seul extrait : ses demandes pour les autres outils, prêtes à coller.
-                (None, Some(_)) => tous.iter().map(|e| format!("Studio Image :\n{}\n\nStudio Motion :\n{}\n\nRotoscopie, seulement si besoin :\n{}",
+                (None, Some(_)) => tous.iter().map(|e| dire!("Studio Image:\n{}\n\nStudio Motion:\n{}\n\nRotoscoping, only if needed:\n{}", "Studio Image :\n{}\n\nStudio Motion :\n{}\n\nRotoscopie, seulement si besoin :\n{}",
                     texte(&e["demandes"]["image"]), texte(&e["demandes"]["motion"]), texte(&e["demandes"]["rotoscopie"]))).collect(),
-                _ if tous.is_empty() => vec!["Aucun extrait.".into()],
+                _ if tous.is_empty() => vec![dire!("No clip.", "Aucun extrait.")],
                 _ => tous.iter().map(|e| [texte(&e["nom"]), texte(&e["genre"]), texte(&e["detail"]), texte(&e["dossier"])].join("\t")).collect(),
             }
         }
@@ -460,7 +609,7 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
         let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => commandes_ouvertes(&qui) };
         let commandes: Vec<Value> = choisies.iter().map(|c| annonce(c, true)).collect();
         println!("{}", en_json(&json!({ "commandes": commandes })));
-        noter_l_aide(lieux, &qui, "schema", compte(commandes.len() as u64, "commande", "commandes"));
+        noter_l_aide(lieux, &qui, "schema", note(commandes.len() as u64, "command"));
         return Ok(true);
     }
     if nom == "mcp" {
@@ -476,15 +625,15 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     if nom == "ui" {
         let port = match &args[1..] {
             [] => page::PORT,
-            [option, port] if option == "--port" => port.parse().map_err(|_| Souci::new(format!("Ce port n'est pas un nombre : {port}"), ""))?,
-            _ => return Err(Souci::new("« ui » ne prend que --port <numéro>.", "")),
+            [option, port] if option == "--port" => port.parse().map_err(|_| Souci::new(dire!("This port is not a number: {port}", "Ce port n'est pas un nombre : {port}"), ""))?,
+            _ => return Err(Souci::new(mot!("“ui” only takes --port <number>.", "« ui » ne prend que --port <numéro>."), "")),
         };
         return page::servir(lieux, port).map(|()| true);
     }
     // Le verbe se dit en anglais ; l'ancien mot passe encore. Tout autre mot, « help » compris, montre le mode d'emploi.
     let Some(c) = catalogue().into_iter().find(|c| c.nom == ancien(VERBES, nom)) else {
-        println!("{MODE_D_EMPLOI}");
-        noter_l_aide(lieux, &qui, "aide", "1 mode d'emploi".into());
+        println!("{}", mode_d_emploi());
+        noter_l_aide(lieux, &qui, "aide", note(1, "user guide"));
         return Ok(true);
     };
     // Une ligne de commande mal écrite est une panne : elle est notée elle aussi.
@@ -502,7 +651,9 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Les phrases sont en anglais d'abord ; « --fr », où qu'il soit sur la ligne, rend le français.
+    let (fr, args): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|arg| arg == "--fr");
+    coeur::langue::parler(!fr.is_empty());
     let lieux = Lieux::de_l_environnement();
     // Ce que le lanceur de la suite lit de cet outil : déposé à chaque lancement, réécrit seulement si ça change.
     coeur::suite::publier(&lieux);

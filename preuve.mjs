@@ -57,7 +57,8 @@ try {
     return { texte: (r.stdout ?? '').replaceAll('\r\n', '\n'), erreur: (r.stderr ?? '').replaceAll('\r\n', '\n'), fin: r.status };
   };
   const ancien = (...args) => lancer(process.execPath, [join(ICI, 'outil', 'reference.mjs'), ...args]);
-  const nouveau = (...args) => lancer(programme, args);
+  // La commande Rust répond en anglais ; l'outil Node ne parle que français : la preuve compare les phrases françaises.
+  const nouveau = (...args) => lancer(programme, [...args, '--fr']);
   const lignes = (texte) => texte.split('\n').filter(Boolean);
   const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 

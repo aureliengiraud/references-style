@@ -158,31 +158,31 @@ pub(crate) fn modele_whisper(lieux: &Lieux) -> (PathBuf, Option<PathBuf>) {
 fn ecouter(lieux: &Lieux, nom: &str, dir: &Path) -> Rendu<PathBuf> {
     let (modeles, modele) = modele_whisper(lieux);
     let modele = modele.ok_or_else(|| Souci::new(
-        "la vidéo n'a pas de sous-titres, et il n'y a pas de modèle Whisper pour transcrire l'audio.",
-        format!("Pose un modèle ggml de whisper.cpp (par exemple ggml-large-v3-turbo-q5_0.bin, environ 550 Mo, sur https://huggingface.co/ggerganov/whisper.cpp) dans {}, puis lance : transcrire {nom}", modeles.display()),
+        dire!("the video has no subtitles, and there is no Whisper model to transcribe the audio.", "la vidéo n'a pas de sous-titres, et il n'y a pas de modèle Whisper pour transcrire l'audio."),
+        dire!("Put a ggml model of whisper.cpp (for example ggml-large-v3-turbo-q5_0.bin, about 550 MB, on https://huggingface.co/ggerganov/whisper.cpp) in {}, then run: transcribe {nom}", "Pose un modèle ggml de whisper.cpp (par exemple ggml-large-v3-turbo-q5_0.bin, environ 550 Mo, sur https://huggingface.co/ggerganov/whisper.cpp) dans {}, puis lance : transcribe {nom}", modeles.display()),
     ))?;
     // Dans un filtre ffmpeg, « : » et « \ » ont un sens : le modèle est donc donné par un chemin relatif au dossier de la vidéo, avec des « / ».
     let chemin = relatif(dir, &modele).filter(|c| !c.contains([':', '\''])).ok_or_else(|| Souci::new(
-        format!("le modèle Whisper doit être sur le même disque que les vidéos, sans apostrophe dans son chemin : {}", modele.display()),
-        format!("Déplace-le dans {}.", modeles.display()),
+        dire!("the Whisper model must be on the same disk as the videos, with no apostrophe in its path: {}", "le modèle Whisper doit être sur le même disque que les vidéos, sans apostrophe dans son chemin : {}", modele.display()),
+        dire!("Move it to {}.", "Déplace-le dans {}.", modeles.display()),
     ))?;
     let dite = lire_json(&dir.join("video.info.json")).and_then(|i| i["language"].as_str().map(String::from)).unwrap_or_default();
     let langue = dite.get(..2).filter(|l| l.bytes().all(|c| c.is_ascii_lowercase())).unwrap_or("auto");
-    dire(&format!("Pas de sous-titres : je transcris l'audio (Whisper, {}). Compte quelques minutes…", modele.file_name().unwrap_or_default().to_string_lossy()));
+    dire(&dire!("No subtitles: transcribing the audio (Whisper, {}). This takes a few minutes…", "Pas de sous-titres : je transcris l'audio (Whisper, {}). Compte quelques minutes…", modele.file_name().unwrap_or_default().to_string_lossy()));
     let _ = fs::remove_file(dir.join("video.whisper.srt"));
     let mut commande = ffmpeg();
     commande.current_dir(dir).args(["-hide_banner", "-nostats", "-i", "video.mkv", "-vn", "-af",
         &format!("whisper=model='{chemin}':language={langue}:queue=20:destination='video.whisper.srt':format=srt"), "-f", "null", "-"]);
     let (reussi, journal) = lancer(commande)?;
     if journal.contains("No such filter: 'whisper") || journal.contains("No such filter: whisper") {
-        return Err(Souci::new("ce ffmpeg ne sait pas transcrire : Whisper n'est pas dedans.", "Installe la version complète : winget install Gyan.FFmpeg (version 8 ou plus), puis rouvre le terminal."));
+        return Err(Souci::new(dire!("this ffmpeg cannot transcribe: Whisper is not in it.", "ce ffmpeg ne sait pas transcrire : Whisper n'est pas dedans."), dire!("Install the full build: winget install Gyan.FFmpeg (version 8 or later), then reopen the terminal.", "Installe la version complète : winget install Gyan.FFmpeg (version 8 ou plus), puis rouvre le terminal.")));
     }
     if journal.contains("does not contain any stream") {
-        return Err(Souci::new("la vidéo n'a ni sous-titres ni son : il n'y a pas de son à transcrire.", "Rien à faire : cette référence vaut pour ses images."));
+        return Err(Souci::new(dire!("the video has neither subtitles nor sound: there is no sound to transcribe.", "la vidéo n'a ni sous-titres ni son : il n'y a pas de son à transcrire."), dire!("Nothing to do: this reference is worth its images.", "Rien à faire : cette référence vaut pour ses images.")));
     }
     if !reussi {
-        let derniere = journal.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("aucun message").trim();
-        return Err(Souci::new(format!("la transcription a échoué : {derniere}"), "Vérifie le modèle Whisper, puis relance."));
+        let derniere = journal.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(mot!("no message", "aucun message")).trim();
+        return Err(Souci::new(dire!("the transcription failed: {derniere}", "la transcription a échoué : {derniere}"), dire!("Check the Whisper model, then run again.", "Vérifie le modèle Whisper, puis relance.")));
     }
     Ok(dir.join("video.whisper.srt"))
 }
@@ -200,16 +200,17 @@ pub fn transcrire(lieux: &Lieux, fiche: &Fiche) -> Rendu<usize> {
         }
     };
     let lignes = lignes(&String::from_utf8_lossy(&fs::read(&source).map_err(|e| illisible(fiche, e))?));
-    ecrire_transcript(lieux, fiche, &if lignes.is_empty() { "Aucune parole dans cette vidéo.".to_string() } else { par_minute(&lignes).join("\n\n") })?;
+    ecrire_transcript(lieux, fiche, &if lignes.is_empty() { dire!("No speech in this video.", "Aucune parole dans cette vidéo.") } else { par_minute(&lignes).join("\n\n") })?;
     Ok(lignes.len())
 }
 
 fn illisible(fiche: &Fiche, e: std::io::Error) -> Souci {
-    Souci::new(format!("Le texte de {} n'a pas pu être écrit : {e}", fiche.nom), "")
+    Souci::new(dire!("The text of {} could not be written: {e}", "Le texte de {} n'a pas pu être écrit : {e}", fiche.nom), "")
 }
 
 /// transcript.md : le titre de la vidéo, son lien, puis son texte (ou la phrase qui dit pourquoi il manque).
 pub(crate) fn ecrire_transcript(lieux: &Lieux, fiche: &Fiche, texte: &str) -> Rendu<()> {
     let fichier = lieux.depot.join("references").join(&fiche.nom).join("transcript.md");
+    // fr: l'en-tête de transcript.md, le même que celui de l'outil Node.
     fs::write(fichier, format!("# Transcript : {}\n\n{}\n\n{texte}\n", fiche.texte("titre"), fiche.texte("url"))).map_err(|e| illisible(fiche, e))
 }

@@ -302,7 +302,7 @@ fn ajouter_en_textes_seulement_sans_sous_titres_le_transcript_dit_quoi_faire() {
     let r = e.ajouter(&[("FAUX_SANS_SOUS_TITRES", "1")], &[LIEN, "--textes"]);
 
     assert_eq!((r["lignes"].clone(), r["video"].clone()), (json!(0), json!(false)));
-    assert!(e.b.lire(&format!("references/{NOM}/transcript.md")).ends_with(&format!("\n\nPas encore de transcript : cette vidéo n'a pas de sous-titres. Pour transcrire son audio, fais venir la vidéo : ajouter {LIEN}\n")));
+    assert!(e.b.lire(&format!("references/{NOM}/transcript.md")).ends_with(&format!("\n\nPas encore de transcript : cette vidéo n'a pas de sous-titres. Pour transcrire son audio, fais venir la vidéo : add {LIEN}\n")));
     assert!(e.b.commande(&["liste", "--json"]).sortie.contains("\"texte\": false"), "le texte n'est pas dit prêt");
 }
 
@@ -347,5 +347,30 @@ fn ajouter_sans_sous_titres_ni_modele_whisper_cree_la_reference_et_dit_quoi_fair
     assert!(r.erreur.contains("Pas encore de transcript : la vidéo n'a pas de sous-titres"), "{}", r.erreur);
     let transcript = e.b.lire(&format!("references/{NOM}/transcript.md"));
     assert!(transcript.contains("Pas encore de transcript : la vidéo n'a pas de sous-titres, et il n'y a pas de modèle Whisper pour transcrire l'audio. Pose un modèle ggml"), "{transcript}");
-    assert!(transcript.trim_end().ends_with(&format!("puis lance : transcrire {NOM}")), "{transcript}");
+    assert!(transcript.trim_end().ends_with(&format!("puis lance : transcribe {NOM}")), "{transcript}");
+}
+
+/// C283 : un ajout se lit en anglais, son avancement et ses refus aussi. La phrase écrite à la place d'un texte manquant suit la langue de l'appel.
+#[test]
+fn ajouter_repond_en_anglais() {
+    let Some(e) = essai() else { return };
+    let anglais = |faux: &[(&str, &str)], args: &[&str]| e.commande(&[&[banc::ANGLAIS], faux].concat(), args);
+
+    assert_eq!(anglais(&[], &["add", "https://example.org/x"]).erreur, "Link refused: https://example.org/x\nGive a single https link to a YouTube video (youtube.com, youtu.be) or an Instagram one (instagram.com).\n");
+    assert!(anglais(&[("FAUX_ERREUR", "ERROR: Video unavailable")], &["add", LIEN]).erreur.ends_with("Video not found or removed by its author.\nCheck the link in the browser.\n"));
+    assert!(anglais(&[("FAUX_ERREUR", "ERROR: [youtube] abc: Sign in to confirm you’re not a bot")], &["add", LIEN]).erreur.ends_with("The platform blocks the download: it asks for a sign-in or limits robots.\n\
+        Try again in an hour. Meanwhile, the “Transcript YouTube en un clic” extension copies the transcript without downloading anything.\n"));
+
+    let textes = anglais(&[("FAUX_SANS_SOUS_TITRES", "1")], &["add", LIEN, "--text-only"]);
+    assert_eq!(textes.sortie, format!("Reference ready: {NOM}\nTranscript: no line, references/{NOM}/transcript.md says why\nTexts only: the video is not on this PC\n"));
+    assert!(e.b.lire(&format!("references/{NOM}/transcript.md")).ends_with(&format!("\n\nNo transcript yet: this video has no subtitles. To transcribe its audio, bring the video here: add {LIEN}\n")));
+    // La phrase écrite en anglais dit aussi que le texte manque : la liste ne le dit pas prêt, et la vidéo venue, il est refait.
+    assert!(anglais(&[], &["list", "--json"]).sortie.contains("\"texte\": false"), "le texte n'est pas dit prêt");
+
+    let r = anglais(&[], &["add", LIEN]);
+    assert_eq!(r.sortie, format!("Reference ready: {NOM}\nTranscript: 2 lines\nImages: 3 kept out of 3 cut\n"));
+    for etape in ["Fetching the video (yt-dlp)…", "Cutting the video into images (ffmpeg)…"] {
+        assert!(r.erreur.contains(etape), "il manque « {etape} » dans : {}", r.erreur);
+    }
+    assert_eq!(anglais(&[], &["add", LIEN]).erreur, format!("Already in the library: {NOM}\nTo redo its images: the “cut” command.\n"));
 }

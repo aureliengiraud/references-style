@@ -357,3 +357,22 @@ fn fiche_garde_les_images_comme_l_outil_node() {
     assert_eq!(Banc::noms(&b.depot.join("references/une-balade/images")), Banc::noms(&a.depot.join("references/une-balade/images")));
     assert_eq!(b.lire("references/une-balade/reference.json"), a.lire("references/une-balade/reference.json"), "choisir ses images ne réécrit pas la fiche");
 }
+
+/// C283 : la même fiche, en anglais. Les clés du JSON et les valeurs rangées (youtube, video/canal) ne changent pas.
+#[test]
+fn la_fiche_se_lit_en_anglais() {
+    let b = balade();
+    assert_eq!(b.anglais(&["show", "une-balade"]).sortie, format!("Une balade (une-balade)\n\
+        Lina Arroyo · youtube · 8 min 12 s · https://www.youtube.com/watch?v=c\n\
+        Sorted into video/canal\n\
+        Images kept: 2 · photos added: 1 · images cut on this PC: 3\n\
+        Image folder: {}\n\
+        Text: references/une-balade/transcript.md\n\
+        Style sheet: not written yet\n\
+        Video on this PC: yes\n\
+        Pinterest board: https://www.pinterest.com/lina/canal/ (pins taken: 2)\n\
+        Why: Le rythme des plans.\n", b.depot.join("references").join("une-balade").join("images").display()));
+    b.fiche("peintres", r#"{ "plateforme": "images", "titre": "Peintres", "source": "pinterest" }"#);
+    assert_eq!(b.anglais(&["show", "peintres"]).sortie, format!("Peintres (peintres)\nimage collection\nUnsorted\nImages kept: 0\nImage folder: {}\nText: not yet\nStyle sheet: not written yet\n",
+        b.depot.join("references").join("peintres").join("images").display()));
+}

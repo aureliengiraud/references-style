@@ -160,3 +160,23 @@ fn la_plateforme_souffle_entre_deux_videos_pas_avant_la_premiere_ni_apres_la_der
     e.json(&[LISTE], &["lot", CHAINE, "--textes", "--max", "2", "--pause", "1"]);
     assert!(debut.elapsed() >= Duration::from_secs(1), "une seconde entre les deux vidéos");
 }
+
+#[test]
+fn le_lot_se_lit_en_anglais() {
+    let Some(e) = FauxYtDlp::nouveau() else { return };
+    let passage = |faux: &[(&str, &str)], plus: &[&str]| e.commande(&[&[banc::ANGLAIS, LISTE], faux].concat(), &[&["batch", CHAINE, "--text-only", "--words", "map,geolayers", "--pause", "0"], plus].concat());
+
+    assert_eq!(passage(&[], &["--max", "1"]).sortie, "2 videos found, 1 added, 0 already there, 1 left to take: run the same command again.\n");
+
+    let bloque = passage(&[("FAUX_BLOQUE", "carte000003")], &[]);
+    assert_eq!(bloque.sortie, "2 videos found, 0 added, 1 already there, 1 left to take: run the same command again.\n\
+        Stop: GEOlayers 3: Every Button Explained: The platform blocks the download: it asks for a sign-in or limits robots. \
+        Try again in an hour. Meanwhile, the “Transcript YouTube en un clic” extension copies the transcript without downloading anything.\n");
+
+    let en_panne = passage(&[("FAUX_RETIREE", "carte000003")], &[]);
+    assert_eq!(en_panne.sortie, "2 videos found, 0 added, 1 already there, 0 left to take.\nFailed: GEOlayers 3: Every Button Explained (Video not found or removed by its author.)\n");
+    assert!(en_panne.erreur.contains("1/1 failed: GEOlayers 3: Every Button Explained (Video not found or removed by its author.)\n"), "{}", en_panne.erreur);
+
+    assert_eq!(passage(&[], &["--max", "-1"]).erreur, "Number refused: -1\nGive the number of videos to take in this pass, for example 20; 0 counts without taking anything.\n");
+    assert_eq!(e.commande(&[banc::ANGLAIS], &["batch", "https://example.org/x"]).erreur, "Link refused: https://example.org/x\nGive the link of a YouTube channel or playlist.\n");
+}

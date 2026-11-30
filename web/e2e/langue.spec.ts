@@ -48,6 +48,23 @@ test("la page s'ouvre en anglais, et un bouton la passe en français et retour",
   await expect(page).toHaveTitle('Style References');
 });
 
+test("le programme refuse dans la langue de l'écran, qui la lui dit à chaque appel", async ({ page, bibliotheque }) => {
+  await page.goto(await bibliotheque.ouvrir());
+  const maps = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Maps' }) });
+
+  await maps.getByRole('button', { name: 'Rename' }).click();
+  await page.getByLabel('New name of Maps').fill('Vidéo');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert')).toContainText('Title refused: Vidéo');
+  await expect(page.getByRole('alert')).toContainText('another category already has this name');
+
+  // Le même programme, sans le relancer : l'écran passé en français, le refus l'est aussi.
+  await page.getByRole('button', { name: 'Français' }).click();
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByRole('alert')).toContainText('Titre refusé : Vidéo');
+  await expect(page.getByRole('alert')).toContainText('une autre catégorie porte déjà ce nom');
+});
+
 test("l'accueil est en anglais : les cartes, ce qui reste à ranger, l'explication", async ({ page, bibliotheque }) => {
   await page.goto(await bibliotheque.ouvrir());
 

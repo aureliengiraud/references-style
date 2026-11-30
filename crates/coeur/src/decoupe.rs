@@ -22,18 +22,18 @@ pub(crate) fn ffmpeg() -> Command {
 /// Lance le programme sans passer par un shell (aucun argument n'est réinterprété). Rend s'il a réussi, et tout ce qu'il a écrit.
 pub(crate) fn lancer(mut commande: Command) -> Rendu<(bool, String)> {
     let programme = commande.get_program().to_string_lossy().into_owned();
-    let r = commande.output().map_err(|_| Souci::new(format!("ffmpeg introuvable ({programme})."), "Installe-le : winget install Gyan.FFmpeg, puis rouvre le terminal."))?;
+    let r = commande.output().map_err(|_| Souci::new(dire!("ffmpeg not found ({programme}).", "ffmpeg introuvable ({programme})."), dire!("Install it: winget install Gyan.FFmpeg, then reopen the terminal.", "Installe-le : winget install Gyan.FFmpeg, puis rouvre le terminal.")))?;
     Ok((r.status.success(), format!("{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr))))
 }
 
 fn panne(nom: &str) -> impl Fn(io::Error) -> Souci + '_ {
-    move |e| Souci::new(format!("Les images de {nom} n'ont pas pu être rangées sur ce PC : {e}"), "")
+    move |e| Souci::new(dire!("The images of {nom} could not be stored on this PC: {e}", "Les images de {nom} n'ont pas pu être rangées sur ce PC : {e}"), "")
 }
 
 /// Une collection d'images n'a pas de vidéo : rien à découper, rien à transcrire.
 pub(crate) fn pas_une_collection(fiche: &Fiche) -> Rendu<()> {
     if est_collection(fiche) {
-        return Err(Souci::new(format!("{} est une collection d'images : elle n'a pas de vidéo.", fiche.dite()), ""));
+        return Err(Souci::new(dire!("{} is an image collection: it has no video.", "{} est une collection d'images : elle n'a pas de vidéo.", fiche.dite()), ""));
     }
     Ok(())
 }
@@ -43,7 +43,7 @@ pub(crate) fn video_de(lieux: &Lieux, fiche: &Fiche) -> Rendu<PathBuf> {
     pas_une_collection(fiche)?;
     let video = lieux.videos.join(&fiche.nom).join("video.mkv");
     if !video.is_file() {
-        return Err(Souci::new(format!("La vidéo de {} n'est pas sur ce PC.", fiche.nom), "Fais-la d'abord venir ici : commande « add », avec son lien."));
+        return Err(Souci::new(dire!("The video of {} is not on this PC.", "La vidéo de {} n'est pas sur ce PC.", fiche.nom), dire!("Bring it here first: the “add” command, with its link.", "Fais-la d'abord venir ici : commande « add », avec son lien.")));
     }
     Ok(video)
 }
@@ -80,8 +80,8 @@ fn decouper_dans(video: &Path, dossier: &Path, seuil: f64, nom: &str) -> Rendu<V
     let (reussi, journal) = lancer(commande)?;
     let temps = temps_des_plans(&journal);
     if !reussi || temps.is_empty() {
-        let derniere = journal.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("aucun message").trim();
-        return Err(Souci::new(format!("ffmpeg n'a pas pu découper la vidéo de {nom} : {derniere}"), "Vérifie que la vidéo se lit, puis relance."));
+        let derniere = journal.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(mot!("no message", "aucun message")).trim();
+        return Err(Souci::new(dire!("ffmpeg could not cut the video of {nom}: {derniere}", "ffmpeg n'a pas pu découper la vidéo de {nom} : {derniere}"), dire!("Check that the video plays, then run again.", "Vérifie que la vidéo se lit, puis relance.")));
     }
     // ponytail: l'image est la première du plan, parfois en plein fondu ; viser le milieu du plan si ça gêne.
     let mut noms = Vec::new();
@@ -100,7 +100,7 @@ pub fn decouper(lieux: &Lieux, fiche: &Fiche, seuil: Option<f64>) -> Rendu<Decou
     let seuil = seuil.unwrap_or(0.3);
     // Le seuil entre dans une expression de ffmpeg : un nombre au-dessus de zéro, rien d'autre.
     if !(seuil.is_finite() && seuil > 0.0) {
-        return Err(Souci::new(format!("Seuil refusé : {seuil}"), "Donne un nombre entre 0.05 et 1 ; 0.3 convient à la plupart des vidéos."));
+        return Err(Souci::new(dire!("Threshold refused: {seuil}", "Seuil refusé : {seuil}"), dire!("Give a number between 0.05 and 1; 0.3 suits most videos.", "Donne un nombre entre 0.05 et 1 ; 0.3 convient à la plupart des vidéos.")));
     }
     let video = video_de(lieux, fiche)?;
     let dossier = lieux.videos.join(&fiche.nom);
@@ -123,9 +123,9 @@ pub fn decouper(lieux: &Lieux, fiche: &Fiche, seuil: Option<f64>) -> Rendu<Decou
 
 /// Ajoute aux images découpées celle d'une seconde précise de la vidéo. Elle attend sur le PC : « fiche --images » la garde.
 pub fn capturer(lieux: &Lieux, fiche: &Fiche, seconde: Option<f64>) -> Rendu<String> {
-    let t = seconde.ok_or_else(|| Souci::new("Il manque la seconde à capturer.", "Par exemple : reference capture une-balade --second 134.5."))?;
+    let t = seconde.ok_or_else(|| Souci::new(dire!("The second to capture is missing.", "Il manque la seconde à capturer."), dire!("For example: reference capture une-balade --second 134.5.", "Par exemple : reference capture une-balade --second 134.5.")))?;
     if !(t.is_finite() && t >= 0.0) {
-        return Err(Souci::new(format!("Seconde refusée : {t}"), "Donne un nombre de secondes, zéro ou plus."));
+        return Err(Souci::new(dire!("Second refused: {t}", "Seconde refusée : {t}"), dire!("Give a number of seconds, zero or more.", "Donne un nombre de secondes, zéro ou plus.")));
     }
     let video = video_de(lieux, fiche)?;
     let plans = lieux.videos.join(&fiche.nom).join("plans");
@@ -140,7 +140,7 @@ pub fn capturer(lieux: &Lieux, fiche: &Fiche, seconde: Option<f64>) -> Rendu<Str
     if !prise {
         let _ = fs::remove_file(&provisoire);
         lance?;
-        return Err(Souci::new(format!("Aucune image à la seconde {t} : la vidéo est plus courte, ou ne se lit pas."), "Choisis une seconde dans la vidéo."));
+        return Err(Souci::new(dire!("No image at second {t}: the video is shorter, or does not play.", "Aucune image à la seconde {t} : la vidéo est plus courte, ou ne se lit pas."), dire!("Choose a second inside the video.", "Choisis une seconde dans la vidéo.")));
     }
     fs::rename(&provisoire, plans.join(&image)).map_err(panne(&fiche.nom))?;
     Ok(image)

@@ -26,7 +26,9 @@ pub(crate) fn court<'a>(texte: &'a str, max: usize, quoi: &str) -> Rendu<&'a str
     let texte = texte.trim();
     let longueur = texte.chars().count();
     if longueur > max {
-        return Err(Souci::new(format!("Ce {quoi} fait {longueur} caractères : c'est {max} au plus."), "Raccourcis-le."));
+        // Ce qui est trop long : un titre, un nom ou un texte.
+        let nom = match quoi { "titre" => "title", "nom" => "name", _ => "text" };
+        return Err(Souci::new(dire!("This {nom} is {longueur} characters long: {max} at most.", "Ce {quoi} fait {longueur} caractères : c'est {max} au plus."), dire!("Shorten it.", "Raccourcis-le.")));
     }
     Ok(texte)
 }
@@ -93,7 +95,7 @@ pub(crate) fn style_ecrit(depot: &Path, nom: &str) -> String {
 /// Seules les images de la vidéo quittent le dépôt : une photo ajoutée ou un fichier déposé à la main reste.
 pub(crate) fn garder(lieux: &Lieux, nom: &str, images: &[String]) -> Rendu<()> {
     let (gardees, plans) = (lieux.depot.join("references").join(nom).join("images"), lieux.videos.join(nom).join("plans"));
-    let panne = |e: io::Error| Souci::new(format!("Les images de {nom} n'ont pas pu être rangées : {e}"), "");
+    let panne = |e: io::Error| Souci::new(dire!("The images of {nom} could not be filed: {e}", "Les images de {nom} n'ont pas pu être rangées : {e}"), "");
     fs::create_dir_all(&gardees).map_err(panne)?;
     // Copier d'abord : si une copie échoue, rien n'a encore été retiré.
     for image in images {
@@ -118,29 +120,29 @@ fn regler_avec(lieux: &Lieux, mut fiche: Fiche, changement: Changement, deplacer
     let titre = changement.titre.map(|t| court(t, MAX_TITRE, "titre")).transpose()?;
     if let Some(images) = &changement.images {
         if est_collection(&fiche) {
-            return Err(Souci::new(format!("{} est une collection d'images : elle n'a pas d'images découpées à choisir.", fiche.dite()), ""));
+            return Err(Souci::new(dire!("{} is a collection of images: it has no cut frames to choose from.", "{} est une collection d'images : elle n'a pas d'images découpées à choisir.", fiche.dite()), ""));
         }
         if images.len() > MAX_IMAGES {
-            return Err(Souci::new(format!("{} images choisies : c'est {MAX_IMAGES} au plus par référence.", images.len()), "Décoches-en quelques-unes."));
+            return Err(Souci::new(dire!("{} images chosen: {MAX_IMAGES} at most per reference.", "{} images choisies : c'est {MAX_IMAGES} au plus par référence.", images.len()), dire!("Untick a few.", "Décoches-en quelques-unes.")));
         }
         let plans = lieux.videos.join(&fiche.nom).join("plans");
         if let Some(inconnue) = images.iter().find(|i| !est_un_plan(i) || !plans.join(i).is_file()) {
-            return Err(Souci::new(format!("Image inconnue : {inconnue}"), "Choisis parmi les images découpées."));
+            return Err(Souci::new(dire!("Unknown image: {inconnue}", "Image inconnue : {inconnue}"), dire!("Choose among the cut frames.", "Choisis parmi les images découpées.")));
         }
     }
     if let Some(titre) = titre {
         if titre.is_empty() {
-            return Err(Souci::new("Il manque le nouveau titre.", "Par exemple : reference show vox-cartes --title \"Vox · cartes animées\"."));
+            return Err(Souci::new(dire!("The new title is missing.", "Il manque le nouveau titre."), dire!("For example: reference show vox-cartes --title \"Vox · animated maps\".", "Par exemple : reference show vox-cartes --title \"Vox · cartes animées\".")));
         }
         let (ancien, nouveau) = (fiche.nom.clone(), slug(titre));
         if nouveau != ancien {
             let depot = lieux.depot.join("references");
             if depot.join(&nouveau).exists() || lieux.videos.join(&nouveau).exists() {
-                return Err(Souci::new(format!("Le nom {nouveau} est déjà pris."), "Donne un autre titre."));
+                return Err(Souci::new(dire!("The name {nouveau} is already taken.", "Le nom {nouveau} est déjà pris."), dire!("Give another title.", "Donne un autre titre.")));
             }
             let occupe = |e: io::Error| Souci::new(
-                format!("Le dossier de {ancien} est occupé : il n'a pas pu être renommé ({e})."),
-                "Ferme la vidéo ou la fenêtre qui s'en sert, puis recommence.",
+                dire!("The folder of {ancien} is busy: it could not be renamed ({e}).", "Le dossier de {ancien} est occupé : il n'a pas pu être renommé ({e})."),
+                dire!("Close the video or the window using it, then try again.", "Ferme la vidéo ou la fenêtre qui s'en sert, puis recommence."),
             );
             // Le dossier du PC d'abord : c'est lui qu'un lecteur peut tenir. S'il refuse, rien n'a bougé ; si le dépôt refuse ensuite, il revient.
             let sur_le_pc = lieux.videos.join(&ancien).exists();
@@ -216,6 +218,7 @@ mod essais {
 
     #[test]
     fn si_le_depot_refuse_le_dossier_du_pc_revient() {
+        crate::langue::parler(true); // les phrases attendues ici sont les françaises
         let racine = std::env::temp_dir().join(format!("reference-fiches-{}", std::process::id()));
         let _ = fs::remove_dir_all(&racine);
         let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos"), journal: racine.join("journal"), suite: racine.join("suite") };

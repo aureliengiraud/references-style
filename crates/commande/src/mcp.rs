@@ -7,7 +7,8 @@
 //! Dire qu'un texte est relu reste le geste de la personne, quel que soit le rôle. Chaque appel est noté dans le journal du PC.
 
 use coeur::mots::{VERBES, ancien, officiel};
-use coeur::{Appelant, Commande, Lieux, Souci, annonce, appeler_note, commande, commandes_ouvertes, compte, noter_l_aide, sans_accent, verifier_note};
+use coeur::{dire, mot};
+use coeur::{Appelant, Commande, Lieux, Souci, annonce, appeler_note, commande, commandes_ouvertes, note, noter_l_aide, sans_accent, verifier_note};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -63,7 +64,7 @@ fn chercher(lieux: &Lieux, qui: &Appelant, mots: &str) -> Value {
             .map(|c| annonce(c, true))
             .collect()
     };
-    noter_l_aide(lieux, qui, "schema", compte(commandes.len() as u64, "commande", "commandes"));
+    noter_l_aide(lieux, qui, "schema", note(commandes.len() as u64, "command"));
     json!({ "commandes": commandes })
 }
 
@@ -75,10 +76,10 @@ fn appeler_plusieurs(lieux: &Lieux, qui: &Appelant, arguments: &Value) -> (Value
     };
     // « calls » et « command » ; les anciens « appels » et « commande » passent encore. Dits ensemble, le mot anglais gagne.
     let Some(appels) = arguments.get("calls").or_else(|| arguments.get("appels")).and_then(Value::as_array).filter(|a| !a.is_empty()) else {
-        return panne(Vec::new(), 0, "", Souci::new("Il manque les appels.", "Donne « calls » : une liste de { command, arguments }."));
+        return panne(Vec::new(), 0, "", Souci::new(mot!("The calls are missing.", "Il manque les appels."), mot!("Give “calls”: a list of { command, arguments }.", "Donne « calls » : une liste de { command, arguments }.")));
     };
     if appels.len() > MAX_APPELS {
-        return panne(Vec::new(), 0, "", Souci::new(format!("Trop d'appels d'un coup : {}.", appels.len()), format!("{MAX_APPELS} au plus : découpe en plusieurs envois.")));
+        return panne(Vec::new(), 0, "", Souci::new(dire!("Too many calls at once: {}.", "Trop d'appels d'un coup : {}.", appels.len()), dire!("{MAX_APPELS} at most: split into several requests.", "{MAX_APPELS} au plus : découpe en plusieurs envois.")));
     }
     // Le verbe est redit en anglais, quel que soit le mot donné ; un nom inconnu est redit tel quel.
     let nom_de = |appel: &Value| {
@@ -108,7 +109,7 @@ fn appel_d_outil(lieux: &Lieux, qui: &Appelant, params: &Value) -> Result<Value,
     let (contenu, en_panne) = match nom {
         "search" | "chercher" => (chercher(lieux, qui, arguments.get("words").or_else(|| arguments.get("mots")).and_then(Value::as_str).unwrap_or("")), false),
         "call" | "appeler" => appeler_plusieurs(lieux, qui, arguments),
-        _ => return Err((-32602, format!("Outil inconnu : {nom}"))),
+        _ => return Err((-32602, dire!("Unknown tool: {nom}", "Outil inconnu : {nom}"))),
     };
     // Le texte redit la réponse typée, pour les clients qui ne lisent que lui.
     Ok(json!({ "content": [{ "type": "text", "text": contenu.to_string() }], "structuredContent": contenu, "isError": en_panne }))
@@ -136,7 +137,7 @@ pub fn repondre(lieux: &Lieux, qui: &mut Appelant, message: &Value) -> Option<Va
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": outils() })),
         "tools/call" => appel_d_outil(lieux, qui, params),
-        _ => Err((-32601, format!("Méthode inconnue : {methode}"))),
+        _ => Err((-32601, dire!("Unknown method: {methode}", "Méthode inconnue : {methode}"))),
     };
     Some(match resultat {
         Ok(resultat) => json!({ "jsonrpc": "2.0", "id": id, "result": resultat }),
@@ -153,7 +154,7 @@ pub fn servir(lieux: &Lieux, mut qui: Appelant, entree: impl BufRead, mut sortie
         }
         let reponse = match serde_json::from_str::<Value>(&ligne) {
             Ok(message) => repondre(lieux, &mut qui, &message),
-            Err(_) => Some(erreur(Value::Null, -32700, "Message illisible : ce n'est pas du JSON.")),
+            Err(_) => Some(erreur(Value::Null, -32700, mot!("Unreadable message: it is not JSON.", "Message illisible : ce n'est pas du JSON."))),
         };
         if let Some(reponse) = reponse {
             // Si le client est parti, écrire échoue : il n'y a plus personne à servir.

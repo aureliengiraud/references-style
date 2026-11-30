@@ -5,7 +5,7 @@
 use crate::ajout::maintenant;
 use crate::api::{Commande, appeler, catalogue, commande, verifier_appel};
 use crate::mots::{self, OPTIONS, PRESENTATION, VERBES, ancien, entendus, officiel};
-use crate::{Lieux, Rendu, Souci, ecrire_json, lire_json, references};
+use crate::{Lieux, Rendu, Souci, ecrire_json, langue, lire_json, references};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -125,23 +125,72 @@ fn refus(qui: &Appelant, quoi: &str, categorie: &str, geste: bool) -> Option<(So
     let role = role_de(qui)?;
     let en_anglais = |table, mots: &[&str]| mots.iter().map(|mot| officiel(table, mot)).collect::<Vec<_>>().join(", ");
     let Some(ouvertes) = ouvertes(role) else {
-        return Some((Souci::ferme(format!("Rôle inconnu : {role}"), format!("Rôles : {}.", en_anglais(mots::ROLES, &ROLES))), "rien : rôle inconnu".into()));
+        return Some((Souci::ferme(dire!("Unknown role: {role}", "Rôle inconnu : {role}"), dire!("Roles: {}.", "Rôles : {}.", en_anglais(mots::ROLES, &ROLES))), "nothing: unknown role".into()));
     };
     let role = officiel(mots::ROLES, role);
     if geste {
-        return Some((Souci::ferme(format!("« {quoi} » reste le geste de la personne : aucun rôle ne l'ouvre."), "Elle le fait elle-même, dans la page ou par la commande."), "rien : geste de la personne".into()));
+        return Some((Souci::ferme(dire!("“{quoi}” stays the person's gesture: no role opens it.", "« {quoi} » reste le geste de la personne : aucun rôle ne l'ouvre."),
+            mot!("They do it themselves, in the page or with the command.", "Elle le fait elle-même, dans la page ou par la commande.")), "nothing: the person's gesture".into()));
     }
     if ouvertes.contains(&categorie) {
         return None;
     }
-    let il_faut = format!("« {quoi} » est dans « {} » : il faut le rôle {}. La personne choisit le rôle en branchant l'outil.", officiel(mots::CATEGORIES, categorie), if categorie == "monter" { "pilot" } else { "assistant ou pilot" });
-    let sans_le_dire = if qui.role == INCONNU { ", celui d'un appelant qui ne dit pas son rôle" } else { "" };
-    Some((Souci::ferme(format!("« {quoi} » est fermé au rôle « {role} »{sans_le_dire}."), format!("Ce rôle ouvre : {}. {il_faut}", en_anglais(mots::CATEGORIES, ouvertes))), format!("rien : fermé au rôle {role}")))
+    let il_faut = dire!("“{quoi}” is in “{}”: it takes the role {}. The person chooses the role when plugging the tool in.", "« {quoi} » est dans « {} » : il faut le rôle {}. La personne choisit le rôle en branchant l'outil.",
+        officiel(mots::CATEGORIES, categorie), if categorie == "monter" { "pilot" } else { mot!("assistant or pilot", "assistant ou pilot") });
+    let sans_le_dire = if qui.role == INCONNU { mot!(", that of a caller who does not say their role", ", celui d'un appelant qui ne dit pas son rôle") } else { "" };
+    Some((Souci::ferme(dire!("“{quoi}” is closed to role “{role}”{sans_le_dire}.", "« {quoi} » est fermé au rôle « {role} »{sans_le_dire}."),
+        dire!("This role opens: {}. {il_faut}", "Ce rôle ouvre : {}. {il_faut}", en_anglais(mots::CATEGORIES, ouvertes))), format!("nothing: closed to role {role}")))
 }
 
-/// « 2 références », « 1 image déposée » : le nombre d'abord, c'est lui que le tableau de bord additionne.
-pub fn compte(n: u64, un: &str, plusieurs: &str) -> String {
-    format!("{n} {}", if n > 1 { plusieurs } else { un })
+/// Les mots d'un compte, l'anglais et le français côte à côte : un, plusieurs, puis un, plusieurs.
+/// Le journal écrit l'anglais ; il écrivait le français avant le 30 novembre 2026, et c'est le français que lit qui l'a demandé.
+const COMPTES: [[&str; 4]; 25] = [
+    ["image", "images", "image", "images"], ["sheet", "sheets", "fiche", "fiches"], ["group", "groups", "groupe", "groupes"], ["clip", "clips", "extrait", "extraits"],
+    ["line", "lines", "ligne", "lignes"], ["call", "calls", "appel", "appels"], ["text", "texts", "texte", "textes"], ["proposal", "proposals", "proposition", "propositions"],
+    ["change", "changes", "changement", "changements"], ["command", "commands", "commande", "commandes"], ["user guide", "user guides", "mode d'emploi", "modes d'emploi"],
+    ["tool", "tools", "outil", "outils"], ["refusal", "refusals", "refus", "refus"],
+    ["reference", "references", "référence", "références"], ["category", "categories", "catégorie", "catégories"], ["result", "results", "résultat", "résultats"], // fr: la table, les deux langues côte à côte
+    ["photo found", "photos found", "photo trouvée", "photos trouvées"], ["credit", "credits", "crédit", "crédits"], ["role", "roles", "rôle", "rôles"], // fr: la table
+    ["video added", "videos added", "vidéo déposée", "vidéos déposées"], ["text added", "texts added", "texte déposé", "textes déposés"], // fr: la table
+    ["image added", "images added", "image déposée", "images déposées"], ["reference sorted", "references sorted", "référence rangée", "références rangées"], // fr: la table
+    ["item taken", "items taken", "élément pris", "éléments pris"], ["file added", "files added", "fichier déposé", "fichiers déposés"], // fr: la table
+];
+
+/// Ce que note un appel qui n'a rien pris, de même : l'anglais, puis l'ancien français. Les plus longs d'abord : « nothing » commence les autres.
+const RIENS: [[&str; 2]; 4] = [
+    ["nothing: unknown role", "rien : rôle inconnu"], ["nothing: the person's gesture", "rien : geste de la personne"], // fr: la table
+    ["nothing: closed to role ", "rien : fermé au rôle "], ["nothing", "rien"], // fr: la table
+];
+
+fn compte_en(n: u64, mot: &str, francais: bool) -> String {
+    let [un, plusieurs, seul, nombreux] = COMPTES.iter().find(|rang| rang[0] == mot).expect("un mot de la table COMPTES");
+    if francais { format!("{n} {}", if n > 1 { nombreux } else { seul }) } else { format!("{n} {}", if n == 1 { un } else { plusieurs }) }
+}
+
+/// Un compte tel que le journal l'écrit, en anglais quelle que soit la langue de l'appel : « 0 references », « 1 image added ».
+/// Le nombre d'abord, c'est lui que le tableau de bord additionne.
+pub fn note(n: u64, mot: &str) -> String {
+    compte_en(n, mot, false)
+}
+
+/// Le même compte pour qui lit, dans sa langue : « 2 références », « 2 references ».
+pub fn compte(n: u64, mot: &str) -> String {
+    compte_en(n, mot, langue::francais())
+}
+
+/// Le « pris » d'une ligne du journal pour qui lit, dans sa langue : celui d'une ancienne ligne (en français) comme celui d'une nouvelle.
+fn pris_lu(pris: &str) -> String {
+    let francais = langue::francais();
+    if let Some((n, mot)) = pris.split_once(' ').and_then(|(n, mot)| Some((n.parse::<u64>().ok()?, mot))) {
+        return COMPTES.iter().find(|rang| rang.contains(&mot)).map_or_else(|| pris.to_string(), |rang| compte_en(n, rang[0], francais));
+    }
+    for [anglais, ancien] in RIENS {
+        if let Some(role) = pris.strip_prefix(anglais).or_else(|| pris.strip_prefix(ancien)) {
+            // Ce qui suit est un rôle : l'ancien journal l'écrivait en français.
+            return format!("{}{}", if francais { ancien } else { anglais }, officiel(mots::ROLES, role));
+        }
+    }
+    pris.to_string()
 }
 
 fn longueur(liste: &Value) -> u64 {
@@ -153,31 +202,31 @@ fn pris(nom: &str, arguments: &Value, r: &Value) -> String {
     let nombre = |cle: &str| r[cle].as_u64().unwrap_or(0);
     let somme = |liste: &str, cle: &str| r[liste].as_array().map_or(0, |l| l.iter().map(|e| e[cle].as_u64().unwrap_or(0)).sum());
     match nom {
-        "liste" => compte(longueur(&r["references"]), "référence", "références"),
-        "categories" => compte(longueur(&r["categories"]), "catégorie", "catégories"),
-        "images" => compte(somme("rangs", "nombre"), "image", "images"),
-        "fiche" => "1 fiche".into(),
-        "groupes" => compte(longueur(&r["groupes"]), "groupe", "groupes"),
-        "chercher" => compte(longueur(&r["images"]) + longueur(&r["groupes"]), "résultat", "résultats"),
-        "commons" => compte(longueur(&r["photos"]), "photo trouvée", "photos trouvées"),
-        "credits" => compte(nombre("photos"), "crédit", "crédits"),
-        "extraits" => compte(longueur(&r["extraits"]), "extrait", "extraits"),
-        "etat" => compte(longueur(&r["lignes"]), "ligne", "lignes"),
-        "appels" => compte(r["chiffres"]["appels"].as_u64().unwrap_or(0), "appel", "appels"),
-        "roles" => compte(longueur(&r["roles"]), "rôle", "rôles"),
+        "liste" => note(longueur(&r["references"]), "reference"),
+        "categories" => note(longueur(&r["categories"]), "category"),
+        "images" => note(somme("rangs", "nombre"), "image"),
+        "fiche" => note(1, "sheet"),
+        "groupes" => note(longueur(&r["groupes"]), "group"),
+        "chercher" => note(longueur(&r["images"]) + longueur(&r["groupes"]), "result"),
+        "commons" => note(longueur(&r["photos"]), "photo found"),
+        "credits" => note(nombre("photos"), "credit"),
+        "extraits" => note(longueur(&r["extraits"]), "clip"),
+        "etat" => note(longueur(&r["lignes"]), "line"),
+        "appels" => note(r["chiffres"]["appels"].as_u64().unwrap_or(0), "call"),
+        "roles" => note(longueur(&r["roles"]), "role"),
         // Donner seulement l'image, c'est lire son texte ; lui donner des mots, c'est en proposer un.
-        "decrire" if arguments.as_object().is_none_or(|a| a.keys().all(|cle| cle == "image")) => "1 texte".into(),
-        "decrire" | "grouper" | "planche" => "1 proposition".into(),
-        "ajouter" if r["video"] == true => "1 vidéo déposée".into(),
-        "ajouter" => "1 texte déposé".into(),
-        "lot" => compte(longueur(&r["ajoutees"]), "vidéo déposée", "vidéos déposées"),
-        "importer" | "prendre" => compte(longueur(&r["images"]), "image déposée", "images déposées"),
-        "synchroniser" => compte(somme("tableaux", "nouvelles"), "image déposée", "images déposées"),
-        "ranger" => compte(nombre("nombre"), "référence rangée", "références rangées"),
-        "provenance" => compte(nombre("nombre"), "image", "images"),
-        "decouper" => compte(longueur(&r["images"]), "image", "images"),
-        "transcrire" => compte(nombre("lignes"), "ligne", "lignes"),
-        _ => "1 changement".into(),
+        "decrire" if arguments.as_object().is_none_or(|a| a.keys().all(|cle| cle == "image")) => note(1, "text"),
+        "decrire" | "grouper" | "planche" => note(1, "proposal"),
+        "ajouter" if r["video"] == true => note(1, "video added"),
+        "ajouter" => note(1, "text added"),
+        "lot" => note(longueur(&r["ajoutees"]), "video added"),
+        "importer" | "prendre" => note(longueur(&r["images"]), "image added"),
+        "synchroniser" => note(somme("tableaux", "nouvelles"), "image added"),
+        "ranger" => note(nombre("nombre"), "reference sorted"),
+        "provenance" => note(nombre("nombre"), "image"),
+        "decouper" => note(longueur(&r["images"]), "image"),
+        "transcrire" => note(nombre("lignes"), "line"),
+        _ => note(1, "change"),
     }
 }
 
@@ -292,10 +341,10 @@ pub(crate) fn sans_codes(lieux: &Lieux, arguments: &Value) -> Rendu<Value> {
     let traduit = |texte: &str| -> Rendu<Option<String>> {
         let (tete, suite) = texte.split_once('/').map_or((texte, None), |(tete, suite)| (tete, Some(suite)));
         let nom = if est_un_code(tete) {
-            nom_du_code(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), "« reference list --json » donne le code de chaque référence."))?
+            nom_du_code(lieux, tete).ok_or_else(|| Souci::new(dire!("Unknown code: {tete}", "Code inconnu : {tete}"), mot!("“reference list --json” gives the code of each reference.", "« reference list --json » donne le code de chaque référence.")))?
         } else if code_d_ailleurs(tete) {
             // Le code que l'outil d'où vient le film a donné au projet : chaque outil le reprend tel quel.
-            nom_de_l_origine(lieux, tete).ok_or_else(|| Souci::new(format!("Code inconnu : {tete}"), format!("Aucune planche ne porte ce code. Pour le lui donner : reference board \"<titre>\" --origin {tete}")))?
+            nom_de_l_origine(lieux, tete).ok_or_else(|| Souci::new(dire!("Unknown code: {tete}", "Code inconnu : {tete}"), dire!("No board has this code. To give it one: reference board \"<title>\" --origin {tete}", "Aucune planche ne porte ce code. Pour le lui donner : reference board \"<titre>\" --origin {tete}")))?
         } else {
             return Ok(None);
         };
@@ -470,7 +519,7 @@ pub(crate) fn tableau(lieux: &Lieux, depuis: u64) -> Value {
     let [pris, deposes, propositions, refus] = appels.iter().map(apport).fold([0; 4], somme);
     let fil: Vec<Value> = appels.iter().rev().take(FIL).map(|a| json!({
         "id": a["id"], "quand": a["quand"], "t": a["t"], "ia": dit(a, "ia"), "pour": dit(a, "pour"), "projet": a["projet"].as_str(),
-        "commande": a["commande"], "categorie": a["categorie"], "pris": a["pris"], "resultat": a["resultat"],
+        "commande": a["commande"], "categorie": a["categorie"], "pris": pris_lu(a["pris"].as_str().unwrap_or("")), "resultat": a["resultat"],
     })).collect();
     json!({
         "outil": OUTIL,
@@ -484,6 +533,7 @@ pub(crate) fn tableau(lieux: &Lieux, depuis: u64) -> Value {
 /// Les autres outils de la suite : leur code, leur nom, leur signe, et le rôle qui leur va d'habitude ici.
 /// Ils viennent chercher un style : ils lisent. La personne peut leur en donner un autre en les branchant.
 const OUTILS: [[&str; 4]; 9] = [
+    // fr: les noms que la personne a donnés à ses outils.
     ["SV", "Studio Vidéo", "🎬", "lecture"], ["SC", "Studio Scénario", "📝", "lecture"], ["SB", "Studio Storyboard", "🎬", "images"],
     ["SI", "Studio Image", "🖼️", "images"], ["SM", "Studio Motion", "🎞️", "animation"], ["A3", "Atelier 3D", "🧊", "lecture"],
     ["SO", "Studio Son", "🎙️", "lecture"], ["SA", "Studio Atlas", "🗺️", "carte"], ["HI", "Hub IA", "🧠", "assistant"],
@@ -509,7 +559,7 @@ pub(crate) fn brancher() -> Value {
 
 /// Note un appel qui n'a pas pu être lancé parce qu'il était mal écrit : c'est une panne, elle compte.
 pub fn noter_la_panne(lieux: &Lieux, qui: &Appelant, nom: &str) {
-    noter(lieux, qui, &Appel { commande: nom, projet: None, categorie: commande(nom).map_or("", |c| c.categorie), resultat: "erreur", pris: "rien".into(), ms: 0 });
+    noter(lieux, qui, &Appel { commande: nom, projet: None, categorie: commande(nom).map_or("", |c| c.categorie), resultat: "erreur", pris: "nothing".into(), ms: 0 });
 }
 
 /// La catégorie de cet appel, s'il change ce qui est là alors que sa commande ne le fait pas d'habitude, et le refus si le rôle ne l'ouvre pas.
@@ -556,8 +606,8 @@ pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value)
         Some((souci, pris)) => (Err(souci), "refuse", pris),
         None => match appeler(lieux, nom, arguments) {
             // Une commande qui lit ou propose, lancée pour réécrire ce qui est là : c'est un changement.
-            Ok(r) => { let pris = if change { "1 changement".to_string() } else { pris(nom, arguments, &r) }; (Ok(r), "ok", pris) }
-            Err(souci) => (Err(souci), "erreur", "rien".to_string()),
+            Ok(r) => { let pris = if change { self::note(1, "change") } else { pris(nom, arguments, &r) }; (Ok(r), "ok", pris) }
+            Err(souci) => (Err(souci), "erreur", "nothing".to_string()),
         },
     };
     // Une référence créée par l'appel reçoit son code aussitôt.

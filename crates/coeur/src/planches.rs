@@ -88,6 +88,11 @@ fn elements_de(fiche: &Fiche) -> Option<Vec<Value>> {
     fiche.champs.get("elements").and_then(Value::as_array).filter(|liste| liste.iter().all(Value::is_object)).cloned()
 }
 
+/// Une planche : la référence d'un film, avec ses éléments.
+pub(crate) fn est_une_planche(fiche: &Fiche) -> bool {
+    elements_de(fiche).is_some()
+}
+
 /// La fiche d'une planche et ses éléments.
 fn planche_lue(depot: &Path, nom: &str) -> Rendu<(Fiche, Vec<Value>)> {
     references(depot)?.into_iter().find(|f| f.nom == nom).and_then(|f| elements_de(&f).map(|elements| (f, elements))).ok_or_else(|| pas_une_planche(nom))

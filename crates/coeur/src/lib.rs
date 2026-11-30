@@ -16,6 +16,7 @@ mod import;
 mod lots;
 mod pinterest;
 mod planches;
+pub mod suite;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
 pub use api::{Commande, appeler, catalogue, commande, verifier_appel};
@@ -78,6 +79,8 @@ pub struct Lieux {
     pub videos: PathBuf,
     /// Là où vont le journal des appels et les codes des projets : sur le PC seulement, jamais dans Git.
     pub journal: PathBuf,
+    /// Le dossier de cet outil dans le dossier commun de la suite Studio : ce qu'il publie pour le lanceur.
+    pub suite: PathBuf,
 }
 
 impl Lieux {
@@ -92,7 +95,8 @@ impl Lieux {
         let videos = env::var_os("REFERENCES_VIDEOS").map(PathBuf::from)
             .unwrap_or_else(|| env::home_dir().unwrap_or_default().join("Parallaxes").join("references"));
         let journal = env::var_os("REFERENCES_JOURNAL").map(PathBuf::from).unwrap_or_else(|| videos.clone());
-        Lieux { depot, videos, journal }
+        let suite = suite::dossier(env::var_os("SUITE_DOSSIER"), env::var_os("LOCALAPPDATA"), env::home_dir());
+        Lieux { depot, videos, journal, suite }
     }
 }
 

@@ -39,6 +39,11 @@ fn provisoire(b: &Banc) -> PathBuf {
     b.videos.parent().unwrap().join("provisoire")
 }
 
+/// Le dossier de la personne, le temps de la preuve : c'est là que serait le dossier commun de la suite Studio.
+fn maison(b: &Banc) -> PathBuf {
+    b.videos.parent().unwrap().join("maison")
+}
+
 /// La preuve, lancée sur cette bibliothèque avec ce programme Rust.
 fn preuve(b: &Banc, node: &Path, programme: &str) -> Rendu {
     preuve_depuis(b, node, Path::new(env!("CARGO_MANIFEST_DIR")), programme)
@@ -48,7 +53,8 @@ fn preuve(b: &Banc, node: &Path, programme: &str) -> Rendu {
 fn preuve_depuis(b: &Banc, node: &Path, dossier: &Path, programme: &str) -> Rendu {
     fs::create_dir_all(provisoire(b)).unwrap();
     let r = Command::new(node).args([concat!(env!("CARGO_MANIFEST_DIR"), "/../../preuve.mjs"), "--programme", programme]).current_dir(dossier)
-        .env("REFERENCES_DEPOT", &b.depot).env("REFERENCES_VIDEOS", &b.videos).env("TMPDIR", provisoire(b)).output().unwrap();
+        .env("REFERENCES_DEPOT", &b.depot).env("REFERENCES_VIDEOS", &b.videos).env("TMPDIR", provisoire(b))
+        .env("HOME", maison(b)).env_remove("SUITE_DOSSIER").env_remove("LOCALAPPDATA").output().unwrap();
     Rendu { reussie: r.status.success(), sortie: String::from_utf8(r.stdout).unwrap(), erreur: String::from_utf8(r.stderr).unwrap() }
 }
 
@@ -95,6 +101,8 @@ Preuve faite : l'ancien outil et le nouveau disent la même chose.
     assert!(r.reussie);
     assert_eq!((empreinte(&b.depot), empreinte(&b.videos)), avant, "la bibliothèque est telle qu'avant");
     assert_eq!(Banc::noms(&provisoire(&b)), [] as [&str; 0], "la copie est retirée");
+    // Ce que le programme publie pour le lanceur de la suite part avec la copie : le vrai dossier commun ne reçoit rien de la preuve.
+    assert!(!maison(&b).join("Suite Studio").exists());
 }
 
 #[test]

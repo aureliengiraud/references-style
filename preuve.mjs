@@ -35,10 +35,11 @@ function empreinte(dossier) {
 }
 
 // La copie : ce que les outils lisent dans le dépôt. Les vidéos, trop lourdes, restent où elles sont : ces commandes ne font que lire.
-// La nouvelle commande note chaque appel dans un journal : celui de la preuve va à côté de la copie, pas dans le vrai.
+// La nouvelle commande note chaque appel dans un journal, et publie pour le lanceur de la suite dans un dossier commun :
+// ceux de la preuve vont à côté de la copie, pas dans les vrais.
 const provisoire = mkdtempSync(join(tmpdir(), 'preuve-'));
 const copie = join(provisoire, 'copie');
-const env = { ...process.env, REFERENCES_DEPOT: copie, REFERENCES_VIDEOS: VIDEOS, REFERENCES_JOURNAL: join(provisoire, 'journal') };
+const env = { ...process.env, REFERENCES_DEPOT: copie, REFERENCES_VIDEOS: VIDEOS, REFERENCES_JOURNAL: join(provisoire, 'journal'), SUITE_DOSSIER: join(provisoire, 'suite') };
 const essai = spawnSync(programme, ['schema'], { env, encoding: 'utf8' });
 if (essai.error) {
   rmSync(provisoire, { recursive: true, force: true });

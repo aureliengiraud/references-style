@@ -291,7 +291,7 @@ mod essais {
     fn une_image_tenue_par_un_autre_programme_est_refusee_les_autres_entrent() {
         let racine = std::env::temp_dir().join(format!("reference-import-{}", std::process::id()));
         let _ = fs::remove_dir_all(&racine);
-        let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos"), journal: racine.join("journal") };
+        let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos"), journal: racine.join("journal"), suite: racine.join("suite") };
         let a_trier = lieux.videos.join("_a-trier");
         fs::create_dir_all(lieux.depot.join("references")).unwrap();
         fs::create_dir_all(&a_trier).unwrap();

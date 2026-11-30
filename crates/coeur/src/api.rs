@@ -865,6 +865,15 @@ pub fn verifier_appel(nom: &str, arguments: &Value) -> Rendu<()> {
 
 /// Lance une commande du catalogue avec ses arguments, et rend sa réponse telle que son schéma l'annonce.
 pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
+    let reponse = lancer(lieux, nom, arguments)?;
+    // Un appel qui a changé quelque chose a pu changer ce qui attend la personne : le lanceur de la suite le lira.
+    if commande(nom).is_ok_and(|c| crate::codemode::demande(&c, arguments).1 != "lire") {
+        crate::suite::publier(lieux);
+    }
+    Ok(reponse)
+}
+
+fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
     verifier_appel(nom, arguments)?;
     // Un code donné à la place d'un nom (RS-P03) redevient ce nom.
     let arguments = &crate::codemode::sans_codes(lieux, arguments)?;

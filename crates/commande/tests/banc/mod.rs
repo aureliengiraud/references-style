@@ -16,6 +16,8 @@ pub struct Banc {
     pub page: PathBuf,
     /// Là où vont le journal des appels et les codes des projets (sur le PC, c'est le dossier des vidéos).
     pub journal: PathBuf,
+    /// Le dossier commun de la suite Studio, où l'outil publie pour le lanceur. Jetable lui aussi : aucun essai n'écrit dans le vrai.
+    pub suite: PathBuf,
 }
 
 /// La page de la commande, lancée pour de vrai sur un port libre. Elle s'arrête avec le test.
@@ -74,6 +76,18 @@ impl Page {
         self.demander("GET", chemin, &[], b"")
     }
 
+    /// Le numéro du processus de la page.
+    pub fn pid(&self) -> u32 {
+        self.serveur.id()
+    }
+
+    /// Arrête la page comme la personne le fait dans son terminal (Ctrl+C) et attend sa fin. Vrai si elle finit sans erreur.
+    #[cfg(unix)]
+    pub fn arreter(mut self) -> bool {
+        assert!(Command::new("kill").args(["-INT", &self.pid().to_string()]).status().unwrap().success());
+        self.serveur.wait().unwrap().success()
+    }
+
     /// Ce que la page envoie pour une commande : du JSON, depuis sa propre adresse.
     pub fn appeler(&self, commande: &str, arguments: serde_json::Value) -> Reponse {
         let origine = format!("http://127.0.0.1:{}", self.port);
@@ -108,7 +122,7 @@ impl Banc {
     pub fn vide() -> Banc {
         let racine = std::env::temp_dir().join(format!("reference-banc-{}-{}", std::process::id(), NUMERO.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&racine);
-        let b = Banc { depot: racine.join("depot"), videos: racine.join("videos"), page: racine.join("page"), journal: racine.join("journal") };
+        let b = Banc { depot: racine.join("depot"), videos: racine.join("videos"), page: racine.join("page"), journal: racine.join("journal"), suite: racine.join("suite") };
         fs::create_dir_all(&b.depot).unwrap();
         fs::create_dir_all(&b.videos).unwrap();
         b
@@ -231,6 +245,9 @@ impl Banc {
         }
         if !commande.get_envs().any(|(cle, _)| cle == "REFERENCES_JOURNAL") {
             commande.env("REFERENCES_JOURNAL", &self.journal);
+        }
+        if !commande.get_envs().any(|(cle, _)| cle == "SUITE_DOSSIER") {
+            commande.env("SUITE_DOSSIER", &self.suite);
         }
         commande.env("REFERENCES_DEPOT", &self.depot).env("REFERENCES_VIDEOS", &self.videos).env("REFERENCES_PAGE", &self.page)
     }

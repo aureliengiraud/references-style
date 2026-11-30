@@ -128,7 +128,7 @@ fn le_journal_va_dans_le_dossier_des_videos_et_le_numero_se_prend_sous_un_verrou
     let b = deux_videos();
     let commande = || {
         let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_reference"));
-        c.args(["liste", "--ia", "codex"]).env("REFERENCES_DEPOT", &b.depot).env("REFERENCES_VIDEOS", &b.videos).env_remove("REFERENCES_JOURNAL").stdout(std::process::Stdio::null());
+        c.args(["liste", "--ia", "codex"]).env("REFERENCES_DEPOT", &b.depot).env("REFERENCES_VIDEOS", &b.videos).env_remove("REFERENCES_JOURNAL").env("SUITE_DOSSIER", &b.suite).stdout(std::process::Stdio::null());
         c
     };
     let numeros = || -> Vec<String> {

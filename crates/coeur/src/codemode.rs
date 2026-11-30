@@ -98,7 +98,7 @@ pub fn commandes_ouvertes(qui: &Appelant) -> Vec<Commande> {
 
 /// Ce que cet appel demande : comment le nommer, sa catégorie, et s'il porte un geste qui reste celui de la personne.
 /// Une commande qui lit devient un changement dès qu'on lui donne de quoi supprimer ou réécrire.
-fn demande(c: &Commande, arguments: &Value) -> (String, &'static str, bool) {
+pub(crate) fn demande(c: &Commande, arguments: &Value) -> (String, &'static str, bool) {
     // Un drapeau à faux ne demande rien.
     let donne = |cle: &&&str| arguments.get(**cle).is_some_and(|v| !v.is_null() && *v != false);
     let nomme = |argument: &str| format!("{} --{}", c.nom, argument.replace('_', "-"));
@@ -335,7 +335,19 @@ pub struct Appel<'a> {
 pub fn noter(lieux: &Lieux, qui: &Appelant, appel: &Appel) {
     if !qui.est_la_personne() {
         let _ = ecrire(lieux, qui, appel);
+        // Le lanceur de la suite montre le titre d'une référence que le journal cite : il est publié aussitôt.
+        if appel.projet.is_some() {
+            crate::suite::publier(lieux);
+        }
     }
+}
+
+/// Le verrou du journal, tenu tant qu'on le garde : deux appels au même instant ne prennent pas le même numéro.
+pub(crate) fn verrou(lieux: &Lieux) -> io::Result<File> {
+    fs::create_dir_all(&lieux.journal)?;
+    let verrou = OpenOptions::new().create(true).truncate(false).write(true).open(lieux.journal.join("appels.verrou"))?;
+    verrou.lock()?;
+    Ok(verrou)
 }
 
 /// Note une demande d'aide : le mode d'emploi, ou la description des commandes. Elle ne vise aucun projet.
@@ -344,10 +356,8 @@ pub fn noter_l_aide(lieux: &Lieux, qui: &Appelant, commande: &str, pris: String)
 }
 
 fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
-    fs::create_dir_all(&lieux.journal)?;
-    // Un verrou à part : deux appels au même instant ne prennent pas le même numéro, et lire le journal n'attend jamais.
-    let verrou = OpenOptions::new().create(true).truncate(false).write(true).open(lieux.journal.join("appels.verrou"))?;
-    verrou.lock()?;
+    // Un verrou à part : lire le journal n'attend jamais.
+    let _verrou = verrou(lieux)?;
     let mut journal = OpenOptions::new().create(true).read(true).append(true).open(lieux.journal.join("appels.jsonl"))?;
     let (quand, t) = maintenant();
     // « pris » commence par son compte : le même en chiffre, pour que le tableau de bord additionne sans relire la phrase.
@@ -357,7 +367,11 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
         "ia": qui.ia, "pour": qui.pour, "role": qui.role, "raison": qui.raison,
         "commande": appel.commande, "categorie": appel.categorie, "resultat": appel.resultat, "pris": appel.pris, "nombre": nombre, "ms": appel.ms, "t": t,
     });
-    journal.write_all(format!("{ligne}\n").as_bytes())
+    let ligne = format!("{ligne}\n");
+    journal.write_all(ligne.as_bytes())?;
+    // La même ligne dans le dossier commun de la suite, où le lanceur la lit.
+    crate::suite::noter(lieux, &ligne);
+    Ok(())
 }
 
 // Le tableau de bord « Code mode » : le journal relu. Qui est venu, pour quel outil, sur quelle référence, et ce qu'il a pris.

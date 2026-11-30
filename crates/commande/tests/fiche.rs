@@ -97,7 +97,7 @@ fn fiche_rend_le_style_ecrit_et_pas_le_modele_encore_vide() {
 
     // Le dossier des images est donné en entier, même si le dépôt a été désigné de travers.
     let de_travers = std::process::Command::new(env!("CARGO_BIN_EXE_reference")).args(["fiche", "une-balade", "--json"])
-        .env("REFERENCES_DEPOT", b.depot.join(".")).env("REFERENCES_VIDEOS", &b.videos).output().unwrap();
+        .env("REFERENCES_DEPOT", b.depot.join(".")).env("REFERENCES_VIDEOS", &b.videos).env("SUITE_DOSSIER", &b.suite).output().unwrap();
     let fiche: Value = serde_json::from_slice(&de_travers.stdout).unwrap();
     assert_eq!(fiche["dossier_images"], b.depot.join("references").join("une-balade").join("images").to_str().unwrap());
 

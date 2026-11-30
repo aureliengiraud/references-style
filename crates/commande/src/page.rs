@@ -150,8 +150,15 @@ pub fn servir(lieux: &Lieux, port: u16) -> Rendu<()> {
     tokio::runtime::Builder::new_current_thread().enable_io().build()
         .and_then(|moteur| moteur.block_on(async {
             let ecoute = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+            // Pour le lanceur de la suite : la page tourne. Ctrl+C l'arrête proprement, et elle retire ce qu'elle a dit.
+            // Le guet de Ctrl+C se pose avant qu'elle dise son adresse (il se pose à sa première lecture) : un arrêt demandé aussitôt est entendu.
+            let mut arret = Box::pin(tokio::signal::ctrl_c());
+            let deja = std::future::poll_fn(|cx| std::task::Poll::Ready(arret.as_mut().poll(cx).is_ready())).await;
+            coeur::suite::vivant(lieux);
             println!("http://127.0.0.1:{}", ecoute.local_addr()?.port());
-            axum::serve(ecoute, routes).await
+            let servie = axum::serve(ecoute, routes).with_graceful_shutdown(async move { if !deja { let _ = arret.await; } }).await;
+            coeur::suite::eteint(lieux);
+            servie
         }))
         .map_err(|e| Souci::new(format!("La page n'a pas pu s'ouvrir sur le port {port} : {e}"), "Un autre programme tient peut-être ce port : essaie --port avec un autre numéro."))
 }

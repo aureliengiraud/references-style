@@ -480,7 +480,10 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match executer(&args, &Lieux::de_l_environnement()) {
+    let lieux = Lieux::de_l_environnement();
+    // Ce que le lanceur de la suite lit de cet outil : déposé à chaque lancement, réécrit seulement si ça change.
+    coeur::suite::publier(&lieux);
+    match executer(&args, &lieux) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(souci) => {

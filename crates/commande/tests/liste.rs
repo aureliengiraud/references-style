@@ -56,7 +56,7 @@ fn sans_reglage_la_bibliotheque_est_celle_du_dossier_courant_sinon_celle_ou_le_p
     let programme = pose.join(Path::new(env!("CARGO_BIN_EXE_reference")).file_name().unwrap());
     std::fs::copy(env!("CARGO_BIN_EXE_reference"), &programme).unwrap();
     let liste = |depuis: &Path| {
-        let r = Command::new(&programme).arg("liste").current_dir(depuis).env_remove("REFERENCES_DEPOT").env("REFERENCES_VIDEOS", &b.videos).output().unwrap();
+        let r = Command::new(&programme).arg("liste").current_dir(depuis).env_remove("REFERENCES_DEPOT").env("REFERENCES_VIDEOS", &b.videos).env("SUITE_DOSSIER", &b.suite).output().unwrap();
         (String::from_utf8_lossy(&r.stdout).into_owned(), String::from_utf8_lossy(&r.stderr).into_owned())
     };
 

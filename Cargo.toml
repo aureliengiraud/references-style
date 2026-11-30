@@ -12,4 +12,4 @@ publish = false
 serde_json = { version = "1", features = ["preserve_order"] }
 # La page : axum (tokio-rs, MIT) sur tokio (MIT), sans rien de plus que HTTP/1 sur cette machine.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1", features = ["rt", "net"] }
+tokio = { version = "1", features = ["rt", "net", "signal"] }

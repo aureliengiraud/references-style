@@ -286,6 +286,27 @@ Une image choisie sur le web entre par son adresse `http` ou `https`, donnée à
 
 `planche`, `commons`, `prendre` et `credits` sont la planche de référence de l'outil Node, avec les mêmes fichiers, à la lettre : la fiche de la planche porte `elements` (le nom de l'élément, ses mots cherchés, ses images), et une photo de Wikimedia Commons garde son titre, son auteur, sa licence et sa page d'origine dans `textes.json`. `planche` crée la planche ou la complète (un élément connu change de mots, un nouveau s'ajoute, `--retirer` en enlève un et laisse ses images dans la planche) ; une collection d'images déjà là devient une planche sans rien perdre de sa fiche. `--element` et `--images` rangent des images de la planche dans un élément : elles quittent celui où elles étaient. `importer --element` range ce qui entre. `commons` cherche pour un élément, avec ses mots ou d'autres le temps d'une recherche : vingt photos au plus, ce qui n'est pas une image est écarté, rien n'est téléchargé. `prendre` range les photos cochées, par leurs numéros, vingt au plus : c'est l'image réduite à 1920 de large qui vient, une photo déjà dans la planche n'est pas reprise, et ce que Commons donne n'entre que si c'est une image lisible venue d'une adresse `http` ou `https`. `credits` rend le texte à mettre sous la vidéo. `fiche` montre les éléments d'une planche, chacun avec l'adresse de sa recherche Google Images, à ouvrir soi-même : l'outil n'y prend rien. L'outil se nomme auprès de Wikimedia (`references-style/1.0`, sans détail personnel ; la variable `REFERENCES_AGENT` permet d'y mettre un contact si Commons le réclame), et l'adresse de Commons se change par la variable `COMMONS` (les essais y mettent un faux, sur la machine). Ce qui diffère de l'outil Node : les éléments se donnent par `--elements`, l'élément par `--element`, les photos par `prendre --photos` ; un nom ou des mots trop longs sont refusés au lieu d'être coupés ; une fiche illisible, ou dont les éléments ont été retouchés à la main, n'est jamais réécrite. Par le MCP comme par la commande, c'est le rôle de l'appelant qui ouvre ou ferme : un `assistant` crée une planche, lui ajoute des éléments, cherche sur Commons et prend des photos ; retirer un élément demande le rôle `pilote`.
 
+### Pour le lanceur de la suite : ce que l'outil publie
+
+Le Lanceur Studio montre tous les outils de la suite sur une carte. Il n'appelle aucun outil : chaque outil dépose quelques petits fichiers dans un dossier commun, et le lanceur vient les lire. Aucun port, rien sur le réseau, et ça marche que le lanceur soit ouvert ou non. Cet outil écrit seulement dans son sous-dossier, `RS` :
+
+| Fichier | Ce qu'il dit | Quand il est écrit |
+|---|---|---|
+| `fiche.json` | « je suis installé » : le code `RS`, le nom, la version, la commande (`reference`) et le MCP (`reference mcp`) | à chaque lancement du programme |
+| `notice.md` | la notice pour une IA : les commandes par catégorie, les rôles, en anglais, la même sur tous les PC | à chaque lancement |
+| `vivant.json` | « je tourne » : le numéro du processus de la page et depuis quand | quand `reference ui` démarre ; retiré quand on l'arrête par Ctrl+C |
+| `attente.json` | ce qui attend ta décision : les références à ranger, puis, par référence, les textes d'images proposés et pas encore relus | à chaque lancement, et après tout appel qui change quelque chose |
+| `projets.json` | le code et le titre des planches (le projet d'un film, avec son code d'origine) et des références que le journal cite | pareil, et après un appel noté qui vise une référence |
+| `appels.jsonl` | le journal des appels, ligne pour ligne | une ligne à chaque appel noté |
+
+Le dossier commun est celui de la variable `SUITE_DOSSIER` si elle existe, sinon `Suite Studio` dans le dossier des applis de Windows (`%LOCALAPPDATA%`), sinon `Suite Studio` chez toi : la même règle que le lanceur. Un fichier n'est réécrit que si son contenu change, par un fichier provisoire puis un renommage : le lanceur ne lit jamais un fichier à moitié écrit. Dans `attente.json`, la date `maj` ne bouge que si la liste change.
+
+Rien de privé n'y entre : des comptes, des codes, des noms de commandes. Le titre d'un projet est le seul texte à toi qui y soit. Toute la bibliothèque n'est pas publiée : des centaines de vidéos noieraient la vue « par projet » du lanceur.
+
+Le journal du dossier commun n'est qu'une copie : le vrai reste à côté des vidéos, avec le compteur des numéros. Si tu vides le dossier commun, tout se refait au lancement suivant, et les numéros ne repartent pas en arrière. Hors d'une bibliothèque, le programme dépose seulement sa fiche et sa notice, et laisse ce qui attend tel quel. Un dossier commun où rien ne peut s'écrire ne fait échouer aucun appel. Ni licence ni adresse pour lancer l'appli ne sont publiées pour l'instant : elles ne sont pas décidées, et le lanceur accepte qu'elles manquent (ses boutons « Open » et « View » restent éteints pour cet outil). Les essais et la preuve écrivent dans un dossier commun jetable, jamais dans le vrai.
+
+Limite connue : un seul journal par dossier commun. Deux bibliothèques sur le même PC, avec deux journaux, se disputeraient la copie.
+
 ### Pour un autre outil de la suite : ce qu'il y a à créer, et dans quel style
 
 Une planche est le projet d'un film dans cet outil. `fiche <planche> --json` donne en un appel ce qu'un autre outil (Studio Image, Studio Motion) vient chercher :

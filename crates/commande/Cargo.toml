@@ -11,5 +11,9 @@ path = "src/main.rs"
 [dependencies]
 coeur = { path = "../coeur" }
 serde_json.workspace = true
+
+# Le banc d'essai de l'écran (examples/banc_page.rs) sert l'écran aux essais du navigateur. Il n'est pas livré : ces deux
+# bibliothèques ne sont pas dans le programme.
+[dev-dependencies]
 axum.workspace = true
 tokio.workspace = true

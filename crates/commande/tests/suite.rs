@@ -182,31 +182,14 @@ fn le_dossier_commun_est_celui_de_suite_dossier_sinon_suite_studio_dans_les_appl
 }
 
 #[test]
-fn la_page_dit_qu_elle_tourne_et_l_efface_quand_on_l_arrete() {
+fn ni_la_commande_ni_le_mcp_ne_disent_qu_ils_tournent() {
+    // Ce qui tourne, c'est la fenêtre : c'est elle qui le dit, et qui le retire à sa fermeture (crates/fenetre).
     let b = deux_videos();
-    b.ecrire_page("index.html", "<!doctype html>");
-    let vivant = rs(&b).join("vivant.json");
-
-    // Une commande ou un serveur MCP ne disent pas « je tourne » : ce qui tourne, c'est la page.
     assert!(b.commande(&["liste"]).reussie);
     b.mcp(&[]);
-    assert!(!vivant.exists());
-
-    let page = b.page();
-    let v = publie(&b, "vivant.json");
-    assert_eq!(cles(&v), ["v", "pid", "depuis"]);
-    assert_eq!((&v["v"], &v["pid"]), (&json!(1), &json!(page.pid())));
-    assert!(est_une_heure(v["depuis"].as_str().unwrap()), "{v}");
-    // Elle a déposé sa fiche comme tout lancement.
-    assert_eq!(publie(&b, "fiche.json")["code"], "RS");
-
-    // Ctrl+C dans le terminal : la page s'arrête proprement et retire son fichier.
-    #[cfg(unix)]
-    {
-        assert!(page.arreter());
-        assert!(!vivant.exists());
-        assert_eq!(Banc::noms(&rs(&b)), ["attente.json", "fiche.json", "notice.md", "projets.json"]);
-    }
+    assert!(!rs(&b).join("vivant.json").exists());
+    // Un lancement dépose quand même ce que l'outil publie.
+    assert_eq!(publie(&b, "attente.json")["attentes"], json!([{ "quoi": "references to sort", "nombre": 2 }]));
 }
 
 #[test]

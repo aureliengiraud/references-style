@@ -23,7 +23,7 @@ pub mod mots;
 pub mod suite;
 mod transcript;
 pub use ajout::{Ajout, Demande, ajouter};
-pub use api::{Commande, annonce, appeler, catalogue, commande, verifier_appel};
+pub use api::{Commande, annonce, appeler, appeler_de_l_ecran, catalogue, commande, verifier_appel};
 pub use bibliotheque::{Filtres, Groupe, PARTIES, Regroupement, Texte, Trouvailles, chercher, decrire, groupes, grouper, retirer};
 pub use codemode::{Appelant, OUTIL, Porte, ROLES, appeler_note, commandes_ouvertes, compte, note, noter_l_aide, noter_la_panne, verifier_note};
 pub use categories::{Categorie, Contenu, Dossier, Ou, Range, Rangement, Reglage, Regle, categories, ranger, regler_categorie, selection};

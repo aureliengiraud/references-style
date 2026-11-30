@@ -49,8 +49,15 @@ export type Souci = { message: string; geste: string };
 // ponytail: l'adresse de l'ancienne page (l'outil Node) est écrite ici ; elle part avec lui (C261).
 export const ANCIENNE = 'http://127.0.0.1:5199/';
 
-/** L'adresse d'une image du dépôt, par son identifiant « reference/image.jpg ». */
-export const adresseImage = (id: string) => `/image/${id}`;
+/** La fenêtre de l'appli (Tauri) : son canal interne vers le cœur, et l'adresse de ses fichiers. L'écran n'a pas d'autre porte. */
+type Fenetre = {
+  invoke<T>(commande: string, envoi: object): Promise<T>;
+  convertFileSrc(chemin: string, protocole: string): string;
+};
+const fenetre = () => (window as { __TAURI__?: { core: Fenetre } }).__TAURI__?.core;
+
+/** L'adresse d'une image du dépôt, par son identifiant « reference/image.jpg » : celle que la fenêtre sert elle-même. */
+export const adresseImage = (id: string) => (fenetre()?.convertFileSrc('', 'image') ?? '') + id;
 
 /** 724 secondes se lisent « 12:04 ». */
 export const duree = (secondes: number) =>
@@ -83,17 +90,13 @@ export class Coeur {
     let souci: Souci = this.langue.mots().programmeMuet;
     if (!LECTURES.includes(commande)) this.souci.set(null);
     try {
-      const reponse = await fetch(`/api/${commande}`, {
-        method: 'POST',
-        // L'écran dit sa langue à chaque appel : le programme répond dans la même, ses refus et ce que le journal raconte.
-        headers: { 'content-type': 'application/json', 'x-langue': this.langue.mots().code },
-        body: JSON.stringify(args),
-      });
-      const corps = await reponse.json();
-      if (reponse.ok) return corps as T;
-      souci = { message: corps.erreur, geste: corps.geste ?? '' };
-    } catch {
-      // Le programme est arrêté, ou sa réponse n'est pas du JSON : le souci par défaut le dit.
+      // L'écran dit sa langue à chaque appel : le programme répond dans la même, ses refus et ce que le journal raconte.
+      const canal = fenetre();
+      if (canal) return await canal.invoke<T>('appeler', { commande, arguments: args, langue: this.langue.mots().code });
+    } catch (refus) {
+      // Un refus du programme porte sa phrase et son geste. Tout autre échec : le souci par défaut le dit.
+      const { erreur, geste } = (refus ?? {}) as { erreur?: string; geste?: string };
+      if (erreur) souci = { message: erreur, geste: geste ?? '' };
     }
     this.souci.set(souci);
     return null;

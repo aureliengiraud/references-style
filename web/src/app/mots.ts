@@ -27,7 +27,7 @@ export const FR = {
   groupes: 'Groupes',
   planches: 'Planches',
   anciennePage: "Encore sur l'ancienne page",
-  programmeMuet: { message: 'Le programme ne répond plus.', geste: 'Relance « reference ui ».' },
+  programmeMuet: { message: 'Le programme ne répond plus.', geste: 'Ferme la fenêtre et rouvre-la.' },
 
   // Les comptes.
   nCategories: (n: number) => compte(n, 'catégorie'),
@@ -225,7 +225,7 @@ export const EN: Mots = {
   groupes: 'Groups',
   planches: 'Boards',
   anciennePage: 'Still on the old page',
-  programmeMuet: { message: 'The program no longer answers.', geste: 'Start “reference ui” again.' },
+  programmeMuet: { message: 'The program no longer answers.', geste: 'Close the window and open it again.' },
 
   nCategories: (n) => compte(n, 'category', 'categories'),
   nRangees: (n) => compte(n, 'sorted reference'),

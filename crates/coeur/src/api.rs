@@ -912,6 +912,23 @@ pub fn appeler(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
     Ok(reponse)
 }
 
+/// La porte de l'écran, pour la fenêtre comme pour le banc d'essai de la page : une commande, ses arguments, et la langue de l'écran,
+/// qu'il dit à chaque appel (elle est posée pour cet appel). Aucun chemin de ce PC ne vient de l'écran : il ne fait entrer que ce que
+/// l'outil trouve lui-même. Les gestes de la personne dans son écran ne sont pas notés au journal.
+pub fn appeler_de_l_ecran(lieux: &Lieux, nom: &str, arguments: &Value, francais: bool) -> Rendu<Value> {
+    crate::langue::parler(francais);
+    // Sous l'ancien mot comme sous le mot anglais : on regarde les arguments tels que le programme les entend.
+    let arguments = &entendus(arguments);
+    match commande(nom).ok().and_then(|c| c.chemins.iter().find(|cle| arguments.get(**cle).is_some()).copied()) {
+        // L'argument se montre sous son mot officiel, comme partout.
+        Some(cle) => Err(Souci::new(
+            dire!("“{cle}” cannot be given from the page: no path of this PC comes from the browser.", "« {cle} » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur.", cle = officiel(crate::mots::OPTIONS, cle)),
+            mot!("Put the images in the folder to sort, or use the command.", "Pose les images dans le dossier à trier, ou passe par la commande."),
+        )),
+        None => appeler(lieux, nom, arguments),
+    }
+}
+
 fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
     verifier_appel(nom, arguments)?;
     // Un code donné à la place d'un nom (RS-P03) redevient ce nom.
@@ -1164,4 +1181,37 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
         }
         _ => unreachable!("toute commande du catalogue a son code"),
     })
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn l_ecran_ne_donne_aucun_chemin_de_ce_pc_et_dit_sa_langue_a_chaque_appel() {
+        let racine = std::env::temp_dir().join(format!("reference-ecran-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let lieux = Lieux { depot: racine.join("depot"), videos: racine.join("videos"), journal: racine.join("journal"), suite: racine.join("suite") };
+        std::fs::create_dir_all(lieux.depot.join("references")).unwrap();
+        let image = racine.join("une-image.jpg");
+        std::fs::write(&image, "image").unwrap();
+        let chemins = json!([image.display().to_string()]);
+
+        // Sous le mot anglais, dans la langue que l'écran dit pour cet appel.
+        let refus = appeler_de_l_ecran(&lieux, "import", &json!({ "paths": chemins, "name": "Brume" }), false).unwrap_err();
+        assert_eq!((refus.message.as_str(), refus.geste.as_str()), ("“paths” cannot be given from the page: no path of this PC comes from the browser.", "Put the images in the folder to sort, or use the command."));
+        // Sous l'ancien mot aussi, et en français quand l'écran est en français.
+        let refus = appeler_de_l_ecran(&lieux, "importer", &json!({ "chemins": chemins, "nom": "Brume" }), true).unwrap_err();
+        assert_eq!(refus.message, "« paths » ne se donne pas depuis la page : aucun chemin de ce PC ne vient du navigateur.");
+        // Rien n'est entré : l'image est restée où elle était, la bibliothèque est vide.
+        assert!(image.is_file());
+        assert_eq!(std::fs::read_dir(lieux.depot.join("references")).unwrap().count(), 0);
+
+        // Une commande sans chemin passe, et ses refus suivent la langue de l'appel.
+        assert!(appeler_de_l_ecran(&lieux, "categories", &json!({}), false).unwrap()["categories"].is_array());
+        assert_eq!(appeler_de_l_ecran(&lieux, "show", &json!({ "name": "nulle-part" }), true).unwrap_err().message, appeler_de_l_ecran(&lieux, "fiche", &json!({ "nom": "nulle-part" }), true).unwrap_err().message);
+        let (anglais, francais) = (appeler_de_l_ecran(&lieux, "show", &json!({ "name": "nulle-part" }), false).unwrap_err().message, appeler_de_l_ecran(&lieux, "show", &json!({ "name": "nulle-part" }), true).unwrap_err().message);
+        assert_ne!(anglais, francais);
+        let _ = std::fs::remove_dir_all(&racine);
+    }
 }

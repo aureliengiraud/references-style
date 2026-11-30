@@ -113,7 +113,7 @@ pub(crate) fn noter(lieux: &Lieux, ligne: &str) {
         .and_then(|mut journal| journal.write_all(ligne.as_bytes()));
 }
 
-/// L'adresse d'appli de l'outil : le lanceur l'ouvre pour démarrer l'outil ou montrer sa page.
+/// L'adresse d'appli de l'outil : le lanceur l'ouvre pour ouvrir la fenêtre de l'outil, ou la ramener devant.
 const ADRESSE: &str = "references-style:";
 
 /// « Je suis installé ». Pas de « licence » : la personne ne l'a pas encore décidée, et le lanceur accepte qu'elle manque.
@@ -130,8 +130,9 @@ fn fiche(inscrite: bool) -> String {
     ligne(&fiche)
 }
 
-/// Inscrit l'adresse d'appli dans Windows et la publie : au démarrage de la page. Pour le compte de la personne seulement
-/// (HKCU, sans droits d'administrateur), avec le reg.exe de Windows. Windows lancera « reference open » pour cette adresse.
+/// Inscrit l'adresse d'appli dans Windows et la publie : à l'ouverture de la fenêtre, qui est le programme qui appelle. Pour le
+/// compte de la personne seulement (HKCU, sans droits d'administrateur), avec le reg.exe de Windows. Windows lancera la fenêtre
+/// pour cette adresse (avec « open » et l'adresse reçue, dont elle ne prend rien).
 /// Hors de Windows il n'y a rien où l'inscrire (REFERENCES_REG : un autre programme, pour les essais). Un refus ne gêne rien.
 /// Pour la retirer : reg delete HKCU\Software\Classes\references-style /f
 pub fn inscrire(lieux: &Lieux) {
@@ -151,7 +152,7 @@ pub fn inscrire(lieux: &Lieux) {
 /// ses projets et le journal des appels. Au lancement du programme, puis dès que quelque chose a pu changer.
 // ponytail: chaque publication relit la bibliothèque ; garder en mémoire ce qui est publié si un jour ça pèse.
 pub fn publier(lieux: &Lieux) {
-    // L'adresse d'appli reste dans la fiche une fois inscrite : la page arrêtée, c'est par elle que le lanceur redémarre l'outil.
+    // L'adresse d'appli reste dans la fiche une fois inscrite : la fenêtre fermée, c'est par elle que le lanceur rouvre l'outil.
     let inscrite = lire_json(&lieux.suite.join("fiche.json")).is_some_and(|publiee| publiee["lancer"] == ADRESSE);
     deposer(lieux, "fiche.json", &fiche(inscrite));
     deposer(lieux, "notice.md", NOTICE);
@@ -168,12 +169,12 @@ pub fn publier(lieux: &Lieux) {
     deposer(lieux, "projets.json", &ligne(&json!({ "v": 1, "projets": projets(lieux, &fiches, &codes) })));
 }
 
-/// La page dit qu'elle tourne : le numéro de son processus, que le lanceur vérifie, et depuis quand.
+/// La fenêtre dit qu'elle tourne : le numéro de son processus, que le lanceur vérifie, et depuis quand.
 pub fn vivant(lieux: &Lieux) {
     deposer(lieux, "vivant.json", &ligne(&json!({ "v": 1, "pid": std::process::id(), "depuis": maintenant().0 })));
 }
 
-/// La page s'arrête : elle retire le fichier qui disait qu'elle tournait.
+/// La fenêtre se ferme : elle retire le fichier qui disait qu'elle tournait.
 pub fn eteint(lieux: &Lieux) {
     let _ = fs::remove_file(lieux.suite.join("vivant.json"));
 }

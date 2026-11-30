@@ -1,5 +1,6 @@
-//! C245 : la page, servie par le programme Rust. Ces essais lancent la vraie commande « reference ui » et lui parlent en HTTP,
-//! y compris comme le ferait un autre site, pour voir qu'elle refuse.
+//! Le banc d'essai de l'écran (examples/banc_page.rs) : ce qui sert l'écran aux essais du navigateur, contre le vrai cœur.
+//! Depuis C292 ce n'est plus l'outil, qui n'ouvre aucun port : son écran vit dans la fenêtre (crates/fenetre). Ces essais lancent
+//! le banc et lui parlent en HTTP, y compris comme le ferait un autre site, pour voir qu'il refuse.
 
 mod banc;
 use banc::Banc;
@@ -218,14 +219,15 @@ fn la_page_n_ecoute_que_cette_machine() {
 }
 
 #[test]
-fn sans_page_construite_la_commande_le_dit() {
+fn sans_page_construite_le_banc_le_dit() {
     let b = Banc::nouveau();
 
-    let r = b.commande(&["ui", "--port", "0"]);
+    let r = std::process::Command::new(banc::banc_page()).args(["--fr", "--port", "0"]).env("REFERENCES_DEPOT", &b.depot).env("REFERENCES_VIDEOS", &b.videos)
+        .env("REFERENCES_PAGE", &b.page).env("SUITE_DOSSIER", &b.suite).output().unwrap();
 
-    assert!(!r.reussie);
-    assert!(r.erreur.starts_with("La page n'est pas construite"), "{}", r.erreur);
-    assert!(r.erreur.contains("npm run build"), "{}", r.erreur);
+    assert!(!r.status.success());
+    let erreur = String::from_utf8_lossy(&r.stderr);
+    assert!(erreur.starts_with("La page n'est pas construite") && erreur.contains("npm run build"), "{erreur}");
 }
 
 #[test]

@@ -11,11 +11,18 @@ jobs:
       - run: node verifier.mjs
       - run: which ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
       - run: node --test "test/*.test.mjs"
-      # La version Rust : son cœur et sa commande, comparés à l'outil Node sur les mêmes dossiers.
-      - run: cargo test --workspace
-      # La page : construite, puis essayée dans un vrai navigateur contre le vrai programme.
+      # L'écran : construit d'abord, parce que la fenêtre l'embarque quand elle se compile.
       - run: npm ci
         working-directory: web
+      - run: npm run build
+        working-directory: web
+      # De quoi compiler la fenêtre sous Linux (son moteur d'affichage) et l'essayer sur un écran virtuel.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev xvfb xauth dbus-daemon
+      # La version Rust : son cœur, sa commande et sa fenêtre, comparés à l'outil Node sur les mêmes dossiers.
+      - run: cargo test --workspace
+      # La vraie fenêtre, lancée pour de bon : elle n'ouvre aucun port, dit « je tourne », et reste seule.
+      - run: dbus-run-session -- xvfb-run -a cargo test -p fenetre -- --ignored
+      # L'écran, essayé dans un vrai navigateur contre le vrai cœur.
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: npm run e2e

@@ -3,13 +3,13 @@
 //! et met sa réponse en phrases.
 
 mod mcp;
-mod page;
 
 use coeur::{dire, mot};
 use coeur::mots::{OPTIONS, PRESENTATION, VERBES, ancien, officiel};
 use coeur::{Appelant, Commande, Lieux, Porte, Rendu, Souci, annonce, appeler_note, catalogue, commande, commandes_ouvertes, compte, note, noter_l_aide, noter_la_panne};
 use serde_json::{Map, Value, json};
-use std::process::ExitCode;
+use std::path::PathBuf;
+use std::process::{Command, ExitCode, Stdio};
 
 /// Le mode d'emploi : en anglais, ou en français pour qui l'a demandé. Les deux se suivent ligne pour ligne.
 fn mode_d_emploi() -> &'static str {
@@ -107,12 +107,11 @@ Answers are in English: add --fr, anywhere on the line, for French.
       What it takes to plug another tool in: what each role opens, the tools of the suite with the role that usually suits them,
       and the line to give to the tool. The program finds its library by itself, wherever it is launched from.
 
-  reference ui [--port 5200]
-      The page, on this machine only. It serves what \"npm run build\" built in web/dist.
-      When starting under Windows, it registers the app address \"references-style:\" for your account only: it is through it
-      that the launcher of the suite opens the tool. To remove it: reg delete HKCU\\Software\\Classes\\references-style /f
   reference open
-      Opens the page in your browser, and starts it first if it is not running. It is what the app address launches.
+      Opens the window of the app, the program \"references-style\" that sits next to this one. One window only: if it is
+      already open, it comes back to the front. The tool opens no port and runs no server.
+      Under Windows, the window registers the app address \"references-style:\" for your account only: it is through it
+      that the launcher of the suite opens the tool. To remove it: reg delete HKCU\\Software\\Classes\\references-style /f
       Nothing is taken from what follows \"open\": a web page can send this address.
 
   For an AI that writes a small program:
@@ -231,12 +230,11 @@ Les réponses sont en anglais : ajoute --fr, où tu veux sur la ligne, pour le f
       De quoi brancher un autre outil : ce que chaque rôle ouvre, les outils de la suite avec le rôle qui leur va d'habitude,
       et la ligne à donner à l'outil. Le programme trouve sa bibliothèque tout seul, d'où qu'on le lance.
 
-  reference ui [--port 5200]
-      La page, sur cette machine seulement. Elle sert ce que « npm run build » a construit dans web/dist.
-      En démarrant sous Windows, elle inscrit l'adresse d'appli « references-style: » pour ton compte seulement : c'est par elle
-      que le lanceur de la suite ouvre l'outil. Pour la retirer : reg delete HKCU\\Software\\Classes\\references-style /f
   reference open
-      Ouvre la page dans ton navigateur, et la démarre d'abord si elle ne tourne pas. C'est ce que lance l'adresse d'appli.
+      Ouvre la fenêtre de l'appli, le programme « references-style » posé à côté de celui-ci. Une seule fenêtre : si elle est
+      déjà ouverte, elle revient devant. L'outil n'ouvre aucun port et ne lance aucun serveur.
+      Sous Windows, la fenêtre inscrit l'adresse d'appli « references-style: » pour ton compte seulement : c'est par elle
+      que le lanceur de la suite ouvre l'outil. Pour la retirer : reg delete HKCU\\Software\\Classes\\references-style /f
       Rien n'est pris de ce qui suit « open » : une page web peut envoyer cette adresse.
 
   Pour une IA qui écrit un petit programme :
@@ -625,18 +623,9 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
         return Ok(true);
     }
     if nom == "open" {
-        // Ce que Windows lance pour l'adresse de l'appli : une page web peut l'envoyer, donc rien n'est pris de la ligne de commande.
-        // REFERENCES_PORT : la page d'un autre port que le 5200, pour qui a lancé « ui --port ».
-        let port = std::env::var("REFERENCES_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(page::PORT);
-        return page::ouvrir(port).map(|()| true);
-    }
-    if nom == "ui" {
-        let port = match &args[1..] {
-            [] => page::PORT,
-            [option, port] if option == "--port" => port.parse().map_err(|_| Souci::new(dire!("This port is not a number: {port}", "Ce port n'est pas un nombre : {port}"), ""))?,
-            _ => return Err(Souci::new(mot!("“ui” only takes --port <number>.", "« ui » ne prend que --port <numéro>."), "")),
-        };
-        return page::servir(lieux, port).map(|()| true);
+        // Ce que le lanceur ou un terminal lance pour montrer l'outil. Une page web peut envoyer l'adresse de l'appli : rien n'est
+        // pris de la ligne de commande.
+        return ouvrir_la_fenetre().map(|()| true);
     }
     // Le verbe se dit en anglais ; l'ancien mot passe encore. Tout autre mot, « help » compris, montre le mode d'emploi.
     let Some(c) = catalogue().into_iter().find(|c| c.nom == ancien(VERBES, nom)) else {
@@ -660,6 +649,36 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     Ok(!reponse["arret"].is_string() && reponse["pret"] != false)
 }
 
+/// Ouvre la fenêtre de l'appli : le programme posé à côté de celui-ci (REFERENCES_FENETRE : un autre, pour les essais).
+/// Elle sait n'en ouvrir qu'une : relancée, elle ramène devant celle qui est ouverte.
+fn ouvrir_la_fenetre() -> Rendu<()> {
+    let a_cote = || Some(std::env::current_exe().ok()?.with_file_name(format!("references-style{}", std::env::consts::EXE_SUFFIX)));
+    let fenetre = std::env::var_os("REFERENCES_FENETRE").map(PathBuf::from).or_else(a_cote).unwrap_or_default();
+    if !fenetre.is_file() {
+        return Err(Souci::new(
+            dire!("The window is not built: {}", "La fenêtre n'est pas construite : {}", fenetre.display()),
+            mot!("At the root of the repository: npm run build in the web folder, then cargo build --release -p fenetre.", "À la racine du dépôt : npm run build dans le dossier web, puis cargo build --release -p fenetre."),
+        ));
+    }
+    // Sous Windows, elle part comme d'un double-clic : elle n'hérite d'aucune poignée de ce programme.
+    let mut lancement = if cfg!(windows) { par_l_explorateur(&fenetre.display().to_string()) } else { Command::new(&fenetre) };
+    // Elle ne tient ni l'entrée ni la sortie de « open » : qui lit ce que « open » écrit n'attend pas la fermeture de la fenêtre.
+    lancement.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
+        .map_err(|e| Souci::new(dire!("The window did not open: {e}", "La fenêtre ne s'est pas ouverte : {e}"), ""))
+}
+
+/// Sous Windows, lance un programme comme le fait l'Explorateur (« Start-Process » de PowerShell).
+/// Ce qui est lancé ainsi n'hérite d'aucune poignée de ce programme : « cmd /c start » transmettait sa sortie au programme lancé, et
+/// qui lisait la sortie de « open » attendait alors sa fin (vu sur le PC le 30 novembre 2026).
+// ponytail: PowerShell met une demi-seconde à démarrer ; le lanceur, lui, ouvre la fenêtre par son adresse d'appli, sans passer par ici.
+fn par_l_explorateur(programme: &str) -> Command {
+    // Une apostrophe dans un chemin ne ferme pas le texte : elle est doublée.
+    let ligne = format!("Start-Process -FilePath '{}'", programme.replace('\'', "''"));
+    let mut powershell = Command::new("powershell");
+    powershell.args(["-NoProfile", "-NonInteractive", "-Command", &ligne]);
+    powershell
+}
+
 fn main() -> ExitCode {
     // Les phrases sont en anglais d'abord ; « --fr », où qu'il soit sur la ligne, rend le français.
     let (fr, args): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|arg| arg == "--fr");
@@ -674,5 +693,21 @@ fn main() -> ExitCode {
             eprintln!("{souci}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn sous_windows_la_fenetre_part_comme_d_un_double_clic_son_chemin_entre_apostrophes() {
+        let ligne = |programme: &str| {
+            let commande = par_l_explorateur(programme);
+            assert_eq!(commande.get_program(), "powershell");
+            commande.get_args().map(|a| a.to_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(ligne(r"C:\Mes outils\references-style.exe"), ["-NoProfile", "-NonInteractive", "-Command", r"Start-Process -FilePath 'C:\Mes outils\references-style.exe'"]);
+        assert_eq!(ligne(r"C:\Chez l'ami\references-style.exe")[3], r"Start-Process -FilePath 'C:\Chez l''ami\references-style.exe'");
     }
 }

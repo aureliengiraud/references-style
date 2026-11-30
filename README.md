@@ -324,7 +324,7 @@ Le Lanceur Studio montre tous les outils de la suite sur une carte. Il n'appelle
 |---|---|---|
 | `fiche.json` | « je suis installé » : le code `RS`, le nom, la version, la commande (`reference`), le MCP (`reference mcp`), et l'adresse d'appli (`references-style:`) une fois qu'elle est inscrite | à chaque lancement du programme |
 | `notice.md` | la notice pour une IA : les commandes par catégorie, les rôles, en anglais, la même sur tous les PC | à chaque lancement |
-| `vivant.json` | « je tourne » : le numéro du processus de la page et depuis quand | quand `reference ui` démarre ; retiré quand on l'arrête par Ctrl+C |
+| `vivant.json` | « je tourne » : le numéro du processus de la fenêtre et depuis quand | quand la fenêtre s'ouvre ; retiré quand on la ferme |
 | `attente.json` | ce qui attend ta décision : les références à ranger, puis, par référence, les textes d'images proposés et pas encore relus | à chaque lancement, et après tout appel qui change quelque chose |
 | `projets.json` | le code et le titre des planches (le projet d'un film, avec son code d'origine) et des références que le journal cite | pareil, et après un appel noté qui vise une référence |
 | `appels.jsonl` | le journal des appels, ligne pour ligne | une ligne à chaque appel noté |
@@ -339,13 +339,12 @@ Limite connue : un seul journal par dossier commun. Deux bibliothèques sur le m
 
 #### L'adresse d'appli : le bouton du lanceur
 
-Pour que le bouton du lanceur ouvre l'outil, Windows doit savoir quel programme lancer pour l'adresse `references-style:`. La page l'inscrit elle-même à chaque démarrage (`reference ui`), pour ton compte Windows seulement (`HKCU\Software\Classes\references-style`), sans droits d'administrateur, avec le `reg.exe` de Windows : aucune bibliothèque de plus. Une fois l'adresse inscrite, la fiche la publie (`"lancer": "references-style:"`) et la garde, page arrêtée ou non.
+Pour que le bouton du lanceur ouvre l'outil, Windows doit savoir quel programme lancer pour l'adresse `references-style:`. La fenêtre l'inscrit elle-même à chaque ouverture, pour ton compte Windows seulement (`HKCU\Software\Classes\references-style`), sans droits d'administrateur, avec le `reg.exe` de Windows : aucune bibliothèque de plus. Une fois l'adresse inscrite, la fiche la publie (`"lancer": "references-style:"`) et la garde, fenêtre fermée ou non.
 
-Quand le lanceur ouvre cette adresse, Windows lance `reference open` : si la page tourne déjà, elle s'ouvre dans ton navigateur ; sinon le programme la démarre dans sa fenêtre noire, puis l'ouvre. Il n'y a jamais deux pages.
+Quand le lanceur ouvre cette adresse, Windows lance la fenêtre (`references-style.exe`). Il n'y en a jamais deux : si elle est déjà ouverte, la seconde s'arrête aussitôt et la première revient devant. `reference open` fait la même chose depuis un terminal.
 
-- **La limite** : l'outil est une page dans le navigateur, pas une fenêtre d'appli. « Show » ouvre donc un onglet de plus si la page était déjà ouverte : aucun programme ne peut ramener devant un onglet existant. Une vraie fenêtre qui passe devant viendra avec l'appli Windows.
-- **La sécurité, en mots simples** : n'importe quel programme ou page web peut envoyer une adresse `references-style:…`. `reference open` ne prend donc rien de ce qu'il reçoit : il ouvre toujours l'accueil de la page de cette machine (`127.0.0.1`), jamais un chemin, un site ni une commande. Le port est le 5200, ou celui de la variable `REFERENCES_PORT` si tu lances la page sur un autre.
-- **Pour la retirer** : `reg delete HKCU\Software\Classes\references-style /f`, puis supprime `fiche.json` du dossier commun. La page la réinscrit à son prochain démarrage.
+- **La sécurité, en mots simples** : n'importe quel programme ou page web peut envoyer une adresse `references-style:…`. La fenêtre ne prend donc rien de ce qu'elle reçoit, et `reference open` non plus : elle s'ouvre toujours sur son accueil, jamais sur un chemin, un site ni une commande.
+- **Pour la retirer** : `reg delete HKCU\Software\Classes\references-style /f`, puis supprime `fiche.json` du dossier commun. La fenêtre la réinscrit à sa prochaine ouverture.
 
 ### Pour un autre outil de la suite : ce qu'il y a à créer, et dans quel style
 
@@ -366,28 +365,39 @@ Pour toute référence, `show <nom> --json` rend aussi `style` : sa fiche `style
 
 `images` range les images d'un dossier par provenance : Pinterest, autres vidéos (les images d'une vidéo de référence), mon parcours. La provenance est celle déjà notée par l'outil Node (la `source` d'une collection, les `photos` d'une vidéo) ; `provenance … --source moi` marque tes propres photos.
 
-### La nouvelle page
+### La fenêtre
 
-`reference ui [--port 5200]` sert la nouvelle page, en Angular Material (`web/`), à l'adresse qu'elle affiche en démarrant : http://127.0.0.1:5200. L'ancienne page (l'outil Node, port 5199) continue de tourner à côté : les écrans pas encore refaits s'y ouvrent, et la nouvelle page le dit à chaque fois.
+L'outil n'ouvre aucun port et ne lance aucun serveur (décision du 30 novembre 2026 : fonctionner dès maintenant comme l'appli du Windows Store). Son écran, en Angular Material (`web/`), vit dans une fenêtre : le programme `references-style`, posé à côté de `reference`. `reference open`, `ouvrir-la-nouvelle-page.cmd` ou le bouton du lanceur l'ouvrent ; une seule à la fois. La commande `reference ui` et son port 5200 n'existent plus. L'ancienne page (l'outil Node, port 5199) continue de tourner à côté tant qu'elle n'est pas retirée : les écrans pas encore refaits y mènent, et s'ouvrent dans ton navigateur, pas dans la fenêtre.
 
 Déjà refaits : l'accueil par catégories (une carte par catégorie avec sa miniature, « À ranger », créer et renommer une catégorie), l'intérieur d'une catégorie (chercher, filtrer, cocher et déplacer, choisir la miniature, créer un dossier) et le dossier (ses vidéos, puis ses images rangées par provenance, à déplacer d'un rang à l'autre).
 
 L'écran « Code mode » (dernière rubrique de la barre, adresse `#/code-mode`) est le tableau de bord du journal des appels : qui est venu se servir ici, pour quel outil, par quel rôle, et ce qu'il a pris. Trois périodes (aujourd'hui, 7 jours, tout), six chiffres, une carte par outil servi et par IA (« Qui est venu »), les appels par référence, puis le fil des cinquante derniers appels. Il se relit tout seul toutes les cinq secondes. Il ne montre que ce que le journal contient : des comptes, des codes et des noms de commandes ; le titre d'une référence est lu dans la bibliothèque. Le bouton « Brancher un outil » ouvre quatre étapes : quel outil se branche, son rôle (celui qui lui va d'habitude est déjà choisi), ce que ce rôle ouvre et ferme, et la ligne à copier, telle quelle ou toute prête pour Claude Code (`claude mcp add …`). L'écran dit aussi ce que le rôle choisi laisse sortir du PC : rien pour un rôle qui ne fait que lire ; des vidéos et des images venues d'Internet pour un rôle qui propose. Tout vient de `reference calls` et de `reference roles` : l'écran ne sait rien que la commande ne dise.
 
-La page s'ouvre en anglais. Un bouton, au bout de la barre du haut, la passe en français et retour (« Français » / « English ») ; le choix est gardé dans le navigateur de ce PC. Les mots des deux langues sont dans `web/src/app/mots.ts` : le français donne la forme, l'anglais doit la remplir en entier, sinon la page ne se construit pas. Ce que le moteur dit lui-même (une panne, la phrase après un geste, ce que le journal raconte) suit la langue de l'écran.
+L'écran s'ouvre en anglais. Un bouton, au bout de la barre du haut, le passe en français et retour (« Français » / « English ») ; le choix est gardé sur ce PC. Les mots des deux langues sont dans `web/src/app/mots.ts` : le français donne la forme, l'anglais doit la remplir en entier, sinon l'écran ne se construit pas. Ce que le moteur dit lui-même (une panne, la phrase après un geste, ce que le journal raconte) suit la langue de l'écran.
 
-La page passe par la même porte que la commande et le MCP : `POST /api/<commande>` avec les arguments en JSON rend la réponse de la commande. Ses protections sont celles de l'ancienne page, plus deux : elle n'écoute que 127.0.0.1 ; elle refuse un autre nom d'hôte, une autre origine, une écriture qui n'est pas du JSON, une demande de plus de 64 Ko, un chemin qui sort de son dossier ; elle dit au navigateur de ne charger que ses propres fichiers et de ne pas se laisser afficher dans un autre site. Aucune police ni aucun script ne vient d'Internet.
+Comment c'est fait (`crates/fenetre`, Tauri 2) :
 
-Sur le PC, deux façons d'avoir le programme, puis `ouvrir-la-nouvelle-page.cmd` lance le tout :
+- **Le canal** : l'écran appelle le cœur par le canal interne de la fenêtre (`appeler` : une commande, ses arguments, sa langue), jamais par une adresse. C'est la même porte que la commande et le MCP, avec une règle de plus : aucun chemin de ce PC ne vient de l'écran (`coeur::appeler_de_l_ecran`). Les gestes dans la fenêtre ne sont pas notés au journal des appels.
+- **Les images** : la fenêtre les sert elle-même, à une adresse qu'elle seule comprend (`image://…`, sous Windows `http://image.localhost/…`, qui n'est pas un port : la demande ne sort pas de la fenêtre). Seulement les images de la bibliothèque.
+- **Rien d'Internet** : l'écran est rangé dans le programme ; la fenêtre ne charge que ses propres fichiers (ses règles sont dans `crates/fenetre/tauri.conf.json`). Un lien vers dehors (l'ancienne page, la vidéo d'origine) s'ouvre dans ton navigateur ; tout autre lien ne mène nulle part.
+- **Une seule fenêtre** : le module « single instance » de Tauri. Ce qui relance la fenêtre ne lui passe rien.
+- **Pour le lanceur** : à l'ouverture elle publie sa fiche, inscrit son adresse d'appli et dit « je tourne » ; fermée, elle le retire.
 
-- le PC le fabrique (il faut Rust et Node) : dans `web/`, `npm ci` puis `npm run build` ; à la racine, `cargo build --release -p commande` ;
-- ou GitHub le fabrique : l'envoi « Programme pour Windows » (onglet Actions, à lancer à la demande) donne un paquet à déposer tel quel à la racine du dépôt (`reference.exe`, et `web\dist`). Git ignore ces fichiers.
+Sur le PC, deux façons d'avoir les deux programmes, puis `ouvrir-la-nouvelle-page.cmd` ouvre la fenêtre :
 
-Pour construire et essayer la page pendant qu'on la change, dans `web/` : `npm install` une fois, puis `npm run build` (la page arrive dans `web/dist`, que `reference ui` sert). `npm run e2e` construit la page et le programme, puis essaie les écrans dans un vrai navigateur, contre le vrai programme lancé sur une bibliothèque jetable.
+- le PC les fabrique (il faut Rust et Node) : dans `web/`, `npm ci` puis `npm run build` ; à la racine, `cargo build --release -p commande -p fenetre`. L'écran se construit d'abord : la fenêtre l'embarque quand elle se compile. Sous Windows il n'y a rien d'autre à installer (le moteur d'affichage, WebView2, vient avec Windows 11) ;
+- ou GitHub les fabrique : l'envoi « Programme pour Windows » (onglet Actions, à lancer à la demande) donne un paquet à déposer tel quel à la racine du dépôt (`reference.exe` et `references-style.exe`). Git ignore ces fichiers.
+
+Les essais :
+
+- `cargo test --workspace` : le cœur, la commande, et la fenêtre sans écran (son canal, ses images, ses liens, « je tourne »). Il faut l'écran construit (`npm run build` dans `web/`). Sous Linux, compiler la fenêtre demande `libwebkit2gtk-4.1-dev` et `libgtk-3-dev`.
+- `dbus-run-session -- xvfb-run -a cargo test -p fenetre -- --ignored` (Linux) : la vraie fenêtre, lancée pour de bon sur un écran virtuel. Elle ne tient aucun port à l'écoute, inscrit son adresse (par un faux `reg`), dit « je tourne », et une seconde fenêtre s'arrête aussitôt (`tests/fumee.rs`). Un lien vers l'ancienne page part au navigateur (un faux), et la fenêtre reste sur son écran (`tests/liens.rs`).
+- `npm run e2e` dans `web/` : les écrans dans un vrai navigateur, contre le vrai cœur. Le navigateur n'a pas de fenêtre Tauri : le banc d'essai la joue (`web/e2e/banc.ts`) et mène son canal à `crates/commande/examples/banc_page.rs`, un petit serveur qui n'existe que pour ces essais. Il n'est pas dans le programme livré, ses bibliothèques (axum, tokio) non plus : un essai le vérifie.
+- Ce qu'aucun essai ne voit : la fenêtre sous Windows. Elle est compilée et essayée sous Linux, où le moteur d'affichage n'est pas le même. Le premier essai sous Windows se fait à la main : ouvrir la fenêtre, voir les catégories et leurs miniatures, cliquer « Open » dans le lanceur (elle revient devant), et vérifier qu'aucun port n'est ouvert : `Get-NetTCPConnection -State Listen -OwningProcess (Get-Process references-style).Id` ne doit rien rendre.
 
 La preuve avant la bascule : `node preuve.mjs` compare l'ancien outil et la nouvelle commande sur une copie de la bibliothèque (les fiches, les textes, les groupes ; les vidéos restent où elles sont, elles ne sont que lues). Elle passe `list`, `groups`, douze recherches, les extraits de chaque vidéo et leurs demandes, les crédits de chaque planche et `status`, puis fait lire chaque fiche par la nouvelle commande. Elle montre la première ligne qui diffère, vérifie qu'aucun fichier n'a été ajouté, retiré ou changé, et retire sa copie. Il lui faut le programme Rust : `reference.exe` à la racine ou dans `target/release`, ou `--programme <chemin>`.
 
-Tests : `cargo test --workspace`. Tant que l'outil Node existe, ils comparent les deux sur les mêmes dossiers (mêmes lignes pour `list`, mêmes noms de dossier pour un même titre).
+Tant que l'outil Node existe, `cargo test --workspace` compare les deux sur les mêmes dossiers (mêmes lignes pour `list`, mêmes noms de dossier pour un même titre).
 
 ## Garde-fou
 

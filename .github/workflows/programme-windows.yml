@@ -13,13 +13,13 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - run: cargo build --release -p commande
-      # Le paquet se dépose tel quel à la racine du dépôt, sur le PC : reference.exe, et la page dans web\dist.
+      - run: cargo build --release -p commande -p fenetre
+      # Le paquet se dépose tel quel à la racine du dépôt, sur le PC : la commande, et la fenêtre, qui porte l'écran en elle.
       - shell: cmd
         run: |
           mkdir paquet
           copy target\release\reference.exe paquet\
-          xcopy /E /I web\dist paquet\web\dist
+          copy target\release\references-style.exe paquet\
       - uses: actions/upload-artifact@v4
         with:
           name: reference-windows

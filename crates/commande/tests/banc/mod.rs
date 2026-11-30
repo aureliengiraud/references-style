@@ -137,14 +137,15 @@ impl Banc {
         fs::write(self.page.join(chemin), contenu).unwrap();
     }
 
-    /// Lance « reference ui » sur ce dépôt et attend qu'elle dise son adresse.
+    /// Lance le banc d'essai de l'écran (examples/banc_page.rs) sur ce dépôt et attend qu'il dise son adresse. Ce n'est pas l'outil :
+    /// l'outil n'ouvre aucun port. Le banc sert aux essais ce que l'écran de la fenêtre demande au cœur, par la même porte.
     pub fn page(&self) -> Page {
         self.page_reglee(&[])
     }
 
     /// La page, avec des réglages de plus dans son environnement.
     pub fn page_reglee(&self, reglages: &[(&str, &str)]) -> Page {
-        let mut serveur = self.avec_les_lieux(Command::new(env!("CARGO_BIN_EXE_reference")).args(["ui", "--port", "0"]).envs(reglages.iter().copied()))
+        let mut serveur = self.avec_les_lieux(Command::new(banc_page()).args(["--port", "0"]).envs(reglages.iter().copied()))
             .stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
         let mut ligne = String::new();
         BufReader::new(serveur.stdout.take().unwrap()).read_line(&mut ligne).unwrap();
@@ -252,7 +253,7 @@ impl Banc {
     fn avec_les_lieux<'a>(&self, commande: &'a mut Command) -> &'a mut Command {
         // La commande répond en anglais d'abord (C283). Les essais écrits en français la lancent avec « --fr », où qu'il soit sur la
         // ligne ; un essai qui veut l'anglais le dit par le réglage BANC_ANGLAIS, que seul le banc lit.
-        if commande.get_program() == env!("CARGO_BIN_EXE_reference") && !commande.get_envs().any(|(cle, _)| cle == "BANC_ANGLAIS") {
+        if (commande.get_program() == env!("CARGO_BIN_EXE_reference") || commande.get_program() == banc_page().as_os_str()) && !commande.get_envs().any(|(cle, _)| cle == "BANC_ANGLAIS") {
             commande.arg("--fr");
         }
         // Le banc ne se présente que si l'essai le demande : ce que la machine d'essai dit d'elle ne compte pas.
@@ -287,6 +288,11 @@ fn outil_node() -> PathBuf {
 }
 
 /// Le faux programme qui note ses arguments dans FAUX_VU : il tient lieu du reg.exe de Windows et du navigateur. Pas sous Windows.
+/// Le banc d'essai de l'écran, que « cargo test » construit avec les exemples, à côté du programme.
+pub fn banc_page() -> std::path::PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_reference")).with_file_name("examples").join(format!("banc_page{}", std::env::consts::EXE_SUFFIX))
+}
+
 pub fn faux_note() -> String {
     format!("{}/../../test/faux/note", env!("CARGO_MANIFEST_DIR"))
 }

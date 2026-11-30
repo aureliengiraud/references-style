@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-// Les écrans sont testés dans un vrai navigateur, contre le vrai programme : chaque essai lance « reference ui »
-// sur une bibliothèque jetable (e2e/banc.ts). « npm run e2e » construit d'abord la page et le programme.
+// Les écrans sont testés dans un vrai navigateur, contre le vrai cœur : chaque essai lance le banc d'essai de l'écran
+// sur une bibliothèque jetable (e2e/banc.ts), et joue la fenêtre de l'appli. « npm run e2e » construit d'abord l'écran et le banc.
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,

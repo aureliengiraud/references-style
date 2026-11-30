@@ -5,8 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const RACINE = resolve(__dirname, '../..');
-/** Le programme que les essais lancent : celui que « cargo build » vient de fabriquer. */
-export const PROGRAMME = join(RACINE, 'target', 'debug', process.platform === 'win32' ? 'reference.exe' : 'reference');
+/**
+ * Ce que les essais lancent : le banc d'essai de l'écran (crates/commande/examples/banc_page.rs), que « npm run e2e » vient de
+ * fabriquer. Ce n'est pas l'outil, qui n'ouvre aucun port : le banc sert l'écran au navigateur des essais, contre le vrai cœur.
+ */
+export const PROGRAMME = join(RACINE, 'target', 'debug', 'examples', process.platform === 'win32' ? 'banc_page.exe' : 'banc_page');
 
 // Une vraie petite image (32 × 18, bleue) : le navigateur doit pouvoir l'afficher.
 const IMAGE = Buffer.from(
@@ -64,9 +67,9 @@ export class Bibliotheque {
     appendFileSync(join(this.videos, 'appels.jsonl'), appels.map((appel) => JSON.stringify(appel) + '\n').join(''));
   }
 
-  /** Lance « reference ui » sur un port libre et rend l'adresse qu'elle annonce. */
+  /** Lance le banc d'essai sur un port libre et rend l'adresse qu'il annonce. */
   ouvrir(): Promise<string> {
-    const programme = spawn(PROGRAMME, ['ui', '--port', '0'], {
+    const programme = spawn(PROGRAMME, ['--port', '0'], {
       env: {
         ...process.env,
         REFERENCES_DEPOT: this.depot,
@@ -101,6 +104,33 @@ export const test = base.extend<{ bibliotheque: Bibliotheque; francais: boolean 
   // comme le ferait le bouton. Un essai de la langue le refuse : test.use({ francais: false }).
   francais: [true, { option: true }],
   page: async ({ page, francais }, use) => {
+    // La fenêtre de l'appli, jouée par le banc : son canal interne mène au vrai programme, et ses images à leur adresse du banc.
+    // Ce que l'écran lui envoie est gardé dans « __recus », pour les essais qui le regardent.
+    await page.addInitScript(() => {
+      const recus: unknown[] = [];
+      Object.assign(window, {
+        __recus: recus,
+        __TAURI__: {
+          core: {
+            invoke: async (commande: string, envoi: { commande: string; arguments: object; langue: string }) => {
+              recus.push([commande, envoi]);
+              const reponse = await fetch(`/api/${envoi.commande}`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'x-langue': envoi.langue },
+                body: JSON.stringify(envoi.arguments),
+              });
+              const corps = await reponse.json();
+              if (reponse.ok) return corps;
+              throw corps;
+            },
+            convertFileSrc: (chemin: string, protocole: string) => {
+              recus.push(['convertFileSrc', chemin, protocole]);
+              return `/${protocole}/${chemin}`;
+            },
+          },
+        },
+      });
+    });
     if (francais) {
       await page.addInitScript(() => {
         if (!localStorage.getItem('langue')) localStorage.setItem('langue', 'fr');

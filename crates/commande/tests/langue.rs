@@ -249,7 +249,7 @@ fn l_aide_est_en_anglais_ligne_pour_ligne_et_dit_comment_avoir_le_francais() {
     // Les mêmes commandes, dans le même ordre, sur les mêmes lignes ; et plus un mot français dans l'aide anglaise.
     let commandes = |aide: &str| aide.lines().enumerate().filter(|(_, l)| l.starts_with("  reference ")).map(|(n, l)| (n, l.split_whitespace().nth(1).unwrap().to_string())).collect::<Vec<_>>();
     assert_eq!(commandes(&anglaise), commandes(&francaise));
-    assert_eq!(commandes(&anglaise).len(), 36);
+    assert_eq!(commandes(&anglaise).len(), 35);
     assert_eq!(anglaise.lines().count(), francaise.lines().count());
     assert_eq!(anglaise.chars().filter(|c| "àâçéèêëîïôùûœÀÉÈ«»".contains(*c)).collect::<String>(), "");
 }
@@ -261,9 +261,6 @@ fn la_ligne_le_mcp_et_la_page_refusent_en_anglais() {
     assert_eq!(b.anglais(&["list", "--in"]).erreur, "The value of --in is missing.\n");
     assert_eq!(b.anglais(&["categories", "x"]).erreur, "“categories” takes no name: x\n");
     assert_eq!(b.anglais(&["show", "a", "b"]).erreur, "“show” takes a single name.\nPut it in quotes if it has several words.\n");
-    assert_eq!(b.anglais(&["ui", "--port", "abc"]).erreur, "This port is not a number: abc\n");
-    assert_eq!(b.anglais(&["ui", "--nope"]).erreur, "“ui” only takes --port <number>.\n");
-    assert_eq!(b.anglais(&["ui", "--port", "5299"]).erreur, format!("The page is not built: {}\nIn the web folder: npm install, then npm run build.\n", b.page.display()));
 
     let erreur = |r: &[Value]| r[0]["result"]["structuredContent"]["erreur"].clone();
     let trop = (0..51).map(|_| json!({ "command": "list" })).collect::<Vec<_>>();

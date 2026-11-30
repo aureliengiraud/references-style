@@ -1,0 +1,28 @@
+[package]
+name = "fenetre"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+# La fenêtre de l'appli : le même écran Angular (web/), sans serveur ni port. Elle se pose à côté de « reference ».
+[[bin]]
+name = "references-style"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+coeur = { path = "../coeur" }
+serde_json.workspace = true
+# Tauri 2 (tauri-apps, MIT ou Apache 2.0) : la fenêtre et son canal interne. « custom-protocol » : l'écran est rangé dans le
+# programme, jamais lu sur un serveur de développement.
+tauri = { version = "2", features = ["custom-protocol"] }
+# Une seule fenêtre : la relancer ramène celle qui est ouverte. Le module officiel de Tauri (MIT ou Apache 2.0).
+tauri-plugin-single-instance = "2"
+# Décoder l'adresse d'une image (servo, MIT ou Apache 2.0) : déjà là, Tauri s'en sert.
+percent-encoding = "2"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }

@@ -11,9 +11,12 @@
 # Ce que cargo compile
 target/
 
-# Le programme construit pour Windows, déposé à la racine sur le PC
+# Les deux programmes construits pour Windows, déposés à la racine sur le PC : la commande et la fenêtre
 /reference.exe
+/references-style.exe
 
 # Le journal du « Code mode » : il reste sur le PC, même si le dossier des vidéos est rangé ici.
 appels.jsonl
 appels.verrou
+# Ce que Tauri fabrique en compilant la fenêtre.
+crates/fenetre/gen/

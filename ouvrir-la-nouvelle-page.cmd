@@ -1,18 +1,14 @@
 @echo off
-rem Ouvre la nouvelle page des references (Rust et Angular Material) dans le navigateur.
-rem Cette fenetre noire fait tourner le programme : la fermer l'arrete.
-rem L'ancienne page (ouvrir-la-page.cmd) peut tourner a cote : les ecrans pas encore refaits s'y ouvrent.
-title References de style, nouvelle page
+rem Ouvre les references de style dans leur fenetre (Rust et Angular Material). Aucun port, aucune fenetre noire a garder ouverte.
+rem Une seule fenetre : si elle est deja ouverte, elle revient devant.
+rem L'ancienne page (ouvrir-la-page.cmd) peut tourner a cote : les ecrans pas encore refaits s'y ouvrent, dans le navigateur.
 cd /d "%~dp0"
-rem Le programme : celui recu de GitHub, pose ici, sinon celui que ce PC a fabrique (cargo build --release).
-set PROGRAMME=reference.exe
-if not exist %PROGRAMME% set PROGRAMME=target\release\reference.exe
-if not exist %PROGRAMME% (
-  echo Il manque le programme reference.exe. Le mode d'emploi dit comment le fabriquer ou le recevoir : README.md, La nouvelle page.
+rem La fenetre : celle recue de GitHub, posee ici, sinon celle que ce PC a fabriquee (cargo build --release -p fenetre).
+set FENETRE=references-style.exe
+if not exist %FENETRE% set FENETRE=target\release\references-style.exe
+if not exist %FENETRE% (
+  echo Il manque la fenetre references-style.exe. Le mode d'emploi dit comment la fabriquer ou la recevoir : README.md, La fenetre.
   pause
   exit /b 1
 )
-rem Le navigateur s'ouvre une seconde apres, le temps que le programme ecoute.
-start "" /b cmd /c "timeout /t 1 >nul & start http://127.0.0.1:5200"
-%PROGRAMME% ui
-if errorlevel 1 pause
+start "" %FENETRE%

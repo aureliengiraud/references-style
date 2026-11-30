@@ -422,3 +422,58 @@ a.filtre {
 section[id] {
   scroll-margin-top: 16px;
 }
+
+// L'écran « Code mode ».
+.chiffre {
+  font:
+    400 32px/1.2 Roboto,
+    system-ui,
+    sans-serif;
+}
+// Pour quels outils une référence a été appelée : un segment par outil, large comme ses appels.
+.parts {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+
+  span {
+    background: var(--mat-sys-primary);
+  }
+  span:nth-child(2n) {
+    background: #7aa7ff;
+  }
+}
+.defile {
+  overflow-x: auto;
+}
+.tableau {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 8px 12px;
+    border-bottom: 1px solid #e0e2ec;
+    text-align: left;
+    white-space: nowrap;
+  }
+  th {
+    color: var(--doux);
+    font-weight: 500;
+  }
+}
+.a-copier {
+  display: block;
+  padding: 12px 16px;
+  border: 1px solid var(--trait);
+  border-radius: 8px;
+  background: #fff;
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

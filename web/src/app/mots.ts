@@ -4,6 +4,59 @@
 /** « 1 vidéo », « 2 vidéos » ; rien pour zéro. */
 export const compte = (n: number, mot: string, pluriel = mot + 's') => (n ? `${n} ${n > 1 ? pluriel : mot}` : '');
 
+/** L'âge d'un appel : « à l'instant » sous une minute, puis des minutes, des heures, des jours. */
+const depuis = (secondes: number, instant: string, dire: (n: number, unite: string) => string, jour: string) =>
+  secondes < 60
+    ? instant
+    : secondes < 3600
+      ? dire(Math.floor(secondes / 60), 'min')
+      : secondes < 86400
+        ? dire(Math.floor(secondes / 3600), 'h')
+        : dire(Math.floor(secondes / 86400), jour);
+
+/** Les mots du journal des appels, en anglais : le programme les écrit en français. */
+const PRIS: Record<string, string> = {
+  rien: 'nothing',
+  'rien : rôle inconnu': 'nothing: unknown role',
+  'rien : geste de la personne': "nothing: the person's own gesture",
+  référence: 'reference',
+  références: 'references',
+  catégorie: 'category',
+  catégories: 'categories',
+  image: 'image',
+  images: 'images',
+  fiche: 'sheet',
+  groupe: 'group',
+  groupes: 'groups',
+  résultat: 'result',
+  résultats: 'results',
+  'photo trouvée': 'photo found',
+  'photos trouvées': 'photos found',
+  crédit: 'credit',
+  crédits: 'credits',
+  extrait: 'clip',
+  extraits: 'clips',
+  ligne: 'line',
+  lignes: 'lines',
+  appel: 'call',
+  appels: 'calls',
+  rôle: 'role',
+  rôles: 'roles',
+  texte: 'text',
+  proposition: 'proposal',
+  'vidéo déposée': 'video added',
+  'vidéos déposées': 'videos added',
+  'texte déposé': 'text added',
+  'image déposée': 'image added',
+  'images déposées': 'images added',
+  'référence rangée': 'reference sorted',
+  'références rangées': 'references sorted',
+  changement: 'change',
+  commande: 'command',
+  commandes: 'commands',
+  "mode d'emploi": 'user guide',
+};
+
 export const FR = {
   code: 'fr' as 'fr' | 'en',
   /** Le bouton de langue porte le nom de l'autre langue, dans cette langue. */
@@ -131,6 +184,77 @@ export const FR = {
   aideMoi: (n: number) => `${compte(n, 'image')} à toi : tes photos, et des images prises dans tes propres vidéos.`,
   sources: { pinterest: 'Pinterest', moi: 'Mon parcours', midjourney: 'Midjourney', web: 'Web', fichier: 'Fichier' } as Record<string, string>,
   passeDans: (n: number, rang: string) => `${compte(n, 'image')} passe${n > 1 ? 'nt' : ''} dans « ${rang} »`,
+
+  // L'écran « Code mode » : qui est venu se servir ici, et de quoi brancher un autre outil.
+  codeMode: 'Code mode',
+  codeModeResume:
+    "Les IA et les autres outils de la suite qui viennent se servir ici : qui, pour quel outil, par quel rôle, et ce qu'ils ont pris.",
+  brancherUnOutil: 'Brancher un outil',
+  periode: 'Période',
+  periodes: { jour: "Aujourd'hui", semaine: '7 jours', tout: 'Tout' },
+  lesChiffres: 'Les chiffres',
+  appels: 'Appels',
+  auTotal: (n: number) => `${n} au total`,
+  iaDifferentes: 'IA différentes',
+  outilsServis: 'Outils servis',
+  elementsPris: 'Éléments pris',
+  lusOuTrouves: 'lus ou trouvés',
+  fichiersDeposes: 'Fichiers déposés',
+  nPropositions: (n: number) => `${n} proposition${n > 1 ? 's' : ''}`,
+  refus: 'Refus',
+  horsDeLeurRole: 'hors de leur rôle',
+  personneEncore:
+    "Aucune IA ni aucun outil n'est encore venu. Clique sur « 🔌 Brancher un outil », choisis l'outil et copie la ligne : ses appels s'afficheront ici.",
+  quiEstVenu: 'Qui est venu',
+  personneSurLaPeriode: 'Personne sur cette période.',
+  outilNonPresente: 'Outil non présenté',
+  avec: (ia: string) => `avec ${ia}`,
+  iaNonPresentee: 'une IA non présentée',
+  pasDitPourquoi: "N'a pas dit pourquoi.",
+  roleDit: (role: string) => `Rôle ${role}`,
+  roleNonDit: (role: string) => `Rôle non dit (${role})`,
+  nAppels: (n: number) => `${n} appel${n > 1 ? 's' : ''}`,
+  nPris: (n: number) => `${n} pris`,
+  nDeposes: (n: number) => `${n} déposé${n > 1 ? 's' : ''}`,
+  parReference: 'Par référence',
+  aucuneReferenceVisee: 'Aucune référence visée sur cette période.',
+  referencePartie: 'Référence partie',
+  nonPresente: 'non présenté',
+  sansReference: (n: number) => `Sans référence (liste, aide) : ${n} appel${n > 1 ? 's' : ''}`,
+  leFilDesAppels: 'Le fil des appels',
+  colonnesDuFil: ['Numéro', 'Quand', 'IA', 'Pour', 'Référence', 'Commande', "Ce qu'il a pris", 'Résultat'],
+  aucunAppel: 'Aucun appel sur cette période.',
+  resultats: { ok: 'ok', refuse: 'refusé', erreur: 'erreur' } as Record<string, string>,
+  /** « il y a 3 h » : l'âge d'un appel, en secondes. */
+  ilYA: (secondes: number) => depuis(secondes, "à l'instant", (n, unite) => `il y a ${n} ${unite}`, 'j'),
+  /** Ce que l'appelant a pris, tel que le programme l'écrit dans le journal. */
+  pris: (phrase: string) => phrase,
+  quelOutil: '1. Quel outil se branche',
+  sonRole: '2. Son rôle',
+  rolesExpliques: {
+    lecture: "Lit la bibliothèque, rien d'autre.",
+    parallaxe: 'Lit, pour fabriquer des parallaxes.',
+    animation: 'Lit, pour animer.',
+    carte: 'Lit, pour dessiner des cartes.',
+    images: 'Lit, pour créer des images.',
+    assistant: 'Lit, propose des textes, et dépose des vidéos et des images.',
+    pilote: 'Tout, y compris ranger, renommer et retirer.',
+  } as Record<string, string>,
+  ceQuIlPeutFaire: "3. Ce qu'il peut faire",
+  nCommandesSur: (n: number, total: number) => `${n} commandes sur ${total}`,
+  categoriesDeCommandes: { lire: 'Lire', proposer: 'Proposer', deposer: 'Déposer', monter: 'Changer la bibliothèque' } as Record<string, string>,
+  autorise: 'Autorisé',
+  ferme: 'Fermé',
+  leBrancher: '4. Le brancher',
+  copier: 'Copier',
+  copierPourClaudeCode: 'Copier pour Claude Code',
+  copies: {
+    ok: 'Copié. Colle la ligne dans un terminal, ou dans les réglages de ton outil.',
+    refusee: 'La copie est refusée ici : sélectionne la ligne et copie-la à la main.',
+  },
+  surCePC: "L'outil se branche sur ce PC seulement : aucun port ouvert.",
+  rienNeSort: 'Avec un rôle qui ne fait que lire, rien ne sort du PC.',
+  peutFaireVenir: "Avec ce rôle, l'outil peut faire venir des vidéos et des images d'Internet (YouTube, Pinterest, Wikimedia Commons).",
 };
 
 export type Mots = typeof FR;
@@ -256,4 +380,77 @@ export const EN: Mots = {
   aideMoi: (n) => `${compte(n, 'image')} of your own: your photos, and images taken from your own videos.`,
   sources: { pinterest: 'Pinterest', moi: 'My own', midjourney: 'Midjourney', web: 'Web', fichier: 'File' },
   passeDans: (n, rang) => `${compte(n, 'image')} moved to “${rang}”`,
+
+  codeMode: 'Code mode',
+  codeModeResume: 'The AIs and the other tools of the suite that come and help themselves here: who, for which tool, under which role, and what they took.',
+  brancherUnOutil: 'Plug in a tool',
+  periode: 'Period',
+  periodes: { jour: 'Today', semaine: '7 days', tout: 'All' },
+  lesChiffres: 'The figures',
+  appels: 'Calls',
+  auTotal: (n) => `${n} in total`,
+  iaDifferentes: 'Different AIs',
+  outilsServis: 'Tools served',
+  elementsPris: 'Items taken',
+  lusOuTrouves: 'read or found',
+  fichiersDeposes: 'Files added',
+  nPropositions: (n) => `${n} proposal${n > 1 ? 's' : ''}`,
+  refus: 'Refusals',
+  horsDeLeurRole: 'outside their role',
+  personneEncore: 'No AI or tool has come yet. Click “🔌 Plug in a tool”, choose the tool and copy the line: its calls will show here.',
+  quiEstVenu: 'Who came',
+  personneSurLaPeriode: 'Nobody in this period.',
+  outilNonPresente: 'Tool not named',
+  avec: (ia) => `with ${ia}`,
+  iaNonPresentee: 'an AI that gave no name',
+  pasDitPourquoi: 'Gave no reason.',
+  roleDit: (role) => `Role ${role}`,
+  roleNonDit: (role) => `Role not said (${role})`,
+  nAppels: (n) => `${n} call${n > 1 ? 's' : ''}`,
+  nPris: (n) => `${n} taken`,
+  nDeposes: (n) => `${n} added`,
+  parReference: 'By reference',
+  aucuneReferenceVisee: 'No reference touched in this period.',
+  referencePartie: 'Reference gone',
+  nonPresente: 'not named',
+  sansReference: (n) => `No reference (list, help): ${n} call${n > 1 ? 's' : ''}`,
+  leFilDesAppels: 'The call feed',
+  colonnesDuFil: ['Number', 'When', 'AI', 'For', 'Reference', 'Command', 'What it took', 'Result'],
+  aucunAppel: 'No call in this period.',
+  resultats: { ok: 'ok', refuse: 'refused', erreur: 'error' },
+  ilYA: (secondes) => depuis(secondes, 'just now', (n, unite) => `${n} ${unite} ago`, 'd'),
+  // ponytail: le journal est écrit en français par le programme ; ses phrases sont traduites ici, mot à mot.
+  // Une phrase que cette liste ne connaît pas reste en français : lui donner sa traduction quand le programme en gagne une.
+  pris: (phrase) => {
+    const ferme = /^rien : fermé au rôle (.+)$/.exec(phrase);
+    if (ferme) return `nothing: closed to the ${ferme[1]} role`;
+    const [, n, quoi] = /^(\d+) (.+)$/.exec(phrase) ?? [];
+    return PRIS[phrase] ?? (PRIS[quoi] ? `${n} ${PRIS[quoi]}` : phrase);
+  },
+  quelOutil: '1. Which tool plugs in',
+  sonRole: '2. Its role',
+  rolesExpliques: {
+    lecture: 'Reads the library, nothing else.',
+    parallaxe: 'Reads, to build parallax shots.',
+    animation: 'Reads, to animate.',
+    carte: 'Reads, to draw maps.',
+    images: 'Reads, to create images.',
+    assistant: 'Reads, proposes texts, and adds videos and images.',
+    pilote: 'Everything, including sorting, renaming and removing.',
+  },
+  ceQuIlPeutFaire: '3. What it can do',
+  nCommandesSur: (n, total) => `${n} of ${total} commands`,
+  categoriesDeCommandes: { lire: 'Read', proposer: 'Propose', deposer: 'Add files', monter: 'Change the library' },
+  autorise: 'Allowed',
+  ferme: 'Closed',
+  leBrancher: '4. Plug it in',
+  copier: 'Copy',
+  copierPourClaudeCode: 'Copy for Claude Code',
+  copies: {
+    ok: "Copied. Paste the line in a terminal, or in your tool's settings.",
+    refusee: 'Copying is refused here: select the line and copy it by hand.',
+  },
+  surCePC: 'The tool plugs in on this PC only: no open port.',
+  rienNeSort: 'With a role that only reads, nothing leaves the PC.',
+  peutFaireVenir: 'With this role, the tool can bring videos and images in from the Internet (YouTube, Pinterest, Wikimedia Commons).',
 };

@@ -28,6 +28,22 @@ export type Reference = {
   video: boolean;
 };
 export type Rang = { source: string; titre: string; nombre: number; images?: string[] };
+/** Le tableau de bord « Code mode » : la commande « appels ». */
+export type Tableau = {
+  chiffres: { appels: number; total: number; ia: number; outils: number; pris: number; deposes: number; propositions: number; refus: number };
+  venus: { pour: string; ia: string; role: string; raison: string; appels: number; t: number; pris: number; deposes: number; propositions: number; refus: number }[];
+  projets: { code: string; titre: string; appels: number; par: { pour: string; appels: number }[] }[];
+  sans_projet: number;
+  fil: { id: string; t: number; ia: string; pour: string; projet: string | null; commande: string; categorie: string; pris: string; resultat: string }[];
+};
+/** De quoi brancher un outil : la commande « roles ». */
+export type Suite = {
+  outils: { code: string; nom: string; emoji: string; role: string }[];
+  roles: { nom: string; ouvre: string[] }[];
+  categories: { nom: string; commandes: string[] }[];
+  sans_role: string;
+  commande: string;
+};
 export type Souci = { message: string; geste: string };
 
 // ponytail: l'adresse de l'ancienne page (l'outil Node) est écrite ici ; elle part avec lui (C261).
@@ -49,7 +65,7 @@ export const sansAccent = (texte: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
-const LECTURES = ['liste', 'categories', 'images'];
+const LECTURES = ['liste', 'categories', 'images', 'appels', 'roles'];
 
 /** La seule porte de la page vers le cœur : une commande, ses arguments, sa réponse. */
 @Injectable({ providedIn: 'root' })

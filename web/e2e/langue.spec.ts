@@ -28,7 +28,7 @@ test("la page s'ouvre en anglais, et un bouton la passe en français et retour",
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('banner').getByRole('link', { name: 'Style References' })).toBeVisible();
   const rubriques = page.getByRole('navigation', { name: 'Sections' });
-  await expect(rubriques.getByRole('link')).toHaveText(['References', 'Library', 'Groups', 'Boards']);
+  await expect(rubriques.getByRole('link')).toHaveText(['References', 'Library', 'Groups', 'Boards', 'Code mode']);
   await expect(rubriques.getByRole('link', { name: 'Library' })).toHaveAttribute('title', 'Still on the old page');
   await expect(page.getByRole('heading', { level: 1, name: 'References' })).toBeVisible();
 
@@ -36,7 +36,7 @@ test("la page s'ouvre en anglais, et un bouton la passe en français et retour",
   await page.getByRole('button', { name: 'Français' }).click();
   await expect(page).toHaveTitle('Références de style');
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
-  await expect(page.getByRole('navigation', { name: 'Rubriques' }).getByRole('link')).toHaveText(['Références', 'Bibliothèque', 'Groupes', 'Planches']);
+  await expect(page.getByRole('navigation', { name: 'Rubriques' }).getByRole('link')).toHaveText(['Références', 'Bibliothèque', 'Groupes', 'Planches', 'Code mode']);
   await expect(page.getByRole('heading', { level: 2, name: 'À ranger' })).toBeVisible();
 
   // Le choix est gardé : la page se rouvre en français, jusqu'à ce qu'on revienne à l'anglais.

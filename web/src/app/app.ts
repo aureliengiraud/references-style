@@ -1,5 +1,5 @@
-import { Component, computed, inject } from '@angular/core';
-import { NavigationStart, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { Component, computed, inject, signal } from '@angular/core';
+import { NavigationEnd, NavigationStart, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { ANCIENNE, Coeur } from './coeur';
 import { Icone } from './icone';
 import { Langue } from './langue';
@@ -11,10 +11,11 @@ import { Langue } from './langue';
     <header class="barre">
       <a routerLink="/" class="marque"><app-icone nom="references" /> {{ m().titre }}</a>
       <nav [attr.aria-label]="m().rubriques">
-        <a routerLink="/" aria-current="page">{{ m().references }}</a>
+        <a routerLink="/" [attr.aria-current]="surCodeMode() ? null : 'page'">{{ m().references }}</a>
         @for (rubrique of rubriques(); track rubrique.adresse) {
           <a [href]="ancienne + rubrique.adresse" [title]="m().anciennePage">{{ rubrique.nom }}</a>
         }
+        <a routerLink="/code-mode" [attr.aria-current]="surCodeMode() ? 'page' : null">{{ m().codeMode }}</a>
       </nav>
       <!-- Le bouton porte le nom de l'autre langue, dans cette langue. -->
       <button type="button" class="langue" [attr.lang]="m().code === 'fr' ? 'en' : 'fr'" (click)="langue.basculer()">
@@ -38,9 +39,15 @@ export class App {
   protected readonly m = this.langue.mots;
   protected readonly ancienne = ANCIENNE;
 
+  /** Tous les autres écrans sont ceux des références. */
+  protected readonly surCodeMode = signal(false);
+
   constructor() {
-    // Un souci appartient à l'écran où il est arrivé : changer d'écran l'efface.
-    inject(Router).events.subscribe((e) => e instanceof NavigationStart && this.coeur.souci.set(null));
+    inject(Router).events.subscribe((e) => {
+      // Un souci appartient à l'écran où il est arrivé : changer d'écran l'efface.
+      if (e instanceof NavigationStart) this.coeur.souci.set(null);
+      if (e instanceof NavigationEnd) this.surCodeMode.set(e.urlAfterRedirects.startsWith('/code-mode'));
+    });
   }
 
   // Les rubriques pas encore refaites : elles s'ouvrent dans l'ancienne page.

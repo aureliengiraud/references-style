@@ -2,13 +2,13 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ANCIENNE, expect, test } from './banc';
 
-test("la page s'ouvre sur les références, avec ses quatre rubriques", async ({ page, bibliotheque }) => {
+test("la page s'ouvre sur les références, avec ses cinq rubriques", async ({ page, bibliotheque }) => {
   await page.goto(await bibliotheque.ouvrir());
 
   await expect(page).toHaveTitle('Références de style');
   await expect(page.getByRole('banner').getByRole('link', { name: 'Références de style' })).toBeVisible();
   const rubriques = page.getByRole('navigation', { name: 'Rubriques' });
-  await expect(rubriques.getByRole('link')).toHaveText(['Références', 'Bibliothèque', 'Groupes', 'Planches']);
+  await expect(rubriques.getByRole('link')).toHaveText(['Références', 'Bibliothèque', 'Groupes', 'Planches', 'Code mode']);
   await expect(rubriques.getByRole('link', { name: 'Références' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { level: 1, name: 'Références' })).toBeVisible();
 });

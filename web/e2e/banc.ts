@@ -1,11 +1,12 @@
 import { test as base } from '@playwright/test';
 import { ChildProcess, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const RACINE = resolve(__dirname, '../..');
-const PROGRAMME = join(RACINE, 'target', 'debug', process.platform === 'win32' ? 'reference.exe' : 'reference');
+/** Le programme que les essais lancent : celui que « cargo build » vient de fabriquer. */
+export const PROGRAMME = join(RACINE, 'target', 'debug', process.platform === 'win32' ? 'reference.exe' : 'reference');
 
 // Une vraie petite image (32 × 18, bleue) : le navigateur doit pouvoir l'afficher.
 const IMAGE = Buffer.from(
@@ -58,6 +59,11 @@ export class Bibliotheque {
     writeFileSync(join(this.videos, nom, 'video.mkv'), 'vidéo');
   }
 
+  /** Des appels notés dans le journal, comme le programme les écrit : une ligne chacun, à côté des vidéos. */
+  journal(appels: object[]) {
+    appendFileSync(join(this.videos, 'appels.jsonl'), appels.map((appel) => JSON.stringify(appel) + '\n').join(''));
+  }
+
   /** Lance « reference ui » sur un port libre et rend l'adresse qu'elle annonce. */
   ouvrir(): Promise<string> {
     const programme = spawn(PROGRAMME, ['ui', '--port', '0'], {
@@ -66,6 +72,8 @@ export class Bibliotheque {
         REFERENCES_DEPOT: this.depot,
         REFERENCES_VIDEOS: this.videos,
         REFERENCES_PAGE: join(RACINE, 'web', 'dist'),
+        // Ce que le programme publie pour le lanceur de la suite va dans un dossier jetable, jamais dans le vrai.
+        SUITE_DOSSIER: join(this.racine, 'suite'),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

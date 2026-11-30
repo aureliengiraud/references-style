@@ -54,7 +54,7 @@ fn deux_videos() -> Banc {
 /// Une ligne du journal sans ce qui change d'un essai à l'autre (son numéro, l'heure, la durée).
 fn stable(ligne: &Value) -> Value {
     let mut l = ligne.clone();
-    for cle in ["id", "quand", "ms", "t"] {
+    for cle in ["id", "quand", "ms", "t", "recu", "rendu", "images", "images_octets"] {
         l.as_object_mut().unwrap().remove(cle);
     }
     l

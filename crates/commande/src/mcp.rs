@@ -46,7 +46,7 @@ fn outils() -> Value {
 }
 
 /// Sans mot : la table des commandes. Le nom d'une commande : elle seule. Des mots : celles qui en parlent. Avec leurs schémas.
-fn chercher(lieux: &Lieux, qui: &Appelant, mots: &str) -> Value {
+fn chercher(lieux: &Lieux, qui: &Appelant, mots: &str, recu: u64) -> Value {
     // Une commande que le rôle n'ouvre pas n'est pas annoncée : une IA ne perd pas un appel à l'essayer.
     let toutes: Vec<Commande> = commandes_ouvertes(qui);
     let mots = sans_accent(mots);
@@ -64,8 +64,14 @@ fn chercher(lieux: &Lieux, qui: &Appelant, mots: &str) -> Value {
             .map(|c| annonce(c, true))
             .collect()
     };
-    noter_l_aide(lieux, qui, "schema", note(commandes.len() as u64, "command"));
-    json!({ "commandes": commandes })
+    let reponse = json!({ "commandes": commandes });
+    noter_l_aide(lieux, qui, "schema", note(commandes.len() as u64, "command"), recu, reponse.to_string().len() as u64);
+    reponse
+}
+
+/// Le poids d'un morceau de JSON, en octets, tel qu'il s'écrit sur une ligne.
+fn octets(valeur: &Value) -> u64 {
+    valeur.to_string().len() as u64
 }
 
 /// Lance les appels dans l'ordre. Tout ce qui peut se vérifier l'est avant le premier lancement : ce qui est mal écrit, et ce que le rôle n'ouvre pas.
@@ -88,15 +94,20 @@ fn appeler_plusieurs(lieux: &Lieux, qui: &Appelant, arguments: &Value) -> (Value
     };
     for (rang, appel) in appels.iter().enumerate() {
         let nom = nom_de(appel);
-        if let Err(souci) = verifier_note(lieux, qui, &nom, &appel["arguments"]) {
+        if let Err(souci) = verifier_note(lieux, qui, &nom, &appel["arguments"], octets(appel)) {
             return panne(Vec::new(), rang + 1, &nom, souci);
         }
     }
     let mut resultats = Vec::new();
     for (rang, appel) in appels.iter().enumerate() {
         let nom = nom_de(appel);
-        match appeler_note(lieux, qui, &nom, &appel["arguments"]) {
-            Ok(reponse) => resultats.push(json!({ "commande": nom, "reponse": reponse })),
+        // Ce que cette commande a reçu et ce qui lui est rendu : sa part de l'envoi, et sa part de la réponse.
+        let mut rendue = Value::Null;
+        match appeler_note(lieux, qui, &nom, &appel["arguments"], octets(appel), |reponse| {
+            rendue = json!({ "commande": nom, "reponse": reponse });
+            octets(&rendue)
+        }) {
+            Ok(_) => resultats.push(rendue),
             Err(souci) => return panne(resultats, rang + 1, &nom, souci),
         }
     }
@@ -107,7 +118,7 @@ fn appel_d_outil(lieux: &Lieux, qui: &Appelant, params: &Value) -> Result<Value,
     let nom = params.get("name").and_then(Value::as_str).unwrap_or("");
     let arguments = params.get("arguments").unwrap_or(&Value::Null);
     let (contenu, en_panne) = match nom {
-        "search" | "chercher" => (chercher(lieux, qui, arguments.get("words").or_else(|| arguments.get("mots")).and_then(Value::as_str).unwrap_or("")), false),
+        "search" | "chercher" => (chercher(lieux, qui, arguments.get("words").or_else(|| arguments.get("mots")).and_then(Value::as_str).unwrap_or(""), octets(arguments)), false),
         "call" | "appeler" => appeler_plusieurs(lieux, qui, arguments),
         _ => return Err((-32602, dire!("Unknown tool: {nom}", "Outil inconnu : {nom}"))),
     };

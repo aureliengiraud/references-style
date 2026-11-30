@@ -606,6 +606,8 @@ fn en_json(valeur: &Value) -> String {
 
 /// Fait ce que la ligne de commande demande. Rend faux quand le travail s'est arrêté avant la fin : sa réponse est dite, mais la commande n'a pas réussi.
 fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
+    // Ce que la commande a reçu : ses mots, tels qu'ils sont tapés (C287).
+    let recu = args.join(" ").len() as u64;
     let (dit, args) = se_presenter(args)?;
     let nom = args.first().map(String::as_str).unwrap_or("");
     let qui = Appelant::nouveau(if nom == "mcp" { Porte::Mcp } else { Porte::Commande }, dit);
@@ -613,8 +615,9 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
         // Un appelant qui se présente ne voit que les commandes que son rôle ouvre.
         let choisies = match args.get(1) { Some(une) => vec![commande(une)?], None => commandes_ouvertes(&qui) };
         let commandes: Vec<Value> = choisies.iter().map(|c| annonce(c, true)).collect();
-        println!("{}", en_json(&json!({ "commandes": commandes })));
-        noter_l_aide(lieux, &qui, "schema", note(commandes.len() as u64, "command"));
+        let texte = en_json(&json!({ "commandes": commandes }));
+        println!("{texte}");
+        noter_l_aide(lieux, &qui, "schema", note(commandes.len() as u64, "command"), recu, texte.len() as u64 + 1);
         return Ok(true);
     }
     if nom == "mcp" {
@@ -638,19 +641,21 @@ fn executer(args: &[String], lieux: &Lieux) -> Rendu<bool> {
     // Le verbe se dit en anglais ; l'ancien mot passe encore. Tout autre mot, « help » compris, montre le mode d'emploi.
     let Some(c) = catalogue().into_iter().find(|c| c.nom == ancien(VERBES, nom)) else {
         println!("{}", mode_d_emploi());
-        noter_l_aide(lieux, &qui, "aide", note(1, "user guide"));
+        noter_l_aide(lieux, &qui, "aide", note(1, "user guide"), recu, mode_d_emploi().len() as u64 + 1);
         return Ok(true);
     };
     // Une ligne de commande mal écrite est une panne : elle est notée elle aussi.
-    let (arguments, json) = lire(&c, &args[1..]).inspect_err(|_| noter_la_panne(lieux, &qui, nom))?;
-    let reponse = appeler_note(lieux, &qui, c.nom, &arguments)?;
-    if json {
-        println!("{}", en_json(&reponse));
-    } else {
-        for ligne in dire(c.nom, &arguments, &reponse) {
-            println!("{ligne}");
+    let (arguments, json) = lire(&c, &args[1..]).inspect_err(|souci| noter_la_panne(lieux, &qui, nom, recu, souci))?;
+    // La réponse est dite avant d'être notée : le journal garde le poids de ce qui a été dit.
+    let reponse = appeler_note(lieux, &qui, c.nom, &arguments, recu, |reponse| {
+        let texte = if json { en_json(reponse) } else { dire(c.nom, &arguments, reponse).join("\n") };
+        // Une commande qui n'a rien à dire ne dit rien, pas même une ligne vide.
+        if texte.is_empty() {
+            return 0;
         }
-    }
+        println!("{texte}");
+        texte.len() as u64 + 1
+    })?;
     // Un lot que la plateforme arrête, ou un état où il manque de quoi ajouter une vidéo : la réponse est dite, la commande finit en échec.
     Ok(!reponse["arret"].is_string() && reponse["pret"] != false)
 }

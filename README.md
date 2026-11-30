@@ -280,7 +280,15 @@ Chaque commande a une catégorie, et chaque rôle ouvre des catégories :
 
 Chaque appel d'une IA ou d'un autre outil laisse une ligne dans `appels.jsonl`, réussi, refusé ou en panne. Le fichier est dans le dossier des vidéos du PC (`Parallaxes\references`, ou le dossier de `REFERENCES_JOURNAL`) : il ne va jamais dans Git et rien n'en sort. Le numéro (`RS-000124`) se prend sous un verrou (`appels.verrou`), parce qu'avec une commande chaque appel est un programme à part.
 
-    {"id":"RS-000124","quand":"2026-11-29T22:10:04Z","outil":"RS","projet":null,"ia":"claude-code","pour":"SM","role":"parallax","raison":"Choisir un style","commande":"list","categorie":"read","resultat":"ok","pris":"36 références","nombre":36,"ms":12,"t":1795990204}
+    {"id":"RS-000124","quand":"2026-11-29T22:10:04Z","outil":"RS","projet":null,"ia":"claude-code","pour":"SM","role":"parallax","raison":"Choisir un style","commande":"list","categorie":"read","resultat":"ok","pris":"36 references","nombre":36,"ms":12,"t":1795990204,"recu":41,"rendu":2980,"images":36,"images_octets":5184000}
+
+Les quatre derniers nombres disent ce qui est passé par l'appel (règle commune de la suite, 30 novembre 2026), pour voir ce qui pèse le plus chez une IA :
+
+- `recu` : le texte reçu, en octets. Par la commande, ses mots tels qu'ils sont tapés ; par le MCP, la part de l'envoi qui revient à cette commande (`{ command, arguments }`), ou les arguments de `search`.
+- `rendu` : le texte rendu, en octets. Par la commande, ce qu'elle a dit (sa sortie, ou la phrase du refus ou de la panne) ; par le MCP, la part de la réponse qui revient à cette commande. Les phrases pèsent bien moins que `--json`, et `schema` sans nom de commande est le plus gros texte de l'outil.
+- `images` et `images_octets` : les fichiers image que la réponse nomme et qui sont là, chacun compté une fois, et leur poids additionné. Une image est nommée par son chemin entier, par « reference/image.jpg » (elle est dans le dépôt), ou par son nom à côté du dossier que la même réponse donne (`dossier_images` d'une fiche, `dossier` d'un extrait et ses `poses`). C'est ce qu'une IA peut ouvrir, pas ce qu'elle ouvre : `list` nomme la première image de chaque référence, donc une image par référence.
+
+L'outil ne compte que des octets et des images, jamais de jetons : c'est le lanceur qui estime (`suite tokens`). Une ancienne ligne, sans ces nombres, reste telle quelle. Rien ici ne coupe un appel : la pause sera un geste dans la fenêtre du lanceur.
 
 Dans cet outil, le « projet » de la convention est une référence (une vidéo, une collection, une planche). Chacune a un code, donné une fois, dans l'ordre où elles sont arrivées : `RS-P01`, `RS-P02`… Il ne change plus quand la référence est renommée, et le numéro d'une référence partie ne se redonne pas. Le code se donne à la place du nom (`reference show RS-P03`), et `RS-P03/000m04s.jpg` désigne une de ses images. `list --json` et `show --json` le donnent dans `code`. Le journal le note dans `projet` quand un appel vise une seule référence. Les codes sont gardés à côté du journal, dans `projets.json` : aucune fiche ne change.
 

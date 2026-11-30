@@ -8,7 +8,7 @@ mod banc;
 use banc::Banc;
 use serde_json::{Value, json};
 
-const CHAMPS: [&str; 15] = ["id", "quand", "outil", "projet", "ia", "pour", "role", "raison", "commande", "categorie", "resultat", "pris", "nombre", "ms", "t"];
+const CHAMPS: [&str; 19] = ["id", "quand", "outil", "projet", "ia", "pour", "role", "raison", "commande", "categorie", "resultat", "pris", "nombre", "ms", "t", "recu", "rendu", "images", "images_octets"];
 
 fn deux_videos() -> Banc {
     let b = Banc::nouveau();
@@ -20,7 +20,8 @@ fn deux_videos() -> Banc {
 /// Une ligne du journal sans ce qui change d'un essai à l'autre (l'heure, la durée).
 fn stable(ligne: &Value) -> Value {
     let mut l = ligne.clone();
-    for cle in ["quand", "ms", "t"] {
+    // L'heure change d'un essai à l'autre ; ce qui est passé par l'appel (C287) a ses propres essais, plus bas.
+    for cle in ["quand", "ms", "t", "recu", "rendu", "images", "images_octets"] {
         l.as_object_mut().unwrap().remove(cle);
     }
     l
@@ -724,4 +725,109 @@ fn roles_dit_qui_peut_se_brancher_ce_que_chaque_role_ouvre_et_ou_est_le_programm
     let derniere = b.appels().pop().unwrap();
     assert_eq!(json!([derniere["commande"], derniere["categorie"], derniere["resultat"], derniere["pris"]]), json!(["roles", "read", "ok", "7 roles"]));
     assert_eq!(tableau(&b, &[])["chiffres"]["pris"], 0);
+}
+
+// C287 : ce qui passe par chaque appel. Demande du 30 novembre 2026 : « quantifier le nombre de tokens, que je vois ce qui consomme
+// le plus de tokens ». L'outil compte des octets et des images ; c'est le lanceur de la suite qui estime les jetons, à un seul endroit.
+
+/// Une référence avec deux images dans le dépôt : dix octets et cinq octets.
+fn deux_images() -> Banc {
+    let b = Banc::nouveau();
+    b.fiche("une-balade", r#"{ "plateforme": "youtube", "titre": "Une balade", "photos": { "pont.jpg": "moi" } }"#);
+    b.ecrire("references/une-balade/images/000m04s.jpg", "0123456789");
+    b.ecrire("references/une-balade/images/pont.jpg", "01234");
+    b
+}
+
+/// Les quatre nombres de la ligne : le texte reçu, le texte rendu, les images montrées, leur poids.
+fn passe(ligne: &Value) -> Value {
+    json!([ligne["recu"], ligne["rendu"], ligne["images"], ligne["images_octets"]])
+}
+
+#[test]
+fn chaque_appel_note_le_texte_recu_le_texte_rendu_et_les_images_que_la_reponse_montre() {
+    let b = deux_images();
+    const QUI: &str = " --ai codex --for SI --role read";
+    // Les mots de la commande, tels qu'ils sont tapés, puis qui appelle.
+    let ia = |mots: &str| b.anglais(&format!("{mots}{QUI}").split(' ').collect::<Vec<_>>());
+    let recu = |mots: &str| mots.len() + QUI.len();
+
+    // Les mots reçus, la réponse rendue. La liste nomme la première image de chaque référence : une image, dix octets.
+    let r = ia("list --json");
+    assert_eq!(passe(&b.appels()[0]), json!([recu("list --json"), r.sortie.len(), 1, 10]));
+    // Du texte seulement : aucune image.
+    let r = ia("categories --json");
+    assert_eq!(passe(&b.appels()[1]), json!([recu("categories --json"), r.sortie.len(), 0, 0]));
+    // Une fiche donne le dossier de ses images et leurs noms : une IA peut les ouvrir. Deux images, quinze octets, comptées une fois.
+    let r = ia("show une-balade --json");
+    assert_eq!(passe(&b.appels()[2]), json!([recu("show une-balade --json"), r.sortie.len(), 2, 15]));
+    // En phrases, le texte rendu est plus court ; la fiche montre les mêmes images.
+    let phrases = ia("show une-balade");
+    assert!(phrases.sortie.len() < r.sortie.len());
+    assert_eq!(passe(&b.appels()[3]), json!([recu("show une-balade"), phrases.sortie.len(), 2, 15]));
+    // Une recherche nomme des images du dépôt (« reference/image.jpg ») : elles comptent aussi.
+    let r = ia("search balade");
+    assert_eq!(passe(&b.appels()[4]), json!([recu("search balade"), r.sortie.len(), 2, 15]));
+
+    // Un refus, une panne, une ligne mal écrite : ce qui est rendu, c'est ce qui est dit du refus.
+    for (rang, mots) in [(5, "sort une-balade --in Maps"), (6, "show nulle-part"), (7, "list --nope")] {
+        let r = ia(mots);
+        assert!(!r.reussie, "{mots}");
+        assert_eq!(passe(&b.appels()[rang]), json!([recu(mots), r.erreur.trim_end().len(), 0, 0]), "{mots}");
+    }
+    // La description des commandes est le plus gros texte de l'outil : c'est elle qu'il faut voir. Le mode d'emploi aussi.
+    for (rang, mots) in [(8, "schema"), (9, "schema show"), (10, "help")] {
+        let r = ia(mots);
+        assert_eq!(passe(&b.appels()[rang]), json!([recu(mots), r.sortie.len(), 0, 0]), "{mots}");
+    }
+    assert!(b.appels()[8]["rendu"].as_u64().unwrap() > 2 * b.appels()[9]["rendu"].as_u64().unwrap(), "tout ce que le rôle ouvre pèse bien plus qu'une seule commande");
+    // Une image nommée qui n'est plus là n'est pas comptée.
+    std::fs::remove_file(b.depot.join("references/une-balade/images/pont.jpg")).unwrap();
+    b.fiche("une-balade", r#"{ "plateforme": "youtube", "titre": "Une balade", "photos": { "pont.jpg": "moi" } }"#);
+    ia("show une-balade --json");
+    let l = &b.appels()[11];
+    assert_eq!((l["images"].clone(), l["images_octets"].clone()), (json!(1), json!(10)));
+    // Une commande qui n'a rien à dire ne rend rien : zéro octet, pas même une ligne vide.
+    let r = ia("images --source midjourney");
+    assert_eq!((r.sortie.as_str(), passe(&b.appels()[12])), ("", json!([recu("images --source midjourney"), 0, 0, 0])));
+}
+
+#[test]
+fn par_le_mcp_chaque_commande_d_un_envoi_a_ses_quatre_nombres() {
+    let b = deux_images();
+    let commandes = json!([
+        { "command": "list", "arguments": {} },
+        { "command": "show", "arguments": { "name": "une-balade" } },
+        { "command": "show", "arguments": { "name": "nulle-part" } },
+    ]);
+    let chercher = json!({ "words": "show" });
+    // Un extrait animé, sur le PC : ses deux dessins, sept octets et trois octets, dans son dossier « poses ».
+    let extrait = b.videos.join("une-balade/extraits/le-meunier");
+    std::fs::create_dir_all(extrait.join("poses")).unwrap();
+    std::fs::write(extrait.join("extrait.json"), r#"{ "element": "Le meunier", "genre": "boucle", "debut": 0, "fin": 2.6, "cadre": null, "images_par_seconde": 12, "poses": [{ "fichier": "01.png", "tenue": 4, "gardee": true }, { "fichier": "02.png", "tenue": 4, "gardee": true }], "suite": [1, 2], "cadence": 3, "sens": "rond", "ordre": [1, 2], "note": "", "cree_le": "2026-11-29" }"#).unwrap();
+    std::fs::write(extrait.join("poses/01.png"), "1234567").unwrap();
+    std::fs::write(extrait.join("poses/02.png"), "123").unwrap();
+
+    let r = b.mcp_role("read", &[
+        appel(1, "call", json!({ "calls": commandes })),
+        appel(2, "search", chercher.clone()),
+        appel(3, "call", json!({ "calls": [{ "command": "sort", "arguments": { "names": ["une-balade"], "in": "Maps" } }] })),
+        appel(4, "call", json!({ "calls": [{ "command": "clips", "arguments": { "name": "une-balade" } }] })),
+    ]);
+
+    let (lignes, rendu) = (b.appels(), &r[0]["result"]["structuredContent"]);
+    let octets = |valeur: &Value| valeur.to_string().len();
+    // Chaque commande de l'envoi a sa ligne : ce qu'elle a reçu, ce qui lui a été rendu.
+    assert_eq!(passe(&lignes[0]), json!([octets(&commandes[0]), octets(&rendu["resultats"][0]), 1, 10]));
+    assert_eq!(passe(&lignes[1]), json!([octets(&commandes[1]), octets(&rendu["resultats"][1]), 2, 15]));
+    // Une panne rend ce qu'elle dit : son message et son geste.
+    let dit = |erreur: &Value| format!("{}\n{}", erreur["message"].as_str().unwrap(), erreur["geste"].as_str().unwrap()).trim_end().len();
+    assert_eq!(passe(&lignes[2]), json!([octets(&commandes[2]), dit(&rendu["erreur"]), 0, 0]));
+    // Chercher une commande : les mots reçus, la description rendue.
+    assert_eq!(passe(&lignes[3]), json!([octets(&chercher), r[1]["result"]["content"][0]["text"].as_str().unwrap().len(), 0, 0]));
+    // Un refus, vu avant de rien lancer, est mesuré lui aussi.
+    let refus = &r[2]["result"]["structuredContent"]["erreur"];
+    assert_eq!((lignes[4]["resultat"].clone(), passe(&lignes[4])), (json!("refuse"), json!([octets(&json!({ "command": "sort", "arguments": { "names": ["une-balade"], "in": "Maps" } })), dit(refus), 0, 0])));
+    // Les dessins d'un extrait sont nommés à côté de son dossier : une IA peut les ouvrir.
+    assert_eq!((lignes[5]["commande"].clone(), lignes[5]["images"].clone(), lignes[5]["images_octets"].clone()), (json!("clips"), json!(2), json!(10)));
 }

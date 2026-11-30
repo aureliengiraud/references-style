@@ -11,6 +11,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Le code de cet outil dans la suite : Références de style.
@@ -388,6 +389,50 @@ pub struct Appel<'a> {
     pub resultat: &'a str,
     pub pris: String,
     pub ms: u64,
+    pub passe: Passe,
+}
+
+/// Ce qui est passé par un appel (C287) : le texte reçu et le texte rendu, en octets ; les images que la réponse montre à l'IA,
+/// et leur poids. L'outil ne compte pas de jetons : le lanceur de la suite les estime, à un seul endroit.
+#[derive(Clone, Copy, Default)]
+pub struct Passe {
+    pub recu: u64,
+    pub rendu: u64,
+    pub images: u64,
+    pub images_octets: u64,
+}
+
+/// Ce qu'un refus ou une panne rend : ce qui en est dit, le message puis le geste.
+fn dit(souci: &Souci) -> u64 {
+    souci.to_string().len() as u64
+}
+
+/// Les images que la réponse montre : les fichiers image qu'elle nomme et qui sont là, chacun compté une fois, et leur poids.
+/// Trois façons de nommer une image : son chemin entier ; « reference/image.jpg », qui est dans le dépôt ; son nom seul, à côté du
+/// dossier que la même réponse donne (« dossier_images », ou le « dossier » d'un extrait, dont les dessins sont dans « poses »).
+// ponytail: une estimation de ce qu'une IA peut ouvrir, pas de ce qu'elle ouvre ; une autre façon de nommer une image n'est pas comptée.
+fn images_montrees(lieux: &Lieux, reponse: &Value) -> (u64, u64) {
+    fn voir(lieux: &Lieux, valeur: &Value, dossier: Option<&Path>, vues: &mut BTreeMap<PathBuf, u64>) {
+        match valeur {
+            Value::String(nom) if crate::import::est_une_image(Path::new(nom)) => {
+                let ici = Path::new(nom);
+                let depot = nom.split_once('/').map(|(reference, image)| lieux.depot.join("references").join(reference).join("images").join(image));
+                let candidats = [Some(ici.to_path_buf()).filter(|c| c.is_absolute()), depot, dossier.map(|d| d.join(ici)), dossier.map(|d| d.join("poses").join(ici))];
+                if let Some((fichier, poids)) = candidats.into_iter().flatten().find_map(|c| fs::metadata(&c).ok().filter(|m| m.is_file()).map(|m| (c, m.len()))) {
+                    vues.insert(fichier, poids);
+                }
+            }
+            Value::Array(liste) => liste.iter().for_each(|v| voir(lieux, v, dossier, vues)),
+            Value::Object(objet) => {
+                let le_sien = ["dossier_images", "dossier"].iter().find_map(|cle| objet.get(*cle)?.as_str().map(Path::new).filter(|d| d.is_absolute()));
+                objet.values().for_each(|v| voir(lieux, v, le_sien.or(dossier), vues));
+            }
+            _ => {}
+        }
+    }
+    let mut vues = BTreeMap::new();
+    voir(lieux, reponse, None, &mut vues);
+    (vues.len() as u64, vues.values().sum())
 }
 
 /// Note un appel. Le journal ne fait jamais échouer un appel : s'il ne s'écrit pas, l'appel a quand même eu lieu.
@@ -411,8 +456,8 @@ pub(crate) fn verrou(lieux: &Lieux) -> io::Result<File> {
 }
 
 /// Note une demande d'aide : le mode d'emploi, ou la description des commandes. Elle ne vise aucun projet.
-pub fn noter_l_aide(lieux: &Lieux, qui: &Appelant, commande: &str, pris: String) {
-    noter(lieux, qui, &Appel { commande, projet: None, categorie: "lire", resultat: "ok", pris, ms: 0 });
+pub fn noter_l_aide(lieux: &Lieux, qui: &Appelant, commande: &str, pris: String, recu: u64, rendu: u64) {
+    noter(lieux, qui, &Appel { commande, projet: None, categorie: "lire", resultat: "ok", pris, ms: 0, passe: Passe { recu, rendu, ..Passe::default() } });
 }
 
 fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
@@ -427,6 +472,8 @@ fn ecrire(lieux: &Lieux, qui: &Appelant, appel: &Appel) -> io::Result<()> {
         "ia": qui.ia, "pour": qui.pour, "role": officiel(mots::ROLES, &qui.role), "raison": qui.raison,
         // Le verbe, la catégorie et le rôle s'écrivent en anglais, quel que soit le mot que l'appelant a tapé. Les champs ne bougent pas.
         "commande": officiel(VERBES, appel.commande), "categorie": officiel(mots::CATEGORIES, appel.categorie), "resultat": appel.resultat, "pris": appel.pris, "nombre": nombre, "ms": appel.ms, "t": t,
+        // Ce qui est passé par l'appel : des octets et des images, que le lanceur change en jetons.
+        "recu": appel.passe.recu, "rendu": appel.passe.rendu, "images": appel.passe.images, "images_octets": appel.passe.images_octets,
     });
     let ligne = format!("{ligne}\n");
     journal.write_all(ligne.as_bytes())?;
@@ -558,8 +605,9 @@ pub(crate) fn brancher() -> Value {
 }
 
 /// Note un appel qui n'a pas pu être lancé parce qu'il était mal écrit : c'est une panne, elle compte.
-pub fn noter_la_panne(lieux: &Lieux, qui: &Appelant, nom: &str) {
-    noter(lieux, qui, &Appel { commande: nom, projet: None, categorie: commande(nom).map_or("", |c| c.categorie), resultat: "erreur", pris: "nothing".into(), ms: 0 });
+pub fn noter_la_panne(lieux: &Lieux, qui: &Appelant, nom: &str, recu: u64, souci: &Souci) {
+    let passe = Passe { recu, rendu: dit(souci), ..Passe::default() };
+    noter(lieux, qui, &Appel { commande: nom, projet: None, categorie: commande(nom).map_or("", |c| c.categorie), resultat: "erreur", pris: "nothing".into(), ms: 0, passe });
 }
 
 /// La catégorie de cet appel, s'il change ce qui est là alors que sa commande ne le fait pas d'habitude, et le refus si le rôle ne l'ouvre pas.
@@ -574,18 +622,18 @@ fn juger(qui: &Appelant, nom: &str, arguments: &Value) -> (&'static str, bool, O
 }
 
 /// Avant de rien lancer : l'appel est-il bien écrit, et le rôle de l'appelant l'ouvre-t-il ? Ce qui ne passe pas est noté dans le journal.
-pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value) -> Rendu<()> {
+pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value, recu: u64) -> Rendu<()> {
     // Les arguments tapés, en anglais ou non, redeviennent ceux du programme ; le verbe, chaque étape le retrouve sous ses deux mots.
     let arguments = &entendus(arguments);
     if let Err(souci) = verifier_appel(nom, arguments) {
-        noter_la_panne(lieux, qui, nom);
+        noter_la_panne(lieux, qui, nom, recu, &souci);
         return Err(souci);
     }
     let (categorie, _, ferme) = juger(qui, nom, arguments);
     match ferme {
         Some((souci, pris)) => {
             let projet = if qui.est_la_personne() { None } else { projet_vise(lieux, arguments) };
-            noter(lieux, qui, &Appel { commande: nom, projet, categorie, resultat: "refuse", pris, ms: 0 });
+            noter(lieux, qui, &Appel { commande: nom, projet, categorie, resultat: "refuse", pris, ms: 0, passe: Passe { recu, rendu: dit(&souci), ..Passe::default() } });
             Err(souci)
         }
         None => Ok(()),
@@ -594,7 +642,9 @@ pub fn verifier_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value
 
 /// Lance une commande pour le compte d'un appelant, si son rôle l'ouvre, et note l'appel dans le journal : réussi, refusé ou en panne.
 /// La page n'entre pas par ici : les gestes de la personne dans son écran ne sont pas notés.
-pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value) -> Rendu<Value> {
+/// « recu » : le texte que la porte a reçu pour cet appel, en octets. « rendre » : la porte y rend la réponse (elle la dit, ou la range
+/// dans son envoi) et dit combien d'octets de texte cela fait ; un refus ou une panne pèse ce qui en est dit.
+pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value, recu: u64, rendre: impl FnOnce(&Value) -> u64) -> Rendu<Value> {
     // Le verbe et les arguments tapés, en anglais ou non, redeviennent ceux du programme.
     let (nom, arguments) = (ancien(VERBES, nom), &entendus(arguments));
     let debut = Instant::now();
@@ -613,6 +663,15 @@ pub fn appeler_note(lieux: &Lieux, qui: &Appelant, nom: &str, arguments: &Value)
     // Une référence créée par l'appel reçoit son code aussitôt.
     let cree = || reponse.as_ref().ok().filter(|_| note && CREENT.contains(&nom)).and_then(|r| code_de(lieux, r["nom"].as_str()?));
     let projet = projet.or_else(cree);
-    noter(lieux, qui, &Appel { commande: nom, projet, categorie, resultat, pris, ms: debut.elapsed().as_millis() as u64 });
+    let ms = debut.elapsed().as_millis() as u64;
+    let passe = match &reponse {
+        Ok(r) => {
+            // La personne dans son terminal n'est pas notée : inutile de peser ses images.
+            let (images, images_octets) = if note { images_montrees(lieux, r) } else { (0, 0) };
+            Passe { recu, rendu: rendre(r), images, images_octets }
+        }
+        Err(souci) => Passe { recu, rendu: dit(souci), ..Passe::default() },
+    };
+    noter(lieux, qui, &Appel { commande: nom, projet, categorie, resultat, pris, ms, passe });
     reponse
 }

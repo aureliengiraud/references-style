@@ -59,6 +59,8 @@ read (every role)
       what each role opens, the tools of the suite, and the line that plugs a tool in
 
 propose (assistant, pilot)
+  rate <name> [--score 1-5] [--why "..."]
+      proposes the interest score of a reference, 1 (for later) to 5 (to work on first); stays "to review" until the person reviews it
   describe <reference/image.jpg> [--subject "..."] [--composition "..."] [--style "..."] [--art "..."] [--categories a,b] [--use a,b]
       writes the text of one image in four short parts; with the image alone, reads it
   group "<title>" [--images reference/image.jpg,...] [--category style] [--use parallaxe]

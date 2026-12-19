@@ -249,7 +249,7 @@ fn l_aide_est_en_anglais_ligne_pour_ligne_et_dit_comment_avoir_le_francais() {
     // Les mêmes commandes, dans le même ordre, sur les mêmes lignes ; et plus un mot français dans l'aide anglaise.
     let commandes = |aide: &str| aide.lines().enumerate().filter(|(_, l)| l.starts_with("  reference ")).map(|(n, l)| (n, l.split_whitespace().nth(1).unwrap().to_string())).collect::<Vec<_>>();
     assert_eq!(commandes(&anglaise), commandes(&francaise));
-    assert_eq!(commandes(&anglaise).len(), 35);
+    assert_eq!(commandes(&anglaise).len(), 36);
     assert_eq!(anglaise.lines().count(), francaise.lines().count());
     assert_eq!(anglaise.chars().filter(|c| "àâçéèêëîïôùûœÀÉÈ«»".contains(*c)).collect::<String>(), "");
 }

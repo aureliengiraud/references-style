@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 type Mots = [(&'static str, &'static str)];
 
 pub const VERBES: &Mots = &[
-    ("liste", "list"), ("ranger", "sort"), ("categorie", "category"), ("fiche", "show"), ("renommer", "rename"), ("decouper", "cut"), ("capturer", "capture"),
+    ("liste", "list"), ("ranger", "sort"), ("categorie", "category"), ("fiche", "show"), ("renommer", "rename"), ("noter", "rate"), ("decouper", "cut"), ("capturer", "capture"),
     ("transcrire", "transcribe"), ("ajouter", "add"), ("importer", "import"), ("lot", "batch"), ("decrire", "describe"), ("grouper", "group"),
     ("groupes", "groups"), ("chercher", "search"), ("retirer", "remove"), ("lier", "link"), ("synchroniser", "sync"), ("planche", "board"),
     ("prendre", "take"), ("extraire", "extract"), ("regler", "tune"), ("extraits", "clips"), ("etat", "status"), ("appels", "calls"), ("aide", "help"),
@@ -19,7 +19,7 @@ pub const VERBES: &Mots = &[
 pub const OPTIONS: &Mots = &[
     ("a_ranger", "unsorted"), ("auteur", "author"), ("cadence", "rate"), ("cadre", "crop"), ("categorie", "category"), ("chemin", "path"),
     ("chemins", "paths"), ("cibles", "targets"), ("dans", "in"), ("debut", "start"), ("depuis", "since"), ("extrait", "clip"), ("fin", "end"),
-    ("genre", "kind"), ("groupe", "group"), ("lien", "link"), ("miniature", "thumbnail"), ("mots", "words"), ("nom", "name"), ("noms", "names"),
+    ("genre", "kind"), ("groupe", "group"), ("interet", "score"), ("lien", "link"), ("miniature", "thumbnail"), ("mots", "words"), ("nom", "name"), ("noms", "names"),
     ("origine", "origin"), ("planche", "board"), ("pour", "use"), ("pourquoi", "why"), ("relu", "reviewed"), ("remplacer", "replace"),
     ("retirer", "remove"), ("seconde", "second"), ("sens", "direction"), ("serie", "series"), ("seuil", "threshold"), ("sujet", "subject"),
     ("tableau", "pinterest"), ("texte", "text"), ("textes", "text_only"), ("titre", "title"),

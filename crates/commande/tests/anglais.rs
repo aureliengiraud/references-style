@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::fs;
 
 /// Les trente commandes, dans l'ordre du catalogue : l'ancien mot, le mot anglais, sa catégorie, et ce qu'elle attend.
-const COMMANDES: [(&str, &str, &str, &[&str]); 31] = [
+const COMMANDES: [(&str, &str, &str, &[&str]); 32] = [
     ("liste", "list", "read", &["in", "unsorted"]),
     ("ranger", "sort", "edit", &["names", "in", "series"]),
     ("categories", "categories", "read", &[]),
@@ -19,6 +19,7 @@ const COMMANDES: [(&str, &str, &str, &[&str]); 31] = [
     ("provenance", "provenance", "edit", &["targets", "source"]),
     ("fiche", "show", "read", &["name", "title", "why", "images"]),
     ("renommer", "rename", "edit", &["name", "title"]),
+    ("noter", "rate", "propose", &["name", "score", "why", "reviewed"]),
     ("decouper", "cut", "edit", &["name", "threshold"]),
     ("capturer", "capture", "edit", &["name", "second"]),
     ("transcrire", "transcribe", "edit", &["name"]),

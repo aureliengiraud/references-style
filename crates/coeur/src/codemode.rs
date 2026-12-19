@@ -217,7 +217,8 @@ fn pris(nom: &str, arguments: &Value, r: &Value) -> String {
         "roles" => note(longueur(&r["roles"]), "role"),
         // Donner seulement l'image, c'est lire son texte ; lui donner des mots, c'est en proposer un.
         "decrire" if arguments.as_object().is_none_or(|a| a.keys().all(|cle| cle == "image")) => note(1, "text"),
-        "decrire" | "grouper" | "planche" => note(1, "proposal"),
+        "noter" if arguments.as_object().is_none_or(|a| a.keys().all(|cle| cle == "nom")) => note(1, "sheet"),
+        "decrire" | "grouper" | "planche" | "noter" => note(1, "proposal"),
         "ajouter" if r["video"] == true => note(1, "video added"),
         "ajouter" => note(1, "text added"),
         "lot" => note(longueur(&r["ajoutees"]), "video added"),

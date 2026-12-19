@@ -41,6 +41,12 @@ pub struct Commande {
     pub chemins: &'static [&'static str],
 }
 
+/// La note d'intérêt d'une référence, telle que la fiche la garde.
+fn interet() -> Value {
+    json!({ "type": ["object", "null"], "description": "Its interest score; nothing until one is given.",
+        "properties": { "note": { "type": "integer" }, "pourquoi": { "type": "string" }, "relu": { "type": "boolean" } }, "required": ["note", "pourquoi", "relu"] })
+}
+
 fn texte(description: &str) -> Value {
     json!({ "type": "string", "description": description })
 }
@@ -220,6 +226,7 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["nom"]),
             sortie: reference(vec![
                 ("pourquoi", texte("What the person likes in this style.")),
+                ("interet", interet()),
                 ("style", texte("Its style sheet, written in words (style.md): palette, framing, rhythm, what the person keeps. Empty as long as it is only the template.")),
                 ("origine", texte("For a board: the project code in the tool of the suite it comes from (SC-P03). Empty otherwise.")),
                 ("styles", liste_de(objet(&[
@@ -232,6 +239,7 @@ pub fn catalogue() -> Vec<Commande> {
                 ("photos", liste_de(objet(&[("fichier", texte("")), ("source", texte("pinterest, midjourney, web, fichier or moi."))], &["fichier", "source"]),
                     "The photos added to a video, each with its source. Empty for a collection.")),
                 ("plans", textes("The images cut from the video on this PC, the kept ones included. Empty for a collection.")),
+                ("apercu", texte("Its overview, from the repository: its kept images side by side in one image, “references/<name>/apercu.jpg”. Empty if there is none.")),
                 ("transcript", texte("Where to read its text, from the repository: “references/<name>/transcript.md”. Empty if there is none.")),
                 ("pinterest", json!({ "type": ["object", "null"], "description": "The linked Pinterest board, and the number of pins already taken; nothing without a board.",
                     "properties": { "tableau": { "type": "string" }, "prises": { "type": "integer" } }, "required": ["tableau", "prises"] })),
@@ -257,6 +265,22 @@ pub fn catalogue() -> Vec<Commande> {
             ], &["code", "nom", "titre", "avant"]),
             reserves: &[],
             gestes: &[],
+            chemins: &[],
+        },
+        Commande {
+            nom: "noter",
+            categorie: "proposer",
+            resume: "The interest score of a reference, from 1 to 5, and why in one sentence. With only its name, returns the score as it is. A score written by an AI stays “not reviewed”; a reviewed score is not changed without saying “reviewed” again.",
+            cibles: Some(("nom", false)),
+            entree: objet(&[
+                ("nom", texte("The code of the reference (RS-P12), or its name, that of “list”.")),
+                ("interet", nombre("From 1 (keep for later) to 5 (to work on first).")),
+                ("pourquoi", texte("Why, in one sentence: what can be learnt or redone from it. 2000 characters at most.")),
+                ("relu", oui("The person has reviewed this score. A score written by an AI stays “not reviewed” until the person says so themselves.")),
+            ], &["nom"]),
+            sortie: objet(&[("nom", texte("")), ("interet", interet())], &["nom", "interet"]),
+            reserves: &[],
+            gestes: &["relu"],
             chemins: &[],
         },
         Commande {
@@ -1007,6 +1031,30 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             }
             json!({ "code": code, "nom": f.nom, "titre": f.dite(), "avant": ancien_titre })
         }
+        "noter" => {
+            let nom = a.texte("nom").ok_or_else(|| Souci::new(mot!("The name of the reference is missing.", "Il manque le nom de la référence."), mot!("For example: reference rate RS-P12 --score 4 --why \"What I can learn from it\".", "Par exemple : reference rate RS-P12 --score 4 --why \"Ce qui m'intéresse\".")))?;
+            let mut f = reference_nommee(depot, nom)?;
+            let avant = f.champs.get("interet").cloned().unwrap_or(Value::Null);
+            let (note, pourquoi, relu) = (a.entier("interet"), a.texte("pourquoi"), a.0.get("relu").and_then(Value::as_bool));
+            if note.is_none() && pourquoi.is_none() && relu.is_none() {
+                return Ok(json!({ "nom": f.nom, "interet": avant }));
+            }
+            let note = note.or_else(|| avant["note"].as_i64()).ok_or_else(|| Souci::new(dire!("{} has no score yet.", "{} n'a pas encore de note.", f.nom), dire!("For example: reference rate {} --score 4 --why \"What I can learn from it\".", "Par exemple : reference rate {} --score 4 --why \"Ce qui m'intéresse\".", f.nom)))?;
+            if !(1..=5).contains(&note) {
+                return Err(Souci::new(dire!("The score {note} does not exist: it goes from 1 to 5.", "La note {note} n'existe pas : c'est de 1 à 5."), dire!("For example: reference rate {} --score 4 --why \"What I can learn from it\".", "Par exemple : reference rate {} --score 4 --why \"Ce qui m'intéresse\".", f.nom)));
+            }
+            if avant["relu"] == true && relu.is_none() {
+                return Err(Souci::new(dire!("The score of {} is reviewed: it is not changed by mistake.", "La note de {} est relue : elle ne se change pas par mégarde.", f.nom), mot!("Give --reviewed again to change it.", "Redonne --reviewed pour la changer.")));
+            }
+            let pourquoi = match pourquoi {
+                Some(p) => crate::fiches::court(p, 2000, "texte")?.to_string(),
+                None => avant["pourquoi"].as_str().unwrap_or("").to_string(),
+            };
+            let interet = json!({ "note": note, "pourquoi": pourquoi, "relu": relu.unwrap_or(false) });
+            f.champs.insert("interet".into(), interet.clone());
+            crate::ecrire_fiche(depot, &f)?;
+            json!({ "nom": f.nom, "interet": interet })
+        }
         "fiche" => {
             let nom = a.texte("nom").ok_or_else(|| Souci::new(mot!("The name of the reference is missing.", "Il manque le nom de la référence."), mot!("For example: reference show une-balade. Names are those of the “list” command.", "Par exemple : reference show une-balade. Les noms sont ceux de la commande « list ».")))?;
             let f = regler_fiche(lieux, reference_nommee(depot, nom)?, Changement { titre: a.texte("titre"), pourquoi: a.texte("pourquoi"), images: a.textes_donnes("images") })?;
@@ -1035,6 +1083,7 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             })).collect();
             let mut fiche = reference(&f);
             fiche["pourquoi"] = f.texte("pourquoi").into();
+            fiche["interet"] = f.champs.get("interet").cloned().unwrap_or(Value::Null);
             fiche["style"] = style_ecrit(depot, nom).into();
             fiche["origine"] = f.texte("origine").into();
             fiche["styles"] = styles.into();
@@ -1042,6 +1091,7 @@ fn lancer(lieux: &Lieux, nom: &str, arguments: &Value) -> Rendu<Value> {
             fiche["dossier_images"] = dossier_images(nom).into();
             fiche["photos"] = photos.iter().map(|p| json!({ "fichier": p, "source": source_de(&f, p) })).collect();
             fiche["plans"] = json!(plans);
+            fiche["apercu"] = if dossier.join("apercu.jpg").is_file() { format!("references/{nom}/apercu.jpg") } else { String::new() }.into();
             fiche["transcript"] = if dossier.join("transcript.md").is_file() { format!("references/{nom}/transcript.md") } else { String::new() }.into();
             fiche["pinterest"] = tableau.map_or(Value::Null, |t| json!({ "tableau": t, "prises": lie.as_ref().and_then(|l| l["epingles"].as_array()).map_or(0, Vec::len) }));
             fiche["elements"] = f.champs.get("elements").and_then(Value::as_array).map_or(Value::Null, |elements| elements.iter().map(|e| {

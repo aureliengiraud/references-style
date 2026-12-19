@@ -121,6 +121,32 @@ pub fn decouper(lieux: &Lieux, fiche: &Fiche, seuil: Option<f64>) -> Rendu<Decou
     Ok(Decoupage { decoupees: noms.len(), images })
 }
 
+/// L'aperçu d'une vidéo : ses images gardées côte à côte en une seule image (apercu.jpg, dans le dépôt), cinq par ligne,
+/// 320 de haut. On voit la vidéo d'un coup d'œil, et une IA la lit en une image au lieu de dix. Sans image gardée, pas d'aperçu.
+/// Un aperçu raté n'arrête rien : les images gardées sont là, il le dit et l'ancien aperçu part.
+pub(crate) fn faire_apercu(lieux: &Lieux, nom: &str, images: &[String]) {
+    let (gardees, apercu) = (lieux.depot.join("references").join(nom).join("images"), lieux.depot.join("references").join(nom).join("apercu.jpg"));
+    let _ = fs::remove_file(&apercu);
+    if images.is_empty() {
+        return;
+    }
+    let (colonnes, n) = (images.len().min(5), images.len());
+    let mut commande = ffmpeg();
+    commande.args(["-hide_banner", "-nostats", "-v", "error"]);
+    for image in images {
+        commande.arg("-i").arg(gardees.join(image));
+    }
+    // Chaque image à la même hauteur, puis bout à bout, puis rangées en grille ; les cases vides restent noires.
+    let mises: String = (0..n).map(|i| format!("[{i}:v]scale=-2:320,setsar=1[v{i}];")).collect();
+    let suite: String = (0..n).map(|i| format!("[v{i}]")).collect();
+    let filtre = format!("{mises}{suite}concat=n={n}:v=1:a=0,tile={colonnes}x{}", n.div_ceil(colonnes));
+    commande.args(["-filter_complex", &filtre, "-frames:v", "1", "-q:v", "4", "-y"]).arg(&apercu);
+    if !matches!(lancer(commande), Ok((true, _))) {
+        let _ = fs::remove_file(&apercu);
+        crate::dire(&dire!("The overview of {nom} could not be made: its kept images are there.", "L'aperçu de {nom} n'a pas pu être fait : ses images gardées sont là."));
+    }
+}
+
 /// Ajoute aux images découpées celle d'une seconde précise de la vidéo. Elle attend sur le PC : « fiche --images » la garde.
 pub fn capturer(lieux: &Lieux, fiche: &Fiche, seconde: Option<f64>) -> Rendu<String> {
     let t = seconde.ok_or_else(|| Souci::new(dire!("The second to capture is missing.", "Il manque la seconde à capturer."), dire!("For example: reference capture une-balade --second 134.5.", "Par exemple : reference capture une-balade --second 134.5.")))?;

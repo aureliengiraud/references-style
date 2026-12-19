@@ -36,6 +36,9 @@ Answers are in English: add --fr, anywhere on the line, for French.
       --images: its kept images become exactly these (ten at most), taken among the images cut on this PC.
   reference rename <code> --title \"<new title>\"
       Renames a project, a board or a reference, by its code (RS-P12): only its title changes, never its code. Same form in every tool of the suite.
+  reference rate <name> [--score 1-5] [--why \"<what you can learn from it>\"] [--reviewed]
+      The interest score of a reference, from 1 (for later) to 5 (to work on first); with only its name, says it.
+      A score written by an AI stays \"to review\"; a reviewed score is not changed by mistake: give --reviewed again.
   reference cut <name> [--threshold 0.3]
       Cuts the video into images again on this PC (ffmpeg) and keeps ten at most, spread out, in the repository.
       A lower threshold gives more images, a higher one gives fewer.
@@ -159,6 +162,9 @@ Les réponses sont en anglais : ajoute --fr, où tu veux sur la ligne, pour le f
       --images : ses images gardées deviennent exactement celles-ci (dix au plus), prises parmi les images découpées sur ce PC.
   reference rename <code> --title \"<nouveau titre>\"
       Renomme un projet, planche ou référence, par son code (RS-P12) : seul son titre change, jamais son code. Même forme dans tous les outils de la suite.
+  reference rate <nom> [--score 1-5] [--why \"<ce qu'on peut en apprendre>\"] [--reviewed]
+      La note d'intérêt d'une référence, de 1 (pour plus tard) à 5 (à travailler d'abord) ; avec son nom seul, la dit.
+      Une note écrite par une IA reste « à relire » ; une note relue ne se change pas par mégarde : il faut redonner --reviewed.
   reference cut <nom> [--threshold 0.3]
       Redécoupe la vidéo en images sur ce PC (ffmpeg) et en garde dix au plus, réparties, dans le dépôt.
       Un seuil plus bas donne plus d'images, plus haut en donne moins.
@@ -396,6 +402,10 @@ fn dire(commande: &str, demande: &Value, r: &Value) -> Vec<String> {
             let (images, nt, rang) = (pluriel(n, "image"), if n > 1 { "nt" } else { "" }, texte(&r["rang"]));
             vec![dire!("{images} moved to “{rang}”", "{images} passe{nt} dans « {rang} »")]
         }
+        "noter" => vec![match r["interet"]["note"].as_i64() {
+            Some(note) => dire!("{} : {note}/5 ({})", "{} : {note}/5 ({})", texte(&r["nom"]), if r["interet"]["relu"] == true { mot!("reviewed", "relue") } else { mot!("to review", "à relire") }),
+            None => dire!("{} : no score", "{} : pas de note", texte(&r["nom"])),
+        }],
         "renommer" => vec![dire!("{} is now “{}” (it was “{}”)", "{} s'appelle maintenant « {} » (avant : « {} »)", texte(&r["code"]), texte(&r["titre"]), texte(&r["avant"]))],
         "fiche" => {
             let collection = r["plateforme"] == "images";

@@ -104,6 +104,7 @@ pub(crate) fn garder(lieux: &Lieux, nom: &str, images: &[String]) -> Rendu<()> {
     for ancienne in noms_dans(&gardees, est_un_plan).iter().filter(|a| !images.contains(a)) {
         fs::remove_file(gardees.join(ancienne)).map_err(panne)?;
     }
+    crate::decoupe::faire_apercu(lieux, nom, images);
     Ok(())
 }
 

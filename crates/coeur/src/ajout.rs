@@ -201,6 +201,8 @@ struct Arrivee {
     duree: u64,
     /// L'adresse que la plateforme donne à cette vidéo, quelle que soit la forme du lien reçu.
     page: String,
+    /// Ce qui manque reste hors de la fiche : le jour de la vidéo (« 2023-11-05 ») et sa description entière.
+    en_plus: Vec<(&'static str, String)>,
 }
 
 /// Fait venir la vidéo dans ce dossier avec yt-dlp ; ses sous-titres et sa fiche arrivent à côté.
@@ -225,7 +227,10 @@ fn telecharger(lien: &str, dir: &Path, textes: bool) -> Rendu<Arrivee> {
         _ => texte("title"),
     };
     let duree = fiche["duration"].as_f64().unwrap_or_else(|| if textes { 0.0 } else { duree_lue(&dir.join("video.mkv")) });
-    Ok(Arrivee { titre, auteur: if texte("uploader").is_empty() { texte("channel") } else { texte("uploader") }, duree: duree.max(0.0).round() as u64, page: texte("webpage_url") })
+    let date = texte("upload_date");
+    let date = if date.len() == 8 && date.bytes().all(|c| c.is_ascii_digit()) { format!("{}-{}-{}", &date[..4], &date[4..6], &date[6..]) } else { String::new() };
+    let en_plus = [("date_video", date), ("description", texte("description").trim().to_string())].into_iter().filter(|(_, v)| !v.is_empty()).collect();
+    Ok(Arrivee { titre, auteur: if texte("uploader").is_empty() { texte("channel") } else { texte("uploader") }, duree: duree.max(0.0).round() as u64, page: texte("webpage_url"), en_plus })
 }
 
 /// Le jour d'une seconde comptée depuis 1970, en temps universel : « 2026-11-29 » (le calcul de calendrier de Howard Hinnant).
@@ -345,6 +350,9 @@ pub fn ajouter(lieux: &Lieux, lien: &str, demande: Demande) -> Rendu<Ajout> {
         "url": lien, "plateforme": site, "titre": titre, "auteur": arrivee.auteur, "duree": arrivee.duree,
         "ajoute_le": aujourd_hui(), "pourquoi": pourquoi,
     }) else { unreachable!("un objet JSON") };
+    for (champ, valeur) in arrivee.en_plus {
+        champs.insert(champ.into(), valeur.into());
+    }
     // La série : ce qui range ensemble les vidéos d'une même chaîne.
     let serie: String = demande.serie.unwrap_or("").trim().chars().take(80).collect();
     if !serie.is_empty() {

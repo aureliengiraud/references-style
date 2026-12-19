@@ -44,7 +44,7 @@ fn ajouter_la_video_reste_sur_le_pc_la_fiche_le_transcript_et_les_images_vont_da
     assert!(e.b.videos.join(NOM).join("video.mkv").is_file());
     assert_eq!(Banc::noms(&e.b.videos.join(NOM).join("plans")), ["000m00s.jpg", "000m02s.jpg", "000m04s.jpg"]);
     let reference = e.b.depot.join("references").join(NOM);
-    assert_eq!(Banc::noms(&reference), ["images", "reference.json", "style.md", "transcript.md"]);
+    assert_eq!(Banc::noms(&reference), ["apercu.jpg", "images", "reference.json", "style.md", "transcript.md"]);
     assert_eq!(e.fiche(), json!({ "url": LIEN, "plateforme": "youtube", "titre": "Comment les cartes mentent", "auteur": "Vox", "duree": 6, "ajoute_le": aujourd_hui(), "pourquoi": "Les cartes animées" }));
     assert_eq!(Banc::noms(&reference.join("images")), ["000m00s.jpg", "000m02s.jpg", "000m04s.jpg"]);
     assert!(e.b.lire(&format!("references/{NOM}/style.md")).starts_with("# Style : Comment les cartes mentent"));
@@ -178,6 +178,50 @@ fn ajouter_un_reel_instagram_prend_le_debut_de_sa_legende_et_lit_la_duree_dans_l
     let ecrite = e.b.json("references/this-artist-uses-hundred-year-old-painting-techniques-in-pho/reference.json");
     assert_eq!((ecrite["plateforme"].clone(), ecrite["titre"].clone(), ecrite["auteur"].clone(), ecrite["duree"].clone()),
         (json!("instagram"), json!("This artist uses hundred-year-old painting techniques in Photoshop."), json!("Logan Harvath"), json!(6)));
+}
+
+/// Largeur et hauteur d'une image, lues par ffprobe.
+fn taille(image: &std::path::Path) -> (u32, u32) {
+    let r = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0"]).arg(image).output().unwrap();
+    let dit = String::from_utf8(r.stdout).unwrap();
+    let (l, h) = dit.trim().split_once(',').unwrap_or_else(|| panic!("ffprobe : {dit}"));
+    (l.parse().unwrap(), h.parse().unwrap())
+}
+
+#[test]
+fn ajouter_fait_un_apercu_les_images_gardees_cote_a_cote_en_une_seule_image() {
+    let Some(e) = essai() else { return };
+
+    e.ajouter(&[], &[LIEN]);
+
+    let apercu = e.b.depot.join("references").join(NOM).join("apercu.jpg");
+    let (largeur, hauteur) = taille(&apercu);
+    let (l1, h1) = taille(&e.b.depot.join("references").join(NOM).join("images").join("000m00s.jpg"));
+    // Trois images gardées : trois vignettes de 320 de haut sur une ligne, dans leur ordre.
+    assert_eq!(hauteur, 320);
+    assert_eq!(largeur, 3 * ((l1 * 320 / h1) & !1));
+    assert_eq!(e.b.json(&format!("references/{NOM}/reference.json")).get("apercu"), None, "l'aperçu se refait, il ne s'écrit pas dans la fiche");
+    let r = e.b.commande(&["show", NOM, "--json"]);
+    assert_eq!(serde_json::from_str::<Value>(&r.sortie).unwrap()["apercu"], format!("references/{NOM}/apercu.jpg"));
+    // Garder une seule image refait l'aperçu avec elle seule.
+    e.b.commande(&["show", NOM, "--images", "000m02s.jpg"]);
+    assert_eq!(taille(&apercu).0, (l1 * 320 / h1) & !1);
+}
+
+#[test]
+fn ajouter_garde_la_date_de_la_video_et_sa_description_entiere() {
+    let Some(e) = essai() else { return };
+    let fiche = r#"{"id":"x","title":"Video by harvath.art","uploader":"Logan Harvath","upload_date":"20231105","description":"\nThree layers of parallax.\n\nMade in After Effects. #3d "}"#;
+
+    let r = e.ajouter(&[("FAUX_FICHE", fiche)], &["https://www.instagram.com/reel/abc/"]);
+
+    let ecrite = e.b.json(&format!("references/{}/reference.json", r["nom"].as_str().unwrap()));
+    assert_eq!(ecrite["date_video"], "2023-11-05");
+    assert_eq!(ecrite["description"], "Three layers of parallax.\n\nMade in After Effects. #3d");
+    // Sans date ni description, la fiche ne prend pas de champ vide.
+    e.ajouter(&[], &[LIEN]);
+    let sans = e.fiche();
+    assert!(sans.get("date_video").is_none() && sans.get("description").is_none(), "{sans}");
 }
 
 #[test]

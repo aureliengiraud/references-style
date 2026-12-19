@@ -189,6 +189,7 @@ cargo run -q -p commande -- images [--in "Catégorie[/Dossier]"] [--source pinte
 cargo run -q -p commande -- provenance <collection | reference/image.jpg …> --source pinterest|midjourney|web|fichier|moi
 cargo run -q -p commande -- show <nom> [--title "<nouveau titre>"] [--why "<ce que tu aimes dans ce style>"] [--images 000m04s.jpg,002m14s.jpg]
 cargo run -q -p commande -- rename <code> --title "<nouveau titre>"
+cargo run -q -p commande -- rate <nom> --score 4 --why "<ce qu'on peut en apprendre>"
 cargo run -q -p commande -- cut <nom> [--threshold 0.3]
 cargo run -q -p commande -- capture <nom> --second 134.5
 cargo run -q -p commande -- transcribe <nom>
@@ -226,6 +227,10 @@ Les mots à taper sont en anglais (règle commune de la suite Studio, 30 novembr
 L'ancien `--pour` garde ses deux sens : il dit l'outil servi (`--for`), sauf après `describe`, `group` ou `search`, où il dit l'usage (`--use`).
 
 `rename <code> --title "<nouveau titre>"` renomme un projet par son code (`reference rename RS-P12 --title "Le long du canal"`). C'est la forme commune à tous les outils de la suite : le lanceur est le juge de paix du nom d'un film, `suite films` dit quel projet porte un autre nom et écrit la ligne à lancer. Seul le titre change, jamais le code ; le dossier suit le titre, comme avec `show <nom> --title`, qui passe toujours ; `projets.json` est republié aussitôt. Dans le journal : `rename`, catégorie `edit`, donc le rôle `pilot` seulement.
+
+`rate <nom> --score 1-5 --why "…"` donne la note d'intérêt d'une référence : de 1 (pour plus tard) à 5 (à travailler d'abord), et pourquoi en une phrase. Elle s'écrit dans `reference.json` (`interet` : `note`, `pourquoi`, `relu`) et `show` la montre. Une note écrite par une IA reste « à relire » ; `--reviewed` est le geste de la personne, aucun rôle ne l'ouvre, et une note relue ne se change pas sans le redonner. Catégorie `propose` : l'assistant peut proposer une note (C380).
+
+`add` note aussi, quand la plateforme les donne, le jour de la vidéo (`date_video`, « 2023-11-05 ») et sa description entière (`description`) ; rien n'est écrit quand ils manquent (C381). Chaque fois que les images gardées changent (`add`, `cut`, `show --images`), `apercu.jpg` les met côte à côte en une seule image, cinq par ligne, 320 de haut : la vidéo se voit d'un coup d'œil, et une IA la lit en une image au lieu de dix. `show` dit où le lire (`apercu`). Un aperçu raté n'arrête rien (C382).
 
 Les réponses de la commande et ses phrases d'erreur sont en anglais d'abord. `--fr`, où l'on veut sur la ligne, rend le français, mot pour mot comme avant (`reference list --fr`, `reference mcp --fr`). La page, elle, dit sa langue à chaque appel (l'en-tête `X-Langue: fr` ou `en`, posé par le bouton « Français » / « English ») ; sans lui, c'est la langue du lancement. Ce qui ne suit pas la langue : les clés des réponses JSON, les fichiers écrits, les valeurs rangées, et les descriptions du schéma, qui sont en anglais pour tout le monde.
 

@@ -36,6 +36,8 @@ fn fiche_dit_ce_qu_il_faut_pour_montrer_la_fiche_d_une_video() {
     assert_eq!(json_de(&b, &["fiche", "une-balade", "--json"]), json!({
         "nom": "une-balade", "code": "RS-P01", "titre": "Une balade", "auteur": "Lina Arroyo", "url": "https://www.youtube.com/watch?v=c", "plateforme": "youtube",
         "duree": 492, "serie": "", "categorie": "video", "dossier": "canal", "pourquoi": "Le rythme des plans.",
+        // Sa note d'intérêt : rien tant qu'aucune n'est donnée (« rate »).
+        "interet": null,
         // Les images gardées d'une vidéo portent le nom de leur seconde ; le reste, ce sont des photos ajoutées, chacune avec sa provenance.
         "images": ["000m04s.jpg", "002m14s.jpg"],
         // Où elles sont sur ce PC : un autre outil les trouve sans connaître ce dépôt.
@@ -49,6 +51,8 @@ fn fiche_dit_ce_qu_il_faut_pour_montrer_la_fiche_d_une_video() {
         "plans": ["000m04s.jpg", "001m00s.jpg", "002m14s.jpg"],
         // Le texte ne voyage pas dans la réponse : elle dit où le lire.
         "texte": true, "transcript": "references/une-balade/transcript.md",
+        // Ses images gardées côte à côte en une image : rien tant qu'il n'est pas fait.
+        "apercu": "",
         "video": true,
         "pinterest": { "tableau": "https://www.pinterest.com/lina/canal/", "prises": 2 },
         "elements": null,

@@ -100,7 +100,7 @@ fn la_notice_pour_une_ia_range_chaque_commande_sous_sa_categorie_sans_rien_de_ce
     let schema: Value = serde_json::from_str(&b.commande(&["schema"]).sortie).unwrap();
     let mut attendues: Vec<(String, String)> = schema["commandes"].as_array().unwrap().iter()
         .map(|c| (c["categorie"].as_str().unwrap().to_string(), c["nom"].as_str().unwrap().to_string())).collect();
-    assert_eq!(attendues.len(), 31);
+    assert_eq!(attendues.len(), 32);
 
     let notice = fs::read_to_string(rs(&b).join("notice.md")).unwrap();
 
